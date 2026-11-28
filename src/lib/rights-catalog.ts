@@ -107,6 +107,7 @@ export const GET_ROUTES: Record<string, "lecture" | { ecrit: string }> = {
   "api/v1/properties/[id]/strategy": "lecture",
   "api/v1/properties/[id]/validations": "lecture",
   "api/v1/snapshots/[snapshotId]": "lecture",
+  "manifest.webmanifest": "lecture",
   "demo": { ecrit: "Ouvre la session du compte de démonstration (instance de démonstration seulement), avec une limite de visites." },
   "vue": { ecrit: "Pose les cookies de préférence d'affichage (sans session) ; aucune donnée modifiée." },
 };

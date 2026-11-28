@@ -502,6 +502,11 @@ h3.sub, .section h2.sub { font-size: 14px; margin: 18px 0 8px; }
   .pk-list a[aria-current="page"] { color: var(--blue); }
   .pk-hint { color: var(--faint); font-size: 13px; }
   .pk-kill { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 14px; border: 1px solid rgb(251 191 36 / 40%); border-radius: var(--r-md); color: var(--amber-ink); font-size: 15px; font-weight: 600; text-decoration: none; }
+  .pk-install { border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); }
+  .pk-install summary { display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 0 14px; font-size: 15px; list-style: none; cursor: pointer; }
+  .pk-install summary::-webkit-details-marker { display: none; }
+  .pk-install summary [data-icon] { color: var(--faint); }
+  .pk-install p { margin: 0; padding: 0 14px 12px; font-size: 13.5px; line-height: 1.5; color: var(--quiet); }
   .pk-label { margin: 0 0 2px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--quiet); }
   .pk-on-desk ul { display: flex; flex-wrap: wrap; margin: 0; padding: 0; list-style: none; }
   .pk-on-desk li:not(:last-child)::after { content: "·"; margin: 0 6px; color: var(--faint); }
@@ -602,7 +607,7 @@ h3.sub, .section h2.sub { font-size: 14px; margin: 18px 0 8px; }
 @media (min-width: 1024px) { .pk-bar { left: 248px; } }
 .content:has(.pk-bar) { padding-bottom: calc(var(--pk-bar-h, 150px) + var(--bottombar-h, 0px) + 24px); }
 html:has(.pk-bar) { scroll-padding-bottom: calc(var(--pk-bar-h, 150px) + var(--bottombar-h, 0px) + 8px); }
-.demo-toast { bottom: calc(var(--bottombar-h, 0px) + var(--pk-bar-h, 0px) + 16px); }
+.demo-toast { bottom: calc(max(var(--bottombar-h, 0px), env(safe-area-inset-bottom, 0px)) + var(--pk-bar-h, 0px) + 16px); }
 
 /* mode poche : fiche d'un logement */
 .pk-prop-top { flex-wrap: nowrap; gap: 8px; }
@@ -658,3 +663,9 @@ html:has(.pk-bar) { scroll-padding-bottom: calc(var(--pk-bar-h, 150px) + var(--b
 .pk-decision-result { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 13px; color: var(--quiet); }
 .pk-decision-observed { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: 12.5px; }
 .pk-note-link { display: inline-block; padding: 13px 0; margin: -13px 0; }
+
+/* viewport-fit=cover (application installée, écran à encoche) : l'affichage va jusqu'aux bords. Les marges de sécurité valent 0 ailleurs ;
+   le bas est traité par chaque élément collé en bas (barre de navigation, barre de décision, feuilles), les côtés ici (téléphone tenu en paysage). */
+body { padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px); }
+.bottombar { padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px); }
+.pk-bar { padding-inline: calc(14px + env(safe-area-inset-left, 0px)) calc(14px + env(safe-area-inset-right, 0px)); }
