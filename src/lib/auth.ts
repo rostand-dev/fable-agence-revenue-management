@@ -1,9 +1,11 @@
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { eq, lt } from "drizzle-orm";
 import { db, ensureMigrated, schema } from "@/db";
+import { PATH_HEADER } from "@/lib/nav";
+import { START_URL } from "@/lib/pwa/manifest";
 import { forgetThisDevice } from "@/lib/remember";
 import { normalizeRole, type Role } from "@/lib/rbac";
 import { idleMsFromEnv, isExpired, newExpiry, refreshedExpiry } from "@/lib/session-policy";
@@ -65,6 +67,10 @@ export const getUser = cache(async (): Promise<CurrentUser | null> => {
 export async function requireUser(): Promise<CurrentUser> {
   const u = await getUser();
   // sans session : la route tente d'abord « Rester connecté », puis renvoie vers /connexion
-  if (!u) redirect("/api/session/restore");
+  if (!u) {
+    // l'application installée s'ouvre sur START_URL : cet écran est retenu pour y arriver une fois reconnecté
+    const opening = (await headers()).get(PATH_HEADER) === START_URL;
+    redirect(opening ? `/api/session/restore?next=${encodeURIComponent(START_URL)}` : "/api/session/restore");
+  }
   return u;
 }

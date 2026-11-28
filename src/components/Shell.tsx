@@ -3,6 +3,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { createContext, Fragment, Suspense, useContext, useEffect, useRef, useState } from "react";
 import { Icon, Logo } from "./Icon";
+import { InstallHelp } from "./InstallHelp";
 import { useRefusal } from "./Rights";
 import { logoutAction } from "@/app/actions/auth";
 import { ancestorIds, buildNav, currentNodeId, FOLDED_NODES, hasPriceBadge, KILL_SWITCH_HREF, pocketMenu, propertyIdOf, viewHref, type NavBadge, type NavGroup, type NavNode, type NavProperty } from "@/lib/nav";
@@ -96,7 +97,7 @@ function Logout({ demo, exitHref, formClass, buttonClass }: { demo: boolean; exi
   );
 }
 
-/** Feuille « Plus » du mode poche : consultation, coupe-circuit, puis ce qui se fait sur ordinateur. */
+/** Feuille « Plus » du mode poche : consultation, coupe-circuit, installation sur le téléphone, puis ce qui se fait sur ordinateur. */
 function PocketSheet({ groups, current, retour, demo, exitHref }: { groups: NavGroup[]; current: string | null; retour: string; demo: boolean; exitHref: string }) {
   const menu = pocketMenu(groups);
   return (
@@ -107,6 +108,7 @@ function PocketSheet({ groups, current, retour, demo, exitHref }: { groups: NavG
         ))}
       </ul>
       <Link className="pk-kill" href={KILL_SWITCH_HREF}><span data-icon><Icon name="pause" /></span><span>Coupe-circuit des écritures</span></Link>
+      <InstallHelp />
       <div className="pk-on-desk" role="group" aria-labelledby="pk-on-desk-label">
         <p className="pk-label" id="pk-on-desk-label">Sur ordinateur</p>
         <ul>{menu.desk.map((l) => <li key={l.id}><Link href={l.href}>{l.label}</Link></li>)}</ul>

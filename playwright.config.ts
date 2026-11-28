@@ -48,6 +48,9 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : [["list"]],
   use: { baseURL, httpCredentials,
+  // Service worker bloqué par défaut : ses requêtes échappent aux réglages d'un test (en-têtes ajoutés, identifiants HTTP de la Preview).
+  // Les tests de l'application installable l'autorisent (e2e/pwa.spec.ts).
+  serviceWorkers: "block",
   // Environnement distant : jamais de trace (elle contiendrait l'en-tête Authorization et le mot de passe saisi).
   trace: external ? "off" : "retain-on-failure", screenshot: "only-on-failure", locale: "fr-FR" },
   projects: [

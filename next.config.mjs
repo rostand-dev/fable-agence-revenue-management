@@ -18,6 +18,8 @@ const nextConfig = {
       { key: "X-Content-Type-Options", value: "nosniff" },
     ];
     return [
+      // service worker : jamais gardé par le navigateur ni par un intermédiaire, pour qu'une nouvelle version (ou son retrait) soit prise au prochain chargement
+      { source: "/sw.js", headers: [{ key: "Cache-Control", value: "no-cache, no-store, must-revalidate" }] },
       // portraits de l'équipe : dossier versionné, donc gardés un an par le navigateur
       { source: "/avatars/v2/:file*", headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }] },
       { source: "/reinitialisation/:path*", headers: secure },
