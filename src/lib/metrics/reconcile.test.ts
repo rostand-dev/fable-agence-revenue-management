@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { parseReconciliation, reconciliationState } from "../activation-gates";
 import { floorGrossNightlyCents, emptyEconomics } from "../engine/economics";
 import { seasonalFloorGrid } from "../engine/seasons";
 import { simulate } from "../engine/simulator";
@@ -7,7 +6,7 @@ import type { EconomicModel } from "../engine/types";
 import { nightsOf, type Snap } from "../reservations/nights";
 import { REFERENCE_EXPECTED as X, REFERENCE_SAMPLE, type RefResa } from "@/test/reference-sample";
 import { computeKpi, kpiByMonth, nightFactsFromResas } from "./kpi";
-import { appPayoutCents, reconcile, toAttestation, type SampleRow } from "./reconcile";
+import { appPayoutCents, reconcile, type SampleRow } from "./reconcile";
 
 const toSnap = (r: RefResa): Snap => ({ status: "CONFIRMED", channel: r.channel, checkIn: r.checkIn, checkOut: r.checkOut, grossRoomCents: r.grossRoomCents, cleaningCents: null, commissionCents: r.commissionCents, paymentFeeCents: r.paymentFeeCents });
 const rows = (): SampleRow[] => REFERENCE_SAMPLE.map((r) => ({ id: r.id, channel: r.channel, app: { ...r, cleaningCents: null }, sourcePayoutCents: r.sourcePayoutCents }));
@@ -108,20 +107,16 @@ describe("réconciliation ligne à ligne contre la source", () => {
     for (const s of [a, b]) {
       const r = reconcile(s);
       expect(r).toMatchObject({ status: "UNKNOWN", unknown: 1, compared: 11, sampleSize: 12 });
-      expect(toAttestation(r, "relevés")).toBeNull();
     }
   });
   it("échantillon trop petit : moins de 10 lignes comparées", () => {
     const r = reconcile(rows().slice(0, 9));
     expect(r.status).toBe("TOO_SMALL");
-    expect(toAttestation(r, "relevés Airbnb et Booking")).toMatchObject({ sampleSize: 9 });
-    expect(reconciliationState({ payload: toAttestation(r, "relevés")!, validatedByName: "Test", createdAt: "2026-11-22T00:00:00Z" }).status).toBe("TOO_SMALL");
   });
   it("net de source nul : conforme seulement si l'application trouve aussi zéro", () => {
     const z = (app: number) => reconcile([{ id: "z", channel: "AIRBNB", app: { grossRoomCents: app, cleaningCents: null, commissionCents: 0, paymentFeeCents: null }, sourcePayoutCents: 0 }], 1, 1);
     expect(z(0).status).toBe("OK");
     expect(z(5).status).toBe("GAP");
-    expect(toAttestation(z(5), "x")).toBeNull(); // écart infini : pas d'attestation chiffrée
     expect(z(5).unbounded).toBe(true); // distinct de « inconnu » une fois sérialisé (maxGapPct devient null en JSON)
     expect(JSON.parse(JSON.stringify(z(5)))).toMatchObject({ status: "GAP", maxGapPct: null, unbounded: true });
   });
@@ -136,12 +131,9 @@ describe("réconciliation ligne à ligne contre la source", () => {
     expect(reconcile(rows(), 0).status).toBe("GAP"); // R08 et R11 diffèrent
     expect(reconcile(rows().filter((r) => !["R08", "R11"].includes(r.id)), 0, 10).status).toBe("OK");
   });
-  it("l'attestation de l'échantillon de référence passe la validation de la checklist de qualité et la satisfait", () => {
-    const att = toAttestation(reconcile(rows()), "Relevés Airbnb et Booking comparés à SuperHote", "échantillon de référence")!;
-    expect(att).toEqual({ sampleSize: 12, maxGapPct: 0.47, source: "Relevés Airbnb et Booking comparés à SuperHote", note: "échantillon de référence" }); // 0,462 arrondi par excès
-    expect(att.maxGapPct).toBeGreaterThanOrEqual(reconcile(rows()).maxGapPct!);
-    expect(parseReconciliation({ ...att })).toMatchObject({ ok: true });
-    expect(reconciliationState({ payload: att, validatedByName: "Test", createdAt: "2026-11-22T00:00:00Z" })).toMatchObject({ status: "OK", sampleSize: 12 });
+  it("un remboursement confirmé est déduit de la somme calculée par l'application", () => {
+    const [r] = rows();
+    expect(appPayoutCents({ ...r.app, refundCents: 500 })).toBe(appPayoutCents(r.app)! - 500);
   });
 });
 

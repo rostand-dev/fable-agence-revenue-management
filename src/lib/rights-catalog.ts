@@ -47,7 +47,7 @@ export const ACTION_RIGHTS: Record<string, Right> = {
   renameTenantAction: workspace,
   // actions/strategy.ts, quality.ts, validations.ts, mapping.ts
   saveStrategyDraftAction: property, discardStrategyDraftAction: property, publishStrategyAction: property, rollbackStrategyAction: property,
-  activatePropertyAction: property, validateFloorsAction: property, recordReconciliationAction: property, setBookingCollectionAction: property, confirmMappingAction: property,
+  activatePropertyAction: property, validateFloorsAction: property, importStatementAction: property, removeStatementAction: property, confirmRefundAction: property, removeRefundAction: property, setBookingCollectionAction: property, confirmMappingAction: property,
   // actions/superhote.ts, ingestion.ts
   connectSuperhoteAction: property, selectRentalAction: property, detachRentalAction: property, syncSuperhoteAction: property, disconnectSuperhoteAction: property,
   enableWebhookAction: property, disableWebhookAction: property, replayDeliveryAction: property, replayAllDeliveriesAction: property, dismissDeliveryAction: property,
@@ -73,7 +73,6 @@ export const ROUTE_RIGHTS: Record<string, Right> = {
   "PUT api/v1/properties/[id]/economics/seasons": property,
   "POST api/v1/properties/[id]/activate": property,
   "POST api/v1/properties/[id]/validations/floors": property,
-  "POST api/v1/properties/[id]/validations/reconciliation": property,
   "PUT api/v1/properties/[id]/validations/booking-collection": property,
   "POST api/v1/properties/[id]/mapping": property,
   "PUT api/v1/properties/[id]/strategy": property,

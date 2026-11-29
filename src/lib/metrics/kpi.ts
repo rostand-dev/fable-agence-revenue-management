@@ -104,11 +104,11 @@ export function kpiByMonth(months: string[], sold: NightFact[], blocked: ISODate
 }
 
 /** Réservations (niveau réservation) → nuits vendues et dates bloquées, avec la même répartition en centimes que la base (`nightsOf`). Annulées et doublons : aucune nuit. */
-export function nightFactsFromResas(resas: { status: string; channel: string; checkIn: ISODate; checkOut: ISODate; grossRoomCents: number; commissionCents: number | null; paymentFeeCents: number | null }[]): { sold: NightFact[]; blocked: ISODate[] } {
+export function nightFactsFromResas(resas: { status: string; channel: string; checkIn: ISODate; checkOut: ISODate; grossRoomCents: number; commissionCents: number | null; paymentFeeCents: number | null; refundCents?: number | null }[]): { sold: NightFact[]; blocked: ISODate[] } {
   const sold: NightFact[] = [], blocked: ISODate[] = [];
   for (const r of resas) {
     const snap: Snap = { status: r.status as Snap["status"], channel: r.channel, checkIn: r.checkIn, checkOut: r.checkOut, grossRoomCents: r.grossRoomCents, cleaningCents: null, commissionCents: r.commissionCents, paymentFeeCents: r.paymentFeeCents };
-    for (const n of nightsOf(snap)) {
+    for (const n of nightsOf({ ...snap, refundCents: r.refundCents })) {
       if (n.status === "BLOCKED") blocked.push(n.night);
       else sold.push({ night: n.night, channel: n.channel, grossRoomCents: n.grossRoomCents, commissionCents: n.commissionCents, paymentFeeCents: n.paymentFeeCents });
     }

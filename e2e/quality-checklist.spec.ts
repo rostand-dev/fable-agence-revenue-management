@@ -4,6 +4,7 @@ import { httpCredentials } from "./helpers/env";
 import { expectNoHorizontalOverflow } from "./helpers/layout";
 import { VERSION_COMPLETE } from "./helpers/view";
 import { useCreated } from "./helpers/properties";
+import { airbnbFile, bookingFile, insertSourceReservations } from "./helpers/statements";
 
 /** supprimés après chaque test */
 const toRemove = useCreated();
@@ -23,6 +24,7 @@ test("Checklist de qualité : activation bloquée tant que le mapping n'est pas 
   const c = new Client({ connectionString: process.env.DATABASE_URL }); await c.connect();
   try {
     const pl = { apiKeyEnc: "x", listingId: "pl1", pms: "superhote", listingName: "Annonce", candidates: [{ id: "pl1", pms: "superhote", name: "Annonce", city: "Lille", bedrooms: 2 }], lastSync: { ok: true, at: new Date().toISOString(), days: 90 } };
+    await insertSourceReservations(c, id);
     await c.query("update properties set status = 'SHADOW', economics = $2::jsonb, strategy = $3::jsonb, pricelabs = $4::jsonb, onboarding = $5::jsonb where id = $1", [id, JSON.stringify(ECON), JSON.stringify({ basePriceCents: 12000, minPriceCents: 8000, maxPriceCents: 20000, minStay: 2 }), JSON.stringify(pl), JSON.stringify({ step: "verification", completedAt: new Date(Date.now() - 20 * 86_400_000).toISOString() })]);
   } finally { await c.end(); }
 
@@ -39,7 +41,6 @@ test("Checklist de qualité : activation bloquée tant que le mapping n'est pas 
   const val = await (await page.request.get(`/api/v1/properties/${id}/validations`)).json();
   expect(val.floors.status).toBe("NONE"); expect(val.grid).toHaveLength(3); expect(val.fingerprint).toMatch(/^[0-9a-f]{32}$/);
   expect((await page.request.post(`/api/v1/properties/${id}/validations/floors`, { data: { fingerprint: "0".repeat(32) } })).status()).toBe(409);
-  expect((await page.request.post(`/api/v1/properties/${id}/validations/reconciliation`, { data: { sampleSize: "abc", maxGapPct: "0", source: "SuperHote" } })).status()).toBe(400);
 
   // page : point bloquant visible, bouton indisponible, pas de débordement
   await page.goto(`/logements/${id}?tab=hub-donnees`);
@@ -85,13 +86,16 @@ test("Checklist de qualité : activation bloquée tant que le mapping n'est pas 
   expect((await page.request.put(`/api/v1/properties/${id}/validations/booking-collection`, { data: { bookingCollection: "PLATFORM" } })).status()).toBe(200);
   await expectNoHorizontalOverflow(page, "/validations encaissement");
 
-  await page.getByLabel("Réservations comparées").fill("6");
-  await page.getByLabel("Plus grand écart constaté (%)").fill("0");
-  await page.getByLabel("Source du rapprochement").fill("SuperHote comparé aux relevés Airbnb");
-  await page.getByRole("button", { name: "Enregistrer le rapprochement" }).click();
-  await expect(page.getByTestId("validation-reconciliation")).toContainText("trop petit");
-  await page.getByLabel("Réservations comparées").fill("12");
-  await page.getByRole("button", { name: "Enregistrer le rapprochement" }).click();
+  // rapprochement : calculé à partir des relevés importés (parcours détaillé : releves.spec.ts)
+  await booking.getByLabel("Booking.com me verse (virement ou carte virtuelle)").check();
+  await booking.getByRole("button", { name: "Enregistrer l'encaissement" }).click();
+  await expect(page.getByTestId("booking-collection-state")).toContainText("vous verse");
+  const upload = page.getByTestId("statement-import");
+  await upload.getByLabel("Fichier CSV du relevé").setInputFiles(airbnbFile());
+  await upload.getByRole("button", { name: "Importer le relevé" }).click();
+  await expect(page.getByTestId("statement-AIRBNB")).toBeVisible();
+  await upload.getByLabel("Fichier CSV du relevé").setInputFiles(bookingFile());
+  await upload.getByRole("button", { name: "Importer le relevé" }).click();
   await expect(page.getByTestId("validation-reconciliation")).toContainText("attesté");
   await expectNoHorizontalOverflow(page, "/validations remplie");
   // L'application relance seule une lecture PriceLabs périmée ; avec la fausse clé du test elle échouerait et effacerait la grille lue : on remet la lecture simulée.

@@ -71,6 +71,8 @@ export type Promo = {
 export type Resa = {
   channel: string; checkIn: ISODate; checkOut: ISODate; nights: number; grossRoomCents: number;
   commissionCents: number | null; paymentFeeCents: number | null; bookedAt: ISODate; status: string;
+  /** Remboursement au voyageur confirmé, à déduire de l'hébergement (US-054). */
+  refundCents?: number | null;
 };
 
 export type WaterfallStep = { key: string; label: string; cents: number; source: string; kind?: "net" | "final" };

@@ -63,7 +63,22 @@ const frDate = (iso: string | null) => iso ? new Date(iso).toLocaleDateString("f
 const frDateTime = (iso: string | null) => iso ? new Date(iso).toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short", timeZone: "Europe/Paris" }) : "";
 const shadowDetail = (s: ShadowState) => s.status === "OK" ? `Observation depuis ${s.days} jours.` : s.status === "WAITING" ? `Observation depuis ${s.days} jour${(s.days ?? 0) > 1 ? "s" : ""} sur ${s.minDays} : activation possible à partir du ${frDateTime(s.readyAt)}.` : "Date de lancement de l'observation inconnue.";
 const floorsDetail = (f: FloorsState) => f.status === "OK" ? `Validés par ${f.by} le ${frDate(f.at)}.` : f.status === "STALE" ? "Les coûts ont changé depuis la dernière validation : relisez et validez de nouveau la grille." : f.status === "INCOMPLETE" ? "Planchers non calculables : le modèle économique est incomplet." : "Grille de planchers (canal × 2, 7 et 28 nuits) non validée par une personne.";
-const reconciliationDetail = (r: ReconciliationState) => r.status === "OK" ? `${r.sampleSize} réservations rapprochées, écart maximal ${String(r.maxGapPct).replace(".", ",")} % (attesté par ${r.by} le ${frDate(r.at)}).` : r.status === "TOO_SMALL" ? `Échantillon trop petit : ${r.sampleSize} réservation${(r.sampleSize ?? 0) > 1 ? "s" : ""}, au moins ${RECONCILIATION_MIN_SAMPLE} attendues.` : r.status === "GAP" ? `Écart constaté de ${String(r.maxGapPct).replace(".", ",")} %, au-delà de ${RECONCILIATION_MAX_GAP_PCT} % : corrigez la source puis refaites le rapprochement.` : `Aucun échantillon de ${RECONCILIATION_MIN_SAMPLE} réservations rapproché à ce jour.`;
+const plural = (n: number) => (n > 1 ? "s" : "");
+const frPct = (p: number | null) => String(p).replace(".", ",");
+const reconciliationDetail = (r: ReconciliationState) => {
+  const n = r.sampleSize ?? 0;
+  if (r.status === "OK") return `${n} réservations rapprochées, écart maximal ${frPct(r.maxGapPct)} % (${r.computed ? `calculé sur les relevés importés par ${r.by}` : `attesté par ${r.by}`} le ${frDate(r.at)}).`;
+  if (r.status === "TOO_SMALL") return `Échantillon trop petit : ${n} réservation${plural(n)}, au moins ${RECONCILIATION_MIN_SAMPLE} attendues.`;
+  const missing = r.computed?.missing ?? [];
+  if (r.status === "UNKNOWN" && missing.length) return `Relevé ${missing.map((m) => m.channel).join(" et ")} à importer : ${missing.map((m) => `${m.stays} séjour${plural(m.stays)} ${m.channel} terminé${plural(m.stays)} non vérifié${plural(m.stays)}`).join(", ")}.`;
+  if (r.status === "UNKNOWN") { const u = r.computed?.unknown ?? 0; return `${u} réservation${plural(u)} du relevé ne peu${u > 1 ? "vent" : "t"} pas être comparée${plural(u)} : voir le détail dans les validations.`; }
+  if (r.status === "GAP") {
+    if (!r.computed) return `Écart constaté de ${frPct(r.maxGapPct)} %, au-delà de ${RECONCILIATION_MAX_GAP_PCT} % : corrigez la source puis refaites le rapprochement.`;
+    const g = r.computed.gaps;
+    return `${g} réservation${plural(g)} en écart de plus de ${RECONCILIATION_MAX_GAP_PCT} %${r.maxGapPct === null ? "" : ` (au plus grand : ${frPct(r.maxGapPct)} %)`} : voir le détail dans les validations.`;
+  }
+  return `Aucun échantillon de ${RECONCILIATION_MIN_SAMPLE} réservations rapproché à ce jour : importez les relevés des plateformes.`;
+};
 
 export function evaluateQuality(f: QualityFacts): QualityReport {
   const prices = pricesProblem(f.prices);

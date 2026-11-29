@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { emptyEconomics } from "./engine/economics";
-import { floorFingerprint, floorsState, parseReconciliation, reconciliationState, shadowMinDays, shadowState } from "./activation-gates";
+import { floorFingerprint, floorsState, reconciliationState, shadowMinDays, shadowState } from "./activation-gates";
 import type { EconomicModel } from "./engine/types";
 
 const econ = (over: Partial<EconomicModel> = {}): EconomicModel => ({ ...emptyEconomics(), cleaningFeeChargedCents: 5000, cleaningCostCents: 4000, linenCostCents: 1000, nightlyVariableCostCents: 500, hardContributionPerNightCents: 3000, strategyContributionPerNightCents: 4000, channels: { AIRBNB: { commissionPct: 15.5, paymentFeePct: 0 } } as never, ...over });
@@ -57,19 +57,10 @@ describe("planchers validés", () => {
 });
 
 describe("rapprochement d'un échantillon", () => {
-  it("saisie contrôlée", () => {
-    expect(parseReconciliation({ sampleSize: "12", maxGapPct: "0,4", source: "SuperHote vs Airbnb" })).toEqual({ ok: true, value: { sampleSize: 12, maxGapPct: 0.4, source: "SuperHote vs Airbnb", note: null } });
-    for (const bad of [{ sampleSize: "0" }, { sampleSize: "10.5" }, { sampleSize: "5000" }, { maxGapPct: "abc" }, { maxGapPct: "-1" }, { maxGapPct: "101" }, { source: "x" }, { note: "n".repeat(301) }])
-      expect(parseReconciliation({ sampleSize: "12", maxGapPct: "0", source: "SuperHote", ...bad }).ok, JSON.stringify(bad)).toBe(false);
-    expect(parseReconciliation({ sampleSize: "12", maxGapPct: "", source: "SuperHote" }).ok).toBe(false); // un écart non renseigné n'est pas zéro
-    for (const bad of ["1e1", "0x10", "1 000", " ", "1 0", "-2", "+3"]) expect(parseReconciliation({ sampleSize: bad, maxGapPct: "0", source: "SuperHote" }).ok, bad).toBe(false);
-    expect(parseReconciliation({ sampleSize: 12, maxGapPct: "0", source: { a: 1 } }).ok).toBe(false); // l'API ne doit pas faire passer un objet pour du texte
-    expect(parseReconciliation({ sampleSize: 12, maxGapPct: "0", source: "SuperHote", note: ["x"] }).ok).toBe(false);
-  });
-  it("l'écart n'est jamais arrondi avant d'être comparé à 1 %", () => {
-    const state = (gap: string) => { const r = parseReconciliation({ sampleSize: "12", maxGapPct: gap, source: "SuperHote" }); if (!r.ok) throw new Error(r.error); return reconciliationState({ payload: r.value, validatedByName: "Rosy", createdAt: "2026-11-20T10:00:00Z" }).status; };
-    expect(state("1")).toBe("OK"); expect(state("1,0")).toBe("OK");
-    for (const g of ["1,01", "1,04", "1,05", "1,049"]) expect(state(g), g).toBe("GAP");
+  it("l'écart d'une ancienne attestation n'est jamais arrondi avant d'être comparé à 1 %", () => {
+    const state = (maxGapPct: number) => reconciliationState({ payload: { sampleSize: 12, maxGapPct }, validatedByName: "Rosy", createdAt: "2026-11-20T10:00:00Z" }).status;
+    expect(state(1)).toBe("OK");
+    for (const g of [1.01, 1.04, 1.049]) expect(state(g), String(g)).toBe("GAP");
   });
   it("états : aucun, trop petit, écart trop grand, satisfait", () => {
     const row = (payload: object) => ({ payload, validatedByName: "Rosy", createdAt: "2026-11-20T10:00:00Z" });

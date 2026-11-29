@@ -1,12 +1,14 @@
 import { and, desc, eq } from "drizzle-orm";
 import { db, newId, schema } from "@/db";
-import { floorFingerprint, floorsState, parseReconciliation, reconciliationState, FLOOR_LOS, type FloorsState, type ReconciliationState } from "@/lib/activation-gates";
+import { floorFingerprint, floorsState, reconciliationState, FLOOR_LOS, type FloorsState, type ReconciliationState } from "@/lib/activation-gates";
 import { recordAudit } from "@/lib/audit/log";
 import { userActor } from "@/lib/audit/types";
 import { seasonalFloorGrid, type SeasonalFloorRow } from "@/lib/engine/seasons";
 import type { EconomicModel } from "@/lib/engine/types";
 import { isBookingCollection, type BookingCollection } from "@/lib/statements/match";
+import { computedState, RECONCILIATION_SOURCE } from "@/lib/statements/compare";
 import { PortfolioError, type PortfolioActor } from "./portfolio";
+import { loadComparison } from "./statements";
 
 const { properties, activationValidations: av } = schema;
 type Ex = Pick<typeof db, "select">;
@@ -17,15 +19,21 @@ async function latest(ex: Ex, tenantId: string, propertyId: string, kind: Kind) 
   return r ? { ...r, createdAt: r.createdAt.toISOString() } : null;
 }
 
-/** Ce que la checklist doit savoir des validations humaines d'un logement (dernière validation de chaque type). */
+/**
+ * Ce que la checklist doit savoir des validations d'un logement (dernière de chaque type). Le rapprochement est recalculé sur les relevés
+ * importés (US-054) ; une attestation manuelle antérieure à l'import des relevés reste lue tant qu'aucun relevé n'a été importé.
+ */
 export async function loadGateFacts(ex: Ex, tenantId: string, propertyId: string, economics: EconomicModel) {
   const fp = floorFingerprint(economics);
   const [f, r] = await Promise.all([latest(ex, tenantId, propertyId, "FLOORS"), latest(ex, tenantId, propertyId, "RECONCILIATION")]);
+  const computed = r?.payload.auto ? await loadComparison(ex, tenantId, propertyId).then((c) => computedState(c.statements, c.comparison)) : null;
   return {
     floors: floorsState(f, fp),
-    reconciliation: reconciliationState(r ? { payload: r.payload, validatedByName: r.validatedByName, createdAt: r.createdAt } : null),
+    reconciliation: computed ?? reconciliationState(r ? { payload: r.payload, validatedByName: r.validatedByName, createdAt: r.createdAt } : null),
     fingerprint: fp,
-    reconciliationDetail: r ? { source: String(r.payload.source ?? ""), note: (r.payload.note as string | null) ?? null } : null,
+    reconciliationDetail: computed
+      ? (computed.computed!.channels.length ? { source: RECONCILIATION_SOURCE(computed.computed!.channels), note: null } : null)
+      : r ? { source: String(r.payload.source ?? ""), note: (r.payload.note as string | null) ?? null } : null,
   };
 }
 
@@ -72,22 +80,6 @@ export async function validateFloors(u: PortfolioActor, propertyId: string, seen
     const grid = seasonalFloorGrid(econ, [...FLOOR_LOS]);
     await tx.insert(av).values({ id: newId("val"), tenantId: u.tenantId, propertyId: p.id, kind: "FLOORS", fingerprint: fp, payload: { grid }, validatedBy: u.id, validatedByName: u.name, note: n || null, createdAt: new Date() }); // horodatage pris sous verrou : « la dernière » est bien la dernière
     await recordAudit(tx, { tenantId: u.tenantId, actor: userActor(u.id), type: "property.floors_validated", entity: "Property", entityId: p.id, summary: `${u.name} valide les planchers de ${p.name} (${grid.length} combinaisons canal × durée).`, payload: { fingerprint: fp, economicsVersion: p.economicsVersion, cells: grid.length } });
-  });
-}
-
-/**
- * Attestation manuelle du rapprochement d'un échantillon de réservations (taille, écart maximal constaté, source).
- * Elle est enregistrée même si elle ne suffit pas (échantillon trop petit, écart > 1 %) : la checklist dit alors pourquoi.
- */
-export async function recordReconciliation(u: PortfolioActor, propertyId: string, raw: Record<string, unknown>) {
-  const r = parseReconciliation(raw);
-  if (!r.ok) throw new PortfolioError("INVALID", r.error);
-  await db.transaction(async (tx) => {
-    const [p] = await tx.select().from(properties).where(and(eq(properties.id, propertyId), eq(properties.tenantId, u.tenantId))).for("update");
-    if (!p) throw new PortfolioError("NOT_FOUND", "Logement introuvable.");
-    assertValidatable(p);
-    await tx.insert(av).values({ id: newId("val"), tenantId: u.tenantId, propertyId: p.id, kind: "RECONCILIATION", fingerprint: null, payload: r.value, validatedBy: u.id, validatedByName: u.name, note: r.value.note, createdAt: new Date() });
-    await recordAudit(tx, { tenantId: u.tenantId, actor: userActor(u.id), type: "property.reconciliation_recorded", entity: "Property", entityId: p.id, summary: `${u.name} atteste le rapprochement de ${r.value.sampleSize} réservations de ${p.name} (écart maximal ${r.value.maxGapPct} %).`, payload: { sampleSize: r.value.sampleSize, maxGapPct: r.value.maxGapPct, source: r.value.source } });
   });
 }
 

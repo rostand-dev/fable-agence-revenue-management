@@ -36,6 +36,7 @@ export function parseAirbnb(text: string): Statement {
       line = { channel: "AIRBNB", reference, listing: get("Logement") || null, checkIn: usDate(get("Date de début")), checkOut: usDate(get("Date de fin")), cancelled: false, amountCents: 0, commissionCents: 0, paymentFeeCents: 0, taxWithheldCents: null, payoutCents: 0, adjustments: [], issues: [], bookings: 0 };
       byRef.set(reference, line);
     }
+    line.listing ||= get("Logement") || null;
     const issue = (m: string) => { if (!line!.issues.includes(m)) line!.issues.push(m); };
     if (r.length !== header.length) issue("ligne mal formée dans le fichier");
     if (usDate(get("Date de début")) !== line.checkIn || usDate(get("Date de fin")) !== line.checkOut) issue("dates différentes d'une ligne à l'autre");

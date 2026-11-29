@@ -7,7 +7,9 @@ import { makeTenant } from "@/test/db";
 import { confirmMapping, getMapping } from "./mapping";
 import { createProperty, PortfolioError } from "./portfolio";
 import { activateProperty, getQuality } from "./quality";
-import { getValidations, recordReconciliation, validateFloors } from "./validations";
+import { getValidations, validateFloors } from "./validations";
+import { attestFromStatements, REFUNDED_CSV } from "@/test/statements-attested";
+import { confirmRefund, importStatement } from "./statements";
 
 type T = Awaited<ReturnType<typeof makeTenant>>;
 let a: T, b: T;
@@ -58,40 +60,35 @@ describe("validations avant activation (US-024)", () => {
     expect(await code(validateFloors(a.actor, id, fp(), ""))).toMatch(/^INVALID: .*incomplet/);
     expect(await rows(a, id)).toHaveLength(0);
   });
-  it("rapprochement : enregistré même insuffisant, la checklist dit pourquoi ; la dernière attestation fait foi", async () => {
-    const id = await shadow(a, "Rapprochement");
-    await recordReconciliation(a.actor, id, { sampleSize: "6", maxGapPct: "0", source: "SuperHote" });
-    expect((await getQuality(a.tenantId, id)).items.find((i) => i.key === "reconciliation")?.detail).toMatch(/trop petit : 6 réservations/);
-    await recordReconciliation(a.actor, id, { sampleSize: "12", maxGapPct: "2,3", source: "SuperHote" });
-    expect((await getQuality(a.tenantId, id)).items.find((i) => i.key === "reconciliation")?.detail).toMatch(/2,3 %, au-delà de 1 %/);
-    await recordReconciliation(a.actor, id, { sampleSize: "12", maxGapPct: "0,6", source: "SuperHote comparé aux relevés Airbnb" });
-    expect((await getQuality(a.tenantId, id)).blockers).not.toContain("reconciliation");
-    expect(await rows(a, id, "RECONCILIATION")).toHaveLength(3);
-    expect((await events(a, "property.reconciliation_recorded")).filter((e) => e.entityId === id)).toHaveLength(3);
-    expect(await code(recordReconciliation(a.actor, id, { sampleSize: "abc", maxGapPct: "0", source: "SuperHote" }))).toMatch(/^INVALID/);
-    expect(await rows(a, id, "RECONCILIATION")).toHaveLength(3);
+  it("relevés : activation refusée tant qu'un remboursement reste à confirmer, puis acceptée une fois confirmé", async () => {
+    const id = await shadow(a, "Remboursement");
+    await validateFloors(a.actor, id, fp(), ""); await attestFromStatements(a.actor, id);
+    await importStatement(a.actor, id, REFUNDED_CSV, []);
+    expect((await getQuality(a.tenantId, id)).blockers).toEqual(["reconciliation"]);
+    expect(await code(activateProperty(a.actor, id))).toMatch(/en écart de plus de 1 %/);
+    await confirmRefund(a.actor, id, "AIRBNB", "HMTEST0001", 12900);
+    await activateProperty(a.actor, id);
+    expect((await db.select().from(schema.properties).where(eq(schema.properties.id, id)))[0].status).toBe("ACTIVE");
   });
   it("tout validé et observation de 14 jours écoulés : l'activation passe ; à 13 jours elle est refusée", async () => {
     const early = await shadow(a, "Treize jours", 13);
-    await validateFloors(a.actor, early, fp(), ""); await recordReconciliation(a.actor, early, { sampleSize: "10", maxGapPct: "1", source: "SuperHote" });
+    await validateFloors(a.actor, early, fp(), ""); await attestFromStatements(a.actor, early);
     expect((await getQuality(a.tenantId, early)).blockers).toEqual(["shadow"]);
     expect(await code(activateProperty(a.actor, early))).toMatch(/Observation d'au moins 14 jours/);
     const ok = await shadow(a, "Quatorze jours", 14);
-    await validateFloors(a.actor, ok, fp(), ""); await recordReconciliation(a.actor, ok, { sampleSize: "10", maxGapPct: "1", source: "SuperHote" });
+    await validateFloors(a.actor, ok, fp(), ""); await attestFromStatements(a.actor, ok);
     await activateProperty(a.actor, ok);
     expect((await db.select().from(schema.properties).where(eq(schema.properties.id, ok)))[0].status).toBe("ACTIVE");
   });
   it("statuts et espaces : ni création, ni démonstration, ni logement actif, ni autre espace", async () => {
     const { id: onb } = await createProperty(a.actor, { name: "En création", city: "Lille", kind: "T2" });
     expect(await code(validateFloors(a.actor, onb, fp(), ""))).toMatch(/^INVALID: Les validations se font une fois l'observation/);
-    expect(await code(recordReconciliation(a.actor, onb, { sampleSize: "12", maxGapPct: "0", source: "SuperHote" }))).toMatch(/^INVALID/);
     const demo = await shadow(a, "Démo"); await db.update(schema.properties).set({ isDemo: true }).where(eq(schema.properties.id, demo));
     expect(await code(validateFloors(a.actor, demo, fp(), ""))).toMatch(/démonstration/);
     const act = await shadow(a, "Déjà actif"); await db.update(schema.properties).set({ status: "ACTIVE" }).where(eq(schema.properties.id, act));
-    expect(await code(recordReconciliation(a.actor, act, { sampleSize: "12", maxGapPct: "0", source: "SuperHote" }))).toMatch(/déjà actif/);
+    expect(await code(validateFloors(a.actor, act, fp(), ""))).toMatch(/déjà actif/);
     const id = await shadow(a, "Autre espace");
     expect(await code(validateFloors(b.actor, id, fp(), ""))).toMatch(/^NOT_FOUND/);
-    expect(await code(recordReconciliation(b.actor, id, { sampleSize: "12", maxGapPct: "0", source: "SuperHote" }))).toMatch(/^NOT_FOUND/);
     expect(await code(getValidations(b.tenantId, id) as Promise<unknown>)).toMatch(/^NOT_FOUND/);
     expect(await rows(a, id)).toHaveLength(0);
   });
@@ -99,7 +96,7 @@ describe("validations avant activation (US-024)", () => {
     const id = await shadow(a, "Courses");
     await Promise.all([validateFloors(a.actor, id, fp(), "première"), validateFloors(a.actor, id, fp(), "seconde")]);
     expect(await rows(a, id, "FLOORS")).toHaveLength(2);
-    await recordReconciliation(a.actor, id, { sampleSize: "12", maxGapPct: "0", source: "SuperHote" });
+    await attestFromStatements(a.actor, id);
     const r = await Promise.allSettled([activateProperty(a.actor, id), validateFloors(a.actor, id, fp(), "pendant l'activation")]);
     const st = (await db.select().from(schema.properties).where(eq(schema.properties.id, id)))[0].status;
     expect(st).toBe("ACTIVE");
@@ -115,11 +112,11 @@ describe("validations avant activation (US-024)", () => {
     expect(v.floors.status).toMatch(/^(STALE|NONE)$/);
     expect((await getQuality(a.tenantId, id)).blockers).toContain("floors");
   });
-  it("écart de 1,04 % : enregistré mais insuffisant ; date de lancement future : observation non satisfaite", async () => {
+  it("date de lancement future : observation non satisfaite", async () => {
     const id = await shadow(a, "Limites");
     await validateFloors(a.actor, id, fp(), "");
-    await recordReconciliation(a.actor, id, { sampleSize: "12", maxGapPct: "1,04", source: "SuperHote" });
-    expect((await getQuality(a.tenantId, id)).blockers).toEqual(["reconciliation"]);
+    await attestFromStatements(a.actor, id);
+    expect((await getQuality(a.tenantId, id)).blockers).toEqual([]);
     await db.update(schema.properties).set({ onboarding: { step: "verification", completedAt: new Date(Date.now() + 86_400_000).toISOString() } as never }).where(eq(schema.properties.id, id));
     expect((await getQuality(a.tenantId, id)).blockers).toContain("shadow");
   });
@@ -131,7 +128,7 @@ describe("validations avant activation (US-024)", () => {
       expect((await getQuality(a.tenantId, id)).blockers).toEqual(["shadow", "floors", "reconciliation"]);
       process.env.ACTIVATION_SHADOW_MIN_DAYS = "0";
       expect((await getQuality(a.tenantId, id)).blockers).toEqual(["floors", "reconciliation"]); // seul le délai disparaît
-      await validateFloors(a.actor, id, fp(), ""); await recordReconciliation(a.actor, id, { sampleSize: "10", maxGapPct: "0", source: "SuperHote" });
+      await validateFloors(a.actor, id, fp(), ""); await attestFromStatements(a.actor, id);
       await activateProperty(a.actor, id);
       const ev = (await events(a, "property.activated")).find((e) => e.entityId === id)!;
       expect((ev.payload as { shadowMinDays: number }).shadowMinDays).toBe(0);

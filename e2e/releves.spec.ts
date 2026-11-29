@@ -1,0 +1,147 @@
+import { Client } from "pg";
+import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { expectNoHorizontalOverflow } from "./helpers/layout";
+import { useCreated } from "./helpers/properties";
+import { AIRBNB_TWO_LISTINGS_REFUND, airbnbFile, bookingFile, csvFile, insertSourceReservations } from "./helpers/statements";
+import { VERSION_COMPLETE } from "./helpers/view";
+
+// US-054 (2/2) : import des relevés, choix de l'annonce, écarts, remboursement confirmé, attestation calculée. Bureau, 390 et 360 px.
+const toRemove = useCreated();
+const uid = (info: TestInfo) => `${info.project.name}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+
+async function property(page: Page, info: TestInfo): Promise<string> {
+  const res = await page.request.post("/api/v1/properties", { data: { name: `Relevés ${uid(info)}`, city: "Lille", kind: "T2", bedrooms: 2 } });
+  const id = toRemove.property((await res.json()).id as string);
+  const c = new Client({ connectionString: process.env.DATABASE_URL }); await c.connect();
+  try {
+    await c.query("update properties set status = 'SHADOW', onboarding = $2::jsonb where id = $1", [id, JSON.stringify({ step: "verification", completedAt: new Date(Date.now() - 20 * 86_400_000).toISOString() })]);
+    await insertSourceReservations(c, id);
+  } finally { await c.end(); }
+  return id;
+}
+
+test.describe("version complète", () => {
+  test.use(VERSION_COMPLETE); // écran réservé à l'ordinateur : testé en version complète à toutes les largeurs
+
+  test("Relevés : import, choix de l'annonce, écart, remboursement confirmé puis rapprochement attesté", async ({ page }, info) => {
+    test.skip(!process.env.DATABASE_URL, "Réservations de la source enregistrées en base : DATABASE_URL requis.");
+    const errors: string[] = []; page.on("pageerror", (e) => errors.push(e.message));
+    const id = await property(page, info);
+    await page.goto(`/logements/${id}/validations`);
+    const state = page.getByTestId("validation-reconciliation"), form = page.getByTestId("statement-import"), preview = page.getByTestId("statement-preview");
+    const file = form.getByLabel("Fichier CSV du relevé"), send = form.getByRole("button", { name: "Importer le relevé" });
+    await expect(state).toContainText("non fait");
+    await expect(page.getByRole("button", { name: "Enregistrer le rapprochement" })).toHaveCount(0); // plus de saisie manuelle
+    await expectNoHorizontalOverflow(page, "/validations avant import");
+
+    // fichier trop volumineux : refusé dès le choix, le champ est vidé et la page reste utilisable
+    await file.setInputFiles(csvFile("gros.csv", "x".repeat(1_500_000)));
+    await expect(preview).toContainText("Fichier trop volumineux");
+    await send.click();
+    await expect(form).toBeVisible();
+    await expect(file).toHaveValue("");
+    await expectNoHorizontalOverflow(page, "/validations fichier trop gros");
+
+    // fichier non reconnu : annoncé dès le choix, refusé par le serveur
+    await file.setInputFiles(csvFile("autre.csv", "a,b\n1,2\n"));
+    await expect(preview).toContainText("Relevé non reconnu");
+    await send.click();
+    await expect(form.getByRole("alert")).toContainText("Relevé non reconnu");
+
+    // deux annonces : il faut cocher celle du logement
+    await file.setInputFiles(airbnbFile(AIRBNB_TWO_LISTINGS_REFUND));
+    await expect(preview).toContainText("Airbnb : 13 réservations dans le fichier.");
+    await expect(page.getByTestId("statement-listings").getByRole("checkbox")).toHaveCount(2);
+    await expectNoHorizontalOverflow(page, "/validations choix d'annonce");
+    await send.click();
+    await expect(form.getByRole("alert")).toContainText("cochez celle de ce logement");
+    await file.setInputFiles(airbnbFile(AIRBNB_TWO_LISTINGS_REFUND));
+    await page.getByRole("checkbox", { name: /Studio fictif/ }).check();
+    await send.click();
+    await expect(form.getByRole("status")).toContainText("Relevé Airbnb importé : 10 réservations lues.");
+    await expect(page.getByTestId("statement-listings")).toHaveCount(0); // formulaire remis à zéro
+    await expect(page.getByTestId("statement-AIRBNB")).toContainText("10 réservations lues");
+    await expect(page.getByTestId("statement-ignored")).toContainText("réservations d'autres annonces (3)");
+
+    // écart sur la réservation remboursée
+    await expect(state).toContainText("insuffisant");
+    const gap = page.locator('[data-testid="statement-line"][data-reference="HMTEST0001"]');
+    await expect(gap).toHaveAttribute("data-status", "GAP");
+    await expect(gap).toContainText("254,78 €"); await expect(gap).toContainText("125,78 €"); await expect(gap).toContainText("+129,00 €");
+    await expectNoHorizontalOverflow(page, "/validations écart");
+
+    // Booking.com : non comparable tant que l'encaissement n'est pas déclaré
+    await file.setInputFiles(bookingFile());
+    await expect(preview).toContainText("Booking.com : 12 réservations");
+    await send.click();
+    await expect(page.getByTestId("statement-BOOKING")).toContainText("12 réservations lues");
+    await expect(page.getByTestId("statement-summary")).toContainText("12 non comparables");
+    const booking = page.getByTestId("booking-collection");
+    await booking.getByLabel("Booking.com me verse (virement ou carte virtuelle)").check();
+    await booking.getByRole("button", { name: "Enregistrer l'encaissement" }).click();
+    await expect(page.getByTestId("statement-summary")).toContainText("0 non comparable");
+    await expect(page.getByTestId("statement-summary")).toContainText("1 en écart");
+
+    // remboursement confirmé : déduit, écart levé, rapprochement attesté
+    await expect(gap.getByTestId("refund-offer")).toHaveAttribute("data-mismatch", "false");
+    await gap.getByRole("button", { name: "Confirmer le remboursement de 129,00 €" }).click();
+    const feedback = page.getByTestId("section-feedback");
+    await expect(feedback).toContainText("Remboursement enregistré et déduit du revenu.");
+    await expect(feedback).toBeFocused();
+    await expect(state).toContainText("attesté");
+    await expect(state).toContainText("réservations rapprochées");
+    await expect(page.getByTestId("refunds")).toContainText("129,00 €");
+    await expect(page.getByTestId("refunds")).toContainText("Déduit du revenu.");
+    await expect(page.getByTestId("statement-summary")).toContainText("0 en écart");
+
+    // détails repliés : conformes et hors échantillon, avec leur motif et leur somme
+    await page.getByTestId("statement-fine").locator("summary").click();
+    await expect(page.getByTestId("statement-fine").getByTestId("refund-applied")).toContainText("129,00 € déduits");
+    await page.getByTestId("statement-excluded").locator("summary").click();
+    await expect(page.getByTestId("excluded-ANNULEE")).toContainText("31,00 €");
+    await expectNoHorizontalOverflow(page, "/validations détails dépliés");
+    await page.reload();
+    await expect(state).toContainText("attesté");
+    await page.goto(`/logements/${id}/qualite`);
+    await expect(page.getByTestId("quality-reconciliation")).toHaveAttribute("data-ok", "true");
+
+    // retraits : le remboursement puis le relevé
+    await page.goto(`/logements/${id}/validations`);
+    await page.getByRole("button", { name: "Retirer ce remboursement" }).click();
+    await expect(page.getByTestId("refunds")).toHaveCount(0);
+    await expect(state).toContainText("insuffisant");
+    const removal = page.getByTestId("remove-AIRBNB");
+    await expect(removal.getByRole("button", { name: "Confirmer le retrait" })).toBeHidden(); // retrait en deux temps
+    await removal.locator("summary").click();
+    await expectNoHorizontalOverflow(page, "/validations confirmation de retrait");
+    await removal.getByRole("button", { name: "Confirmer le retrait" }).click();
+    await expect(page.getByTestId("statement-AIRBNB")).toHaveCount(0);
+    await expect(feedback).toContainText("Relevé retiré.");
+    await booking.getByRole("button", { name: "Enregistrer l'encaissement" }).click(); // un autre envoi efface la confirmation précédente
+    await expect(feedback).not.toContainText("Relevé retiré.");
+    await expect(page.getByTestId("statement-missing")).toContainText("Aucun relevé Airbnb importé");
+    await expect(state).toContainText("insuffisant");
+    await expectNoHorizontalOverflow(page, "/validations après retraits");
+    expect(errors).toEqual([]);
+  });
+});
+
+test.describe("mode poche", () => {
+  test("Relevés : réservés à l'ordinateur sur téléphone, accessibles sans débordement par « Afficher quand même »", async ({ page }, info) => {
+    test.skip(!info.project.name.startsWith("mobile"), "Le mode poche ne concerne que les téléphones.");
+    test.skip(!process.env.DATABASE_URL, "Logement mis en observation en base : DATABASE_URL requis.");
+    const id = await property(page, info);
+    await page.goto(`/logements/${id}`);
+    await expect(page.locator(`a[href*="/logements/${id}/validations"]`)).toHaveCount(0); // rien n'est ajouté au mode allégé
+    await page.goto(`/logements/${id}/validations`);
+    const notice = page.getByTestId("ecran-ordinateur");
+    await expect(notice).toBeVisible();
+    await expect(page.getByTestId("statement-import")).toBeHidden();
+    await expectNoHorizontalOverflow(page, "/validations en poche");
+    await notice.getByRole("link", { name: "Afficher quand même" }).click();
+    await expect(page.getByTestId("statement-import")).toBeVisible();
+    await page.getByLabel("Fichier CSV du relevé").setInputFiles(airbnbFile());
+    await expect(page.getByTestId("statement-preview")).toContainText("Airbnb : 13 réservations");
+    await expectNoHorizontalOverflow(page, "/validations affiché sur téléphone");
+  });
+});

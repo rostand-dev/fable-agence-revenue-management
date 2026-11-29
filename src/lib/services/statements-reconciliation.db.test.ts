@@ -4,9 +4,8 @@ import { db, schema } from "@/db";
 import { withTenant } from "@/db/tenant";
 import { makeProperty, makeTenant } from "@/test/db";
 import { AIRBNB_CSV, BOOKING_CSV, doubleEncoded, superhoteRaw } from "@/test/statements-sample";
-import { parseReconciliation, reconciliationState } from "../activation-gates";
 import { mapReservation, type ShReservation } from "../integrations/superhote-map";
-import { reconcile, toAttestation } from "../metrics/reconcile";
+import { reconcile } from "../metrics/reconcile";
 import { buildSample, type AppReservation } from "../statements/match";
 import { parseStatement } from "../statements/parse";
 import type { EconomicModel } from "../engine/types";
@@ -23,7 +22,7 @@ const cancelled = () => mapReservation({ ...superhoteRaw()[0], id: "1099", exter
 const lines = () => [...parseStatement(AIRBNB_CSV).lines, ...parseStatement(doubleEncoded(BOOKING_CSV)).lines];
 
 describe("relevés Airbnb et Booking.com contre les réservations enregistrées (US-054)", () => {
-  it("24 réservations rapprochées par référence, toutes à ±1 %, attestation valable pour la checklist", async () => {
+  it("24 réservations rapprochées par référence, toutes à ±1 %", async () => {
     const t = await makeTenant("releves1"), prop = await makeProperty(t.tenantId, "Relevés");
     await read(t.tenantId, prop, [...source(), cancelled()]);
     const rows = await stored(prop);
@@ -35,9 +34,6 @@ describe("relevés Airbnb et Booking.com contre les réservations enregistrées 
     const result = reconcile(sample.rows);
     expect(result.rows.filter((r) => r.status !== "OK")).toEqual([]);
     expect(result).toMatchObject({ status: "OK", sampleSize: 24, compared: 24, unknown: 0 });
-    const att = toAttestation(result, "Relevés Airbnb et Booking.com")!;
-    expect(parseReconciliation({ ...att })).toMatchObject({ ok: true });
-    expect(reconciliationState({ payload: att, validatedByName: "Test", createdAt: NOW.toISOString() }).status).toBe("OK");
   });
 
   it("les réservations enregistrées avant US-054 reçoivent leurs repères à la relecture, sans modification ni historique", async () => {

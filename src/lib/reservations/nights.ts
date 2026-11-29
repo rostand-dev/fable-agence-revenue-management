@@ -4,6 +4,7 @@
  * Allocation : le montant d'hébergement (et la commission, les frais de paiement) est réparti sur les nuits en centimes entiers ;
  * le reste de la division va, un centime chacun, aux premières nuits. La somme des nuits égale donc EXACTEMENT le montant de la réservation
  * (la migration 0019 applique la même règle en SQL ; un test compare les deux).
+ * L'hébergement réparti est celui de la source, moins le remboursement au voyageur confirmé (US-054, dans la limite de l'hébergement) ; les montants de la source, eux, ne sont pas modifiés.
  */
 import { addDays, diffDays, type ISODate } from "../dates";
 
@@ -21,12 +22,27 @@ export function allocate(total: number, n: number): number[] {
   return Array.from({ length: n }, (_, i) => base + (i < Math.abs(rest) ? Math.sign(rest) : 0));
 }
 
-/** Nuits d'une réservation : aucune si elle est annulée ou doublon (dates rouvertes), ou si ses dates sont incohérentes. */
-export function nightsOf(r: Snap): NightRow[] {
+/**
+ * Part d'un remboursement confirmé (US-054) encore à déduire de la somme versée : le montant confirmé, diminué de ce que la source a retiré
+ * elle-même depuis la confirmation (hébergement + ménage en baisse, commission ou frais de paiement en hausse), et jamais plus que
+ * l'hébergement + ménage. Une commission devenue inconnue est tenue pour inchangée.
+ */
+export function appliedRefundCents(
+  refund: { amountCents: number; basisCents: number; basisFeesCents: number },
+  source: { grossRoomCents: number; cleaningCents: number | null; commissionCents: number | null; paymentFeeCents: number | null },
+): number {
+  const total = source.grossRoomCents + (source.cleaningCents ?? 0);
+  const fees = source.commissionCents === null ? refund.basisFeesCents : source.commissionCents + (source.paymentFeeCents ?? 0);
+  const alreadyRemoved = Math.max(0, (refund.basisCents - total) + (fees - refund.basisFeesCents));
+  return Math.max(0, Math.min(refund.amountCents - alreadyRemoved, total));
+}
+
+/** Nuits d'une réservation : aucune si elle est annulée ou doublon (dates rouvertes), ou si ses dates sont incohérentes. Un remboursement confirmé (`refundCents`) est retiré de l'hébergement, dans sa limite (la part au-delà porte sur le ménage, absent des nuits). */
+export function nightsOf(r: Snap & { refundCents?: number | null }): NightRow[] {
   if (r.status !== "CONFIRMED" && r.status !== "BLOCKED") return [];
   const n = diffDays(r.checkOut, r.checkIn);
   if (n < 1 || n > MAX_NIGHTS) return [];
-  const gross = allocate(r.grossRoomCents, n), com = r.commissionCents === null ? null : allocate(r.commissionCents, n), fee = r.paymentFeeCents === null ? null : allocate(r.paymentFeeCents, n);
+  const gross = allocate(r.grossRoomCents - Math.min(r.refundCents ?? 0, r.grossRoomCents), n), com = r.commissionCents === null ? null : allocate(r.commissionCents, n), fee = r.paymentFeeCents === null ? null : allocate(r.paymentFeeCents, n);
   return gross.map((g, i) => ({ night: addDays(r.checkIn, i), status: r.status as "CONFIRMED" | "BLOCKED", channel: r.channel, grossRoomCents: g, commissionCents: com ? com[i] : null, paymentFeeCents: fee ? fee[i] : null }));
 }
 

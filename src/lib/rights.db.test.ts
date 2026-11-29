@@ -47,7 +47,6 @@ import * as publish from "@/app/api/v1/properties/[id]/strategy/publish/route";
 import * as rollback from "@/app/api/v1/properties/[id]/strategy/rollback/route";
 import * as bookingCollection from "@/app/api/v1/properties/[id]/validations/booking-collection/route";
 import * as floors from "@/app/api/v1/properties/[id]/validations/floors/route";
-import * as reconciliation from "@/app/api/v1/properties/[id]/validations/reconciliation/route";
 
 const ACTIONS = { ...costs, ...decisions, ...ingestion, ...llm, ...mapping, ...onboarding, ...portfolio, ...pricelabs, ...quality, ...seasons, ...settings, ...strategy, ...superhote, ...validations } as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
 const ROUTES: Record<string, Record<string, unknown>> = {
@@ -55,7 +54,7 @@ const ROUTES: Record<string, Record<string, unknown>> = {
   "api/v1/properties/[id]/activate": activate, "api/v1/properties/[id]/economics/seasons": seasonsRoute,
   "api/v1/properties/[id]/listings": listings, "api/v1/properties/[id]/listings/[listingId]": listing, "api/v1/properties/[id]/mapping": mappingRoute,
   "api/v1/properties/[id]/strategy": strategyRoute, "api/v1/properties/[id]/strategy/publish": publish, "api/v1/properties/[id]/strategy/rollback": rollback,
-  "api/v1/properties/[id]/validations/booking-collection": bookingCollection, "api/v1/properties/[id]/validations/floors": floors, "api/v1/properties/[id]/validations/reconciliation": reconciliation,
+  "api/v1/properties/[id]/validations/booking-collection": bookingCollection, "api/v1/properties/[id]/validations/floors": floors,
 };
 const guarded = <T extends object>(table: Record<string, T>) => Object.entries(table).flatMap(([name, r]) => ("permission" in r ? [[name, r.permission as Permission] as const] : []));
 const ACTION_LIST = guarded(ACTION_RIGHTS), ROUTE_LIST = guarded(ROUTE_RIGHTS);

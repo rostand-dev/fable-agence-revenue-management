@@ -22,6 +22,8 @@ export type AppReservation = {
   id: string; channel: string; checkIn: ISODate; checkOut: ISODate; status: string; platformRef: string | null;
   grossRoomCents: number; cleaningCents: number | null; commissionCents: number | null; paymentFeeCents: number | null; cityTaxCents: number | null;
   commissionEstimated: boolean | null; paymentFeeEstimated: boolean | null;
+  /** Remboursement au voyageur confirmé, déduit de la somme calculée. */
+  refundCents?: number | null;
 };
 
 export type MatchedRow = SampleRow & { reference: string; checkIn: ISODate | null; checkOut: ISODate | null; matchedBy: "REFERENCE" | "DATES" | null; notes: string[] };
@@ -90,7 +92,7 @@ export function buildSample(input: { reservations: AppReservation[]; lines: Stat
       if (l.cancelled) { blocked = true; notes.push(r.status === "CONFIRMED" ? "annulée sur le relevé, confirmée dans NuitSignal" : r.status === "CANCELLED" ? "annulée des deux côtés, mais la ligne du relevé est en anomalie" : "annulée sur le relevé, pas dans NuitSignal"); }
       else if (r.status !== "CONFIRMED") { blocked = true; notes.push(r.status === "CANCELLED" ? "annulée dans NuitSignal, pas sur le relevé" : "non comptée comme réservation dans NuitSignal"); }
       const ownerCollects = l.channel === "BOOKING" && bookingCollection === "OWNER";
-      app = { grossRoomCents: r.grossRoomCents, cleaningCents: r.cleaningCents, commissionCents: r.commissionCents, paymentFeeCents: ownerCollects ? 0 : r.paymentFeeCents };
+      app = { grossRoomCents: r.grossRoomCents, cleaningCents: r.cleaningCents, commissionCents: r.commissionCents, paymentFeeCents: ownerCollects ? 0 : r.paymentFeeCents, refundCents: r.refundCents ?? null };
       if (r.commissionEstimated) notes.push("commission estimée au taux déclaré");
       if (r.paymentFeeEstimated && !ownerCollects) notes.push("frais de paiement estimés au taux déclaré");
       if (r.cityTaxCents === null) { blocked = true; notes.push("taxe de séjour inconnue : relisez les réservations SuperHote"); }
