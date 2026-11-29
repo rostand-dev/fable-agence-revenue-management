@@ -53,7 +53,7 @@ Signe : Stockée en valeur positive et soustraite du brut.
 `null` = inconnu.
 
 - Réserve : SuperHote renvoie ces lignes en positif sur l'API réelle (16/11/2026, superhote-map.ts) ; la page https://docs.superhote.com/api-v2 consultée le 19/11/2026 les dit « généralement négatives » : le code prend la valeur absolue.
-- Réserve : Une valeur estimée n'est pas distinguée d'une valeur observée en base (seul l'objet en mémoire porte `commissionEstimated`).
+- Réserve : Une valeur estimée est marquée en base (`reservations.commission_estimated`, US-054) ; null sur une ligne pas encore relue : origine inconnue.
 - Réserve : Repli PriceLabs : `ota_commission` quand il est > 0 (souvent 0 chez PriceLabs, donc estimée).
 - Réserve : Base : le taux observé se calcule sur total − taxe de séjour (ménage compris), le taux déclaré s'applique au brut hors ménage.
 
@@ -75,7 +75,7 @@ Booking.com : écart de versement (total − taxe de séjour − commission − 
 |---|---|---|---|---|---|---|---|---|---|---|
 | Total payé par le voyageur (`total_price`) | `totalCents` | SuperHote | lu | inclus | **inconnu** | inclus | inclus | inclus | ≥ 0 | à confirmer |
 | Versement net à l'hôte (`host_payout`) | `hostPayoutCents` | SuperHote | lu | **inconnu** | **inconnu** | **inconnu** | exclu | **inconnu** | ≥ 0 | à confirmer |
-| Taxe de séjour (réservation) | `cityTaxCents` | SuperHote | lu | inclus | — | — | — | — | ≥ 0 | établi |
+| Taxe de séjour (réservation) | `cityTaxCents`, `city_tax_cents` | SuperHote | lu | inclus | — | — | — | — | ≥ 0 | établi |
 | Retenues à l'hôte (`host_fees`) | `hostFeesCents` | SuperHote | lu | — | inclus | — | — | — | ≥ 0 | établi |
 | Prix de calendrier SuperHote (`price`) | `fetchPublishedPriceCents`, `DEFAULT_TOLERANCE_CENTS` | SuperHote | lu | **inconnu** | **inconnu** | **inconnu** | inclus | inclus | ≥ 0 | à confirmer |
 | Ligne de retenue à l'hôte | `ShFeeLine.cents` | SuperHote | lu | — | **inconnu** | — | — | — | signé | à confirmer |
@@ -103,13 +103,13 @@ Net versé à l'hôte, après retenues de la plateforme.
 
 ### Taxe de séjour (réservation)
 
-`superhote.city_tax` · ShReservation.cityTaxCents (non stocké)
+`superhote.city_tax` · reservations.city_tax_cents · ShReservation.cityTaxCents
 
 Somme des lignes de taxe de séjour de `price_details` (`city_tax`, ou type `guest_exclusive_tax_*` pour Airbnb). Collectée pour la commune : jamais un revenu.
 
 `null` = inconnu.
 
-- Réserve : null = aucune ligne de taxe trouvée (inconnue, pas forcément nulle).
+- Réserve : 0 = `price_details` lu sans ligne de taxe ; null = `price_details` absent ou vide, ligne de taxe illisible, ou réservation pas encore relue depuis US-054 (inconnue, pas forcément nulle).
 
 ### Retenues à l'hôte (`host_fees`)
 
@@ -567,7 +567,8 @@ Moyenne du prix retenu sur les nuits libres d'une fenêtre canonique (J+0–7, 8
 | Montant | Noms dans le code | Source | Nature | Taxe de séjour | TVA | Ménage | Commission | Frais de paiement | Signe | Statut |
 |---|---|---|---|---|---|---|---|---|---|---|
 | Montant comparé entre sources | `shCents`, `plCents` | SuperHote / PriceLabs | lu | **inconnu** | **inconnu** | **inconnu** | inclus | inclus | ≥ 0 | à confirmer |
-| Net d'hébergement d'une réservation : application et relevé de la source | `appNetCents`, `sourceNetCents`, `sourceNetRoomCents`, `signedGapCents` | Calcul / SuperHote | calculé | exclu | **inconnu** | exclu | exclu | exclu | signé | à confirmer |
+| Somme versée d'une réservation : application et relevé de la plateforme | `appPayoutCents`, `sourcePayoutCents`, `signedGapCents` | Calcul / SuperHote | calculé | exclu | **inconnu** | inclus | exclu | exclu | signé | à confirmer |
+| Montants d'une ligne de relevé Airbnb ou Booking.com | `amountCents`, `payoutCents`, `taxWithheldCents` | Relevé de plateforme | lu | **inconnu** | **inconnu** | inclus | **inconnu** | **inconnu** | signé | à confirmer |
 | Écart entre deux montants | `gapCents`, `maxGapCents`, `medianGapCents` | Calcul | calculé | — | — | — | — | — | signé | établi |
 | Tolérance de comparaison | `toleranceCents` | Calcul | calculé | — | — | — | — | — | ≥ 0 | établi |
 
@@ -581,18 +582,30 @@ Total de réservation (`total_price` SuperHote contre `total_cost` PriceLabs) ou
 
 - Réserve : Les deux côtés doivent avoir la même composition pour que l'écart ait un sens ; PriceLabs arrondit à l'euro.
 
-### Net d'hébergement d'une réservation : application et relevé de la source
+### Somme versée d'une réservation : application et relevé de la plateforme
 
-`check.reconciliation_net` · metrics/reconcile.ts · SampleRow.sourceNetRoomCents · RowGap (US-054)
+`check.reconciliation_payout` · metrics/reconcile.ts · statements/match.ts (US-054)
 
-Côté application : hébergement − commission − frais de paiement d'une réservation (null si la commission est inconnue). Côté source : net indiqué par le relevé du canal ou par SuperHote (null s'il est absent). Les deux sont comparés à ±1 % ; `signedGapCents` = application − source (positif si l'application dépasse le relevé).
+Côté application : hébergement + ménage − commission − frais de paiement (null si la commission est inconnue). Côté source : somme versée d'après le relevé, taxe de séjour retirée ; si le propriétaire encaisse lui-même Booking.com : montant − commission − taxe de séjour, et les frais de paiement sortent des deux côtés. Comparés à ±1 % ; `signedGapCents` = application − relevé.
 
-Signe : Un net négatif est possible si les retenues dépassent l'hébergement.
+Signe : Un montant négatif est possible si les retenues dépassent les sommes encaissées.
 
 `null` = inconnu.
 
-- Réserve : Une valeur absente n'est jamais un zéro : la ligne est « inconnue » et l'échantillon ne peut pas être attesté.
-- Réserve : Le net du relevé doit avoir la même composition que celui de l'application (hors ménage et taxes).
+- Réserve : Une valeur absente n'est jamais un zéro : commission, relevé, taxe de séjour ou frais de paiement Booking.com inconnus rendent la ligne « inconnue » et l'échantillon ne peut pas être attesté.
+- Réserve : Quand le relevé Booking.com n'a pas de colonne de taxe de séjour, la taxe retirée est celle lue chez SuperHote : sa ventilation n'est alors pas vérifiée.
+
+### Montants d'une ligne de relevé Airbnb ou Booking.com
+
+`statement.line` · statements/types.ts · StatementLine (non stocké)
+
+`amountCents` : montant avant retenues (« Revenus bruts » Airbnb ; « Montant » Booking.com, taxe de séjour comprise). `payoutCents` : somme versée pour la réservation, régularisations comprises. `taxWithheldCents` : taxe de séjour retenue par la plateforme sur ce versement, null si la ligne n'a pas la colonne.
+
+Signe : Un versement peut être négatif (reprise sur une réservation).
+
+`null` = inconnu.
+
+- Réserve : La composition dépend du champ : `amountCents` contient la commission et les frais, `payoutCents` les a déjà retirés. La taxe de séjour est exclue d'un versement Airbnb, et incluse dans un versement Booking.com sans colonne de taxe.
 
 ### Écart entre deux montants
 
@@ -614,7 +627,7 @@ Signe : Positif = le montant de gauche dépasse celui de droite.
 
 ## À confirmer
 
-47 montants sur 53 ont au moins une inclusion non établie. Aucune valeur n'est supposée : tant qu'ils restent inconnus, toute décision qui en dépend devra demander une validation humaine (US-003, pas encore implémenté).
+48 montants sur 54 ont au moins une inclusion non établie. Aucune valeur n'est supposée : tant qu'ils restent inconnus, toute décision qui en dépend devra demander une validation humaine (US-003, pas encore implémenté).
 
 - TVA : SuperHote ne dit pas si `total_price` est TTC. Lire `vat_rate` des lignes `price_details` sur des réservations réelles. — `reservation.gross_room`
 - TVA sur le ménage : lire `vat_rate` de la ligne `cleaning_fee` sur des réservations réelles. — `reservation.cleaning`
@@ -630,4 +643,5 @@ Signe : Positif = le montant de gauche dépasse celui de droite.
 - Fixer une inclusion par clé d'étape (`published`, `promo`, `gross`, `commission`, `fee`, `net`, `stay`, `variable`, `contribution`) si ce montant doit être consommé automatiquement. — `sim.waterfall_step`
 - Hérite de la TVA de `reservation.gross_room`. — `kpi.gross`, `kpi.adr`, `kpi.gross_revpan`, `kpi.net`, `kpi.net_adr`, `kpi.net_by_channel`
 - Confirmer que `total_cost` PriceLabs a la même composition que `total_price` SuperHote (taxe, ménage) sur des réservations réelles. — `check.compared_amount`
-- Confirmer, sur le premier échantillon réel, que le net du relevé Airbnb et celui de Booking.com excluent le ménage et la taxe de séjour comme l'application. — `check.reconciliation_net`
+- TVA : les relevés ne disent pas si la commission et le ménage sont TTC ; à lever sur les factures de commission. — `check.reconciliation_payout`
+- Confirmer sur les factures Booking.com que le montant sans colonne de taxe contient bien la taxe de séjour (déduit des taux de commission le 29/11/2026). — `statement.line`

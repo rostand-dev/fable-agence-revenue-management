@@ -69,6 +69,8 @@ export const properties = pgTable("properties", {
   /** ONBOARDING | SHADOW | ACTIVE */
   status: text("status").notNull().default("ONBOARDING"),
   isDemo: boolean("is_demo").notNull().default(false),
+  /** Qui encaisse les voyageurs Booking.com (US-054) : PLATFORM (Booking verse au propriétaire, virement ou carte virtuelle) | OWNER (le propriétaire encaisse) ; null = non déclaré. */
+  bookingCollection: text("booking_collection"),
   profile: jsonb("profile").$type<Record<string, any>>().notNull().default({}),
   /** Modèle économique : commissions, frais, coûts, contribution cible */
   economics: jsonb("economics").$type<Record<string, any>>().notNull().default({}),
@@ -136,6 +138,14 @@ export const reservations = pgTable("reservations", {
   commissionCents: integer("commission_cents"),
   paymentFeeCents: integer("payment_fee_cents"),
   status: text("status").notNull().default("CONFIRMED"),
+  /** Identifiant de la réservation chez la plateforme d'origine (`external_id` SuperHote) : sert à la rapprocher d'un relevé (US-054). null = non transmis ou pas encore relu. */
+  platformRef: text("platform_ref"),
+  /** Centimes — taxe de séjour lue chez la source ; 0 = détail lu sans ligne de taxe, null = inconnu (US-054). */
+  cityTaxCents: integer("city_tax_cents"),
+  /** Vrai si la commission est estimée au taux déclaré par le propriétaire ; null = inconnu (ligne antérieure à US-054). */
+  commissionEstimated: boolean("commission_estimated"),
+  /** Vrai si les frais de paiement sont estimés au taux déclaré ; null = inconnu. */
+  paymentFeeEstimated: boolean("payment_fee_estimated"),
   bookedAt: date("booked_at", { mode: "string" }).notNull(),
   source: text("source").notNull().default("DEMO"),
   /** Dernière modification connue chez la source (`updated_at` SuperHote) : un événement plus ancien que celle-ci est ignoré (US-031). null = inconnue. */

@@ -4,7 +4,7 @@ import type { FormState } from "@/components/forms";
 import { requireUser } from "@/lib/auth";
 import { refused } from "@/lib/rights";
 import { PortfolioError } from "@/lib/services/portfolio";
-import { recordReconciliation, validateFloors } from "@/lib/services/validations";
+import { recordReconciliation, setBookingCollection, validateFloors } from "@/lib/services/validations";
 
 const txt = (fd: FormData, k: string) => String(fd.get(k) ?? "");
 async function run(fn: () => Promise<void>, ok: string): Promise<FormState> {
@@ -29,4 +29,11 @@ export async function recordReconciliationAction(_: FormState, fd: FormData): Pr
   const u = await requireUser();
   const no = await refused(u, "property.manage", fd.get("propertyId")); if (no) return no;
   return run(() => recordReconciliation(u, txt(fd, "propertyId"), { sampleSize: txt(fd, "sampleSize"), maxGapPct: txt(fd, "maxGapPct"), source: txt(fd, "source"), note: txt(fd, "note") }), "Rapprochement enregistré.");
+}
+
+/** Qui encaisse les voyageurs Booking.com (référence comparée au rapprochement). */
+export async function setBookingCollectionAction(_: FormState, fd: FormData): Promise<FormState> {
+  const u = await requireUser();
+  const no = await refused(u, "property.manage", fd.get("propertyId")); if (no) return no;
+  return run(() => setBookingCollection(u, txt(fd, "propertyId"), txt(fd, "bookingCollection")), "Mode d'encaissement enregistré.");
 }

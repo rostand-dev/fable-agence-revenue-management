@@ -17,7 +17,7 @@
  */
 
 export type Inclusion = "INCLUDED" | "EXCLUDED" | "NOT_APPLICABLE" | "UNKNOWN";
-export type MoneySource = "SUPERHOTE" | "PRICELABS" | "OWNER_INPUT" | "COMPUTED" | "DEMO";
+export type MoneySource = "SUPERHOTE" | "PRICELABS" | "OWNER_INPUT" | "COMPUTED" | "DEMO" | "PLATFORM_STATEMENT";
 /** OBSERVED = lu tel quel chez la source ; DERIVED = calculé par NuitSignal ; DECLARED = saisi par le propriétaire ; ESTIMATED = hypothèse ou taux déclaré ; MIXED = observé quand disponible, sinon estimé ; NOT_COMPUTED = prévu mais aujourd'hui jamais calculé. */
 export type Derivation = "OBSERVED" | "DERIVED" | "DECLARED" | "ESTIMATED" | "MIXED" | "NOT_COMPUTED";
 /** NON_NEGATIVE : valeur ≥ 0 (un montant retiré ou payé est stocké en valeur positive) ; SIGNED : peut être négatif, le signe a un sens. */
@@ -100,7 +100,7 @@ export const MONEY_DICTIONARY: MoneyField[] = [
     taxes: { cityTax: NA, vat: INC }, fees: noFee, currency: "EUR", sign: "NON_NEGATIVE", signNote: "Stockée en valeur positive et soustraite du brut.", nullable: true,
     caveats: [
       "SuperHote renvoie ces lignes en positif sur l'API réelle (16/11/2026, superhote-map.ts) ; la page https://docs.superhote.com/api-v2 consultée le 19/11/2026 les dit « généralement négatives » : le code prend la valeur absolue.",
-      "Une valeur estimée n'est pas distinguée d'une valeur observée en base (seul l'objet en mémoire porte `commissionEstimated`).",
+      "Une valeur estimée est marquée en base (`reservations.commission_estimated`, US-054) ; null sur une ligne pas encore relue : origine inconnue.",
       "Repli PriceLabs : `ota_commission` quand il est > 0 (souvent 0 chez PriceLabs, donc estimée).",
       "Base : le taux observé se calcule sur total − taxe de séjour (ménage compris), le taux déclaré s'applique au brut hors ménage.",
     ],
@@ -131,11 +131,11 @@ export const MONEY_DICTIONARY: MoneyField[] = [
     toVerify: "Taxe de séjour, ménage, frais de paiement et TVA : non établis. Comparer Comparer `host_payout` à `total_price` sur une réservation sans commission ni taxe.",
   }),
   f({
-    id: "superhote.city_tax", label: "Taxe de séjour (réservation)", names: ["cityTaxCents"], group: "SUPERHOTE_RAW",
-    location: "ShReservation.cityTaxCents (non stocké)", sources: ["SUPERHOTE"], derivation: "OBSERVED",
+    id: "superhote.city_tax", label: "Taxe de séjour (réservation)", names: ["cityTaxCents", "city_tax_cents"], group: "SUPERHOTE_RAW",
+    location: "reservations.city_tax_cents · ShReservation.cityTaxCents", sources: ["SUPERHOTE"], derivation: "OBSERVED",
     definition: "Somme des lignes de taxe de séjour de `price_details` (`city_tax`, ou type `guest_exclusive_tax_*` pour Airbnb). Collectée pour la commune : jamais un revenu.",
     taxes: { cityTax: INC, vat: NA }, fees: noFee, currency: "EUR", sign: "NON_NEGATIVE", nullable: true,
-    caveats: ["null = aucune ligne de taxe trouvée (inconnue, pas forcément nulle)."],
+    caveats: ["0 = `price_details` lu sans ligne de taxe ; null = `price_details` absent ou vide, ligne de taxe illisible, ou réservation pas encore relue depuis US-054 (inconnue, pas forcément nulle)."],
   }),
   f({
     id: "superhote.host_fees", label: "Retenues à l'hôte (`host_fees`)", names: ["hostFeesCents"], group: "SUPERHOTE_RAW",
@@ -426,12 +426,20 @@ export const MONEY_DICTIONARY: MoneyField[] = [
     toVerify: "Confirmer que `total_cost` PriceLabs a la même composition que `total_price` SuperHote (taxe, ménage) sur des réservations réelles.",
   }),
   f({
-    id: "check.reconciliation_net", label: "Net d'hébergement d'une réservation : application et relevé de la source", names: ["appNetCents", "sourceNetCents", "sourceNetRoomCents", "signedGapCents"], group: "CHECK",
-    location: "metrics/reconcile.ts · SampleRow.sourceNetRoomCents · RowGap (US-054)", sources: ["COMPUTED", "SUPERHOTE"], derivation: "DERIVED",
-    definition: "Côté application : hébergement − commission − frais de paiement d'une réservation (null si la commission est inconnue). Côté source : net indiqué par le relevé du canal ou par SuperHote (null s'il est absent). Les deux sont comparés à ±1 % ; `signedGapCents` = application − source (positif si l'application dépasse le relevé).",
-    taxes: { cityTax: EXC, vat: UNK }, fees: { cleaning: EXC, commission: EXC, paymentFee: EXC }, currency: "EUR", sign: "SIGNED", signNote: "Un net négatif est possible si les retenues dépassent l'hébergement.", nullable: true,
-    caveats: ["Une valeur absente n'est jamais un zéro : la ligne est « inconnue » et l'échantillon ne peut pas être attesté.", "Le net du relevé doit avoir la même composition que celui de l'application (hors ménage et taxes)."],
-    toVerify: "Confirmer, sur le premier échantillon réel, que le net du relevé Airbnb et celui de Booking.com excluent le ménage et la taxe de séjour comme l'application.",
+    id: "check.reconciliation_payout", label: "Somme versée d'une réservation : application et relevé de la plateforme", names: ["appPayoutCents", "sourcePayoutCents", "signedGapCents"], group: "CHECK",
+    location: "metrics/reconcile.ts · statements/match.ts (US-054)", sources: ["COMPUTED", "SUPERHOTE"], derivation: "DERIVED",
+    definition: "Côté application : hébergement + ménage − commission − frais de paiement (null si la commission est inconnue). Côté source : somme versée d'après le relevé, taxe de séjour retirée ; si le propriétaire encaisse lui-même Booking.com : montant − commission − taxe de séjour, et les frais de paiement sortent des deux côtés. Comparés à ±1 % ; `signedGapCents` = application − relevé.",
+    taxes: { cityTax: EXC, vat: UNK }, fees: { cleaning: INC, commission: EXC, paymentFee: EXC }, currency: "EUR", sign: "SIGNED", signNote: "Un montant négatif est possible si les retenues dépassent les sommes encaissées.", nullable: true,
+    caveats: ["Une valeur absente n'est jamais un zéro : commission, relevé, taxe de séjour ou frais de paiement Booking.com inconnus rendent la ligne « inconnue » et l'échantillon ne peut pas être attesté.", "Quand le relevé Booking.com n'a pas de colonne de taxe de séjour, la taxe retirée est celle lue chez SuperHote : sa ventilation n'est alors pas vérifiée."],
+    toVerify: "TVA : les relevés ne disent pas si la commission et le ménage sont TTC ; à lever sur les factures de commission.",
+  }),
+  f({
+    id: "statement.line", label: "Montants d'une ligne de relevé Airbnb ou Booking.com", names: ["amountCents", "payoutCents", "taxWithheldCents"], group: "CHECK",
+    location: "statements/types.ts · StatementLine (non stocké)", sources: ["PLATFORM_STATEMENT"], derivation: "OBSERVED",
+    definition: "`amountCents` : montant avant retenues (« Revenus bruts » Airbnb ; « Montant » Booking.com, taxe de séjour comprise). `payoutCents` : somme versée pour la réservation, régularisations comprises. `taxWithheldCents` : taxe de séjour retenue par la plateforme sur ce versement, null si la ligne n'a pas la colonne.",
+    taxes: { cityTax: UNK, vat: UNK }, fees: { cleaning: INC, commission: UNK, paymentFee: UNK }, currency: "EUR", sign: "SIGNED", signNote: "Un versement peut être négatif (reprise sur une réservation).", nullable: true,
+    caveats: ["La composition dépend du champ : `amountCents` contient la commission et les frais, `payoutCents` les a déjà retirés. La taxe de séjour est exclue d'un versement Airbnb, et incluse dans un versement Booking.com sans colonne de taxe."],
+    toVerify: "Confirmer sur les factures Booking.com que le montant sans colonne de taxe contient bien la taxe de séjour (déduit des taux de commission le 29/11/2026).",
   }),
   f({
     id: "check.gap", label: "Écart entre deux montants", names: ["gapCents", "maxGapCents", "medianGapCents"], group: "CHECK",

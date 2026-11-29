@@ -76,6 +76,9 @@ export function mapReservation(r: any): ShReservation | null {
   const sumOf = (match: (l: any) => boolean) => (details.some(match) ? details.filter(match).reduce((a, l) => a + (cents(l.total) ?? 0), 0) : null);
   // types observés sur l'API réelle : `cleaning_fee` ; taxe de séjour `guest_exclusive_tax_remitted_by_airbnb` (Airbnb) ou `city_tax` (doc)
   const isCityTax = (l: any) => l?.type === "city_tax" || String(l?.type ?? "").startsWith("guest_exclusive_tax") || /taxe de s[ée]jour/i.test(String(l?.label ?? ""));
+  // taxe de séjour : un détail lu sans ligne de taxe vaut zéro ; détail absent ou vide, ou ligne de taxe illisible : inconnue (jamais zéro)
+  const taxes = details.filter(isCityTax).map((l) => cents(l.total));
+  const cityTax = details.length === 0 || taxes.includes(null) ? null : taxes.reduce<number>((a, c) => a + c!, 0);
   const feeLines: ShFeeLine[] = fees.map((l) => ({ type: String(l?.type ?? ""), label: String(l?.label ?? ""), cents: cents(l?.total) ?? 0, vatRate: Number.isFinite(Number(l?.vat_rate)) && l?.vat_rate !== null && l?.vat_rate !== undefined ? Number(l.vat_rate) : null }));
   return {
     id: String(r.id), externalId: r.external_id !== undefined && r.external_id !== null && r.external_id !== "" ? String(r.external_id) : null, rentalId: String(r.rental_id ?? ""),
@@ -83,7 +86,7 @@ export function mapReservation(r: any): ShReservation | null {
     checkIn: String(r.checkin).slice(0, 10), checkOut: String(r.checkout).slice(0, 10), nights: Number(r.nights) || 0,
     canceled: !!r.canceled_at || label.startsWith("CANCEL") || label === "NO_SHOW", bookedAt: typeof (r.booked_at ?? r.created_at) === "string" ? String(r.booked_at ?? r.created_at).slice(0, 10) : null,
     updatedAt: typeof r.updated_at === "string" && !Number.isNaN(Date.parse(r.updated_at)) ? r.updated_at : null,
-    totalCents: cents(r.total_price), hostPayoutCents: cents(r.host_payout), cityTaxCents: sumOf(isCityTax), cleaningCents: sumOf((l) => l?.type === "cleaning_fee"),
+    totalCents: cents(r.total_price), hostPayoutCents: cents(r.host_payout), cityTaxCents: cityTax, cleaningCents: sumOf((l) => l?.type === "cleaning_fee"),
     // SuperHote renvoie les lignes `host_fees` en montants POSITIFS (59.52 = frais retenus) ; la valeur absolue couvre aussi un éventuel signe négatif
     hostFeesCents: Array.isArray(r.host_fees) ? totalHostFees(feeLines) : null, feeLines,
   };

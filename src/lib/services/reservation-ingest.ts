@@ -56,12 +56,21 @@ export async function applyReservation(tx: IngestTx, input: IngestInput): Promis
   const comparable = before && before.status === "DUPLICATE" ? { ...before, status: "CONFIRMED" as const } : before;
   const { kind, changes } = diffReservation(comparable, after);
 
+  // Repères de rapprochement (US-054), hors de l'historique des changements. Une référence ou une taxe connue n'est pas effacée par une lecture qui ne la transmet pas.
+  const refs = {
+    platformRef: incoming.platformRef ?? existing?.platformRef ?? null, cityTaxCents: incoming.cityTaxCents ?? (kind === "UNCHANGED" ? existing?.cityTaxCents ?? null : null),
+    commissionEstimated: incoming.commissionEstimated, paymentFeeEstimated: incoming.paymentFeeEstimated ?? null,
+  };
+
   if (existing && kind === "UNCHANGED") {
-    if (at && (!existing.sourceUpdatedAt || +at > +existing.sourceUpdatedAt)) await tx.update(reservations).set({ sourceUpdatedAt: at }).where(eq(reservations.id, existing.id));
+    const newer = !!at && (!existing.sourceUpdatedAt || +at > +existing.sourceUpdatedAt);
+    // les réservations enregistrées avant US-054 reçoivent leurs repères à la relecture ; `updatedAt` ne bouge pas (la réconciliation s'en sert pour les absentes)
+    const stale = (Object.keys(refs) as (keyof typeof refs)[]).some((k) => refs[k] !== existing[k]);
+    if (newer || stale) await tx.update(reservations).set({ ...(stale ? refs : {}), ...(newer ? { sourceUpdatedAt: at } : {}) }).where(eq(reservations.id, existing.id));
     return { outcome: "UNCHANGED", externalId, status: before!.status, window: null, changes: [] };
   }
 
-  const values = { channel: after.channel, checkIn: after.checkIn, checkOut: after.checkOut, nights: incoming.nights, grossRoomCents: after.grossRoomCents, cleaningCents: after.cleaningCents, commissionCents: after.commissionCents, paymentFeeCents: after.paymentFeeCents, status: after.status, bookedAt: incoming.bookedAt, source: "SUPERHOTE", sourceUpdatedAt: at ?? existing?.sourceUpdatedAt ?? null, updatedAt: new Date() };
+  const values = { channel: after.channel, checkIn: after.checkIn, checkOut: after.checkOut, nights: incoming.nights, grossRoomCents: after.grossRoomCents, cleaningCents: after.cleaningCents, commissionCents: after.commissionCents, paymentFeeCents: after.paymentFeeCents, ...refs, status: after.status, bookedAt: incoming.bookedAt, source: "SUPERHOTE", sourceUpdatedAt: at ?? existing?.sourceUpdatedAt ?? null, updatedAt: new Date() };
   const id = existing ? existing.id : newId("res");
   if (existing) await tx.update(reservations).set(values).where(eq(reservations.id, id));
   else await tx.insert(reservations).values({ id, tenantId, propertyId, externalId, ...values });

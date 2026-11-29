@@ -7,10 +7,10 @@ import type { EconomicModel } from "../engine/types";
 import { nightsOf, type Snap } from "../reservations/nights";
 import { REFERENCE_EXPECTED as X, REFERENCE_SAMPLE, type RefResa } from "@/test/reference-sample";
 import { computeKpi, kpiByMonth, nightFactsFromResas } from "./kpi";
-import { appNetCents, reconcile, toAttestation, type SampleRow } from "./reconcile";
+import { appPayoutCents, reconcile, toAttestation, type SampleRow } from "./reconcile";
 
 const toSnap = (r: RefResa): Snap => ({ status: "CONFIRMED", channel: r.channel, checkIn: r.checkIn, checkOut: r.checkOut, grossRoomCents: r.grossRoomCents, cleaningCents: null, commissionCents: r.commissionCents, paymentFeeCents: r.paymentFeeCents });
-const rows = (): SampleRow[] => REFERENCE_SAMPLE.map((r) => ({ id: r.id, channel: r.channel, app: r, sourceNetRoomCents: r.sourceNetRoomCents }));
+const rows = (): SampleRow[] => REFERENCE_SAMPLE.map((r) => ({ id: r.id, channel: r.channel, app: { ...r, cleaningCents: null }, sourcePayoutCents: r.sourcePayoutCents }));
 const facts = () => REFERENCE_SAMPLE.flatMap((r) => nightsOf(toSnap(r)));
 
 describe("échantillon de référence (US-054) : KPI contre valeurs calculées à la main", () => {
@@ -81,12 +81,14 @@ describe("réconciliation ligne à ligne contre la source", () => {
     expect(r.rows.find((x) => x.id === "R11")!.signedGapCents).toBe(-80); // l'application est sous le relevé
     expect(r.unbounded).toBe(false);
   });
-  it("le net de l'application = hébergement − commission − frais de paiement (frais absents : aucun frais)", () => {
-    expect(appNetCents({ grossRoomCents: 22000, commissionCents: 3740, paymentFeeCents: 220 })).toBe(18040);
-    expect(appNetCents({ grossRoomCents: 30000, commissionCents: 4500, paymentFeeCents: null })).toBe(25500);
+  it("la somme versée côté application = hébergement + ménage − commission − frais de paiement (frais absents : aucun frais)", () => {
+    expect(appPayoutCents({ grossRoomCents: 22000, cleaningCents: null, commissionCents: 3740, paymentFeeCents: 220 })).toBe(18040);
+    expect(appPayoutCents({ grossRoomCents: 30000, cleaningCents: null, commissionCents: 4500, paymentFeeCents: null })).toBe(25500);
+    // le ménage fait partie de la somme versée
+    expect(appPayoutCents({ grossRoomCents: 30000, cleaningCents: 5700, commissionCents: 4500, paymentFeeCents: 100 })).toBe(31100);
   });
   it("tolérance exacte en centimes entiers : 1,00 % conforme, 1,01 % écart", () => {
-    const one = (src: number, app: number) => reconcile([{ id: "x", channel: "AIRBNB", app: { grossRoomCents: app, commissionCents: 0, paymentFeeCents: null }, sourceNetRoomCents: src }], 1, 1);
+    const one = (src: number, app: number) => reconcile([{ id: "x", channel: "AIRBNB", app: { grossRoomCents: app, cleaningCents: null, commissionCents: 0, paymentFeeCents: null }, sourcePayoutCents: src }], 1, 1);
     expect(one(10000, 10100).status).toBe("OK");
     expect(one(10000, 9900).status).toBe("OK");
     expect(one(10000, 10101).status).toBe("GAP");
@@ -94,7 +96,7 @@ describe("réconciliation ligne à ligne contre la source", () => {
     expect(one(10000, 10000).maxGapPct).toBe(0);
   });
   it("un écart au-dessus de 1 % sur une seule ligne fait échouer l'échantillon, même si la moyenne est bonne", () => {
-    const bad = rows(); bad[4] = { ...bad[4], sourceNetRoomCents: 25800 }; // +1,16 % sur R05 (300 / 25 800)
+    const bad = rows(); bad[4] = { ...bad[4], sourcePayoutCents: 25800 }; // +1,16 % sur R05 (300 / 25 800)
     const r = reconcile(bad);
     expect(r.status).toBe("GAP");
     expect(r.rows.find((x) => x.id === "R05")!.status).toBe("GAP");
@@ -102,7 +104,7 @@ describe("réconciliation ligne à ligne contre la source", () => {
   });
   it("inconnu n'est pas zéro : commission inconnue ou relevé absent = ligne inconnue, échantillon non attestable", () => {
     const a = rows(); a[0] = { ...a[0], app: { ...a[0].app, commissionCents: null } };
-    const b = rows(); b[1] = { ...b[1], sourceNetRoomCents: null };
+    const b = rows(); b[1] = { ...b[1], sourcePayoutCents: null };
     for (const s of [a, b]) {
       const r = reconcile(s);
       expect(r).toMatchObject({ status: "UNKNOWN", unknown: 1, compared: 11, sampleSize: 12 });
@@ -116,7 +118,7 @@ describe("réconciliation ligne à ligne contre la source", () => {
     expect(reconciliationState({ payload: toAttestation(r, "relevés")!, validatedByName: "Test", createdAt: "2026-11-22T00:00:00Z" }).status).toBe("TOO_SMALL");
   });
   it("net de source nul : conforme seulement si l'application trouve aussi zéro", () => {
-    const z = (app: number) => reconcile([{ id: "z", channel: "AIRBNB", app: { grossRoomCents: app, commissionCents: 0, paymentFeeCents: null }, sourceNetRoomCents: 0 }], 1, 1);
+    const z = (app: number) => reconcile([{ id: "z", channel: "AIRBNB", app: { grossRoomCents: app, cleaningCents: null, commissionCents: 0, paymentFeeCents: null }, sourcePayoutCents: 0 }], 1, 1);
     expect(z(0).status).toBe("OK");
     expect(z(5).status).toBe("GAP");
     expect(toAttestation(z(5), "x")).toBeNull(); // écart infini : pas d'attestation chiffrée
@@ -129,7 +131,7 @@ describe("réconciliation ligne à ligne contre la source", () => {
     expect(reconcile([]).status).toBe("TOO_SMALL");
   });
   it("un écart l'emporte sur une ligne inconnue ; tolérance 0 : seule l'égalité parfaite est conforme", () => {
-    const s = rows(); s[0] = { ...s[0], app: { ...s[0].app, commissionCents: null } }; s[4] = { ...s[4], sourceNetRoomCents: 26000 };
+    const s = rows(); s[0] = { ...s[0], app: { ...s[0].app, commissionCents: null } }; s[4] = { ...s[4], sourcePayoutCents: 26000 };
     expect(reconcile(s).status).toBe("GAP");
     expect(reconcile(rows(), 0).status).toBe("GAP"); // R08 et R11 diffèrent
     expect(reconcile(rows().filter((r) => !["R08", "R11"].includes(r.id)), 0, 10).status).toBe("OK");
@@ -169,7 +171,7 @@ describe("cohérence de bout en bout : planchers ↔ simulateur ↔ KPI", () => 
     // R09 : 7 nuits Booking à 110 € = 77 000 ; commission 17 % + frais 1 % : net 63 140, soit le net de l'échantillon
     const s = simulate({ model: M, channel: "BOOKING", nights: 7, stayFrom: "2026-10-18", publishedNightlyCents: 11000, maxDiscountStackPct: 30 });
     const r09 = REFERENCE_SAMPLE.find((r) => r.id === "R09")!;
-    expect(s.result.netRoomCents).toBe(r09.sourceNetRoomCents);
-    expect(s.result.netRoomCents).toBe(appNetCents(r09));
+    expect(s.result.netRoomCents).toBe(r09.sourcePayoutCents);
+    expect(s.result.netRoomCents).toBe(appPayoutCents({ ...r09, cleaningCents: null }));
   });
 });

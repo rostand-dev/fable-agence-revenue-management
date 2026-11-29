@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { recordReconciliationAction, validateFloorsAction } from "@/app/actions/validations";
+import { recordReconciliationAction, setBookingCollectionAction, validateFloorsAction } from "@/app/actions/validations";
 import { Icon } from "@/components/Icon";
 import { ActionForm, Submit } from "@/components/forms";
 import { Page } from "@/components/Page";
@@ -83,6 +83,24 @@ export default async function Validations({ params }: { params: Promise<{ id: st
         <h2 id="va-reco">Rapprochement de réservations</h2>
         <p data-testid="validation-reconciliation"><State role={frState(v.reconciliation.status === "OK")}>{v.reconciliation.status === "OK" ? "attesté" : v.reconciliation.status === "NONE" ? "non fait" : "insuffisant"}</State> {q.items.find((i) => i.key === "reconciliation")!.detail}</p>
         {v.reconciliationDetail && <p className="section-note">Source indiquée : {v.reconciliationDetail.source}{v.reconciliationDetail.note ? ` · ${v.reconciliationDetail.note}` : ""}. Fait le {when(v.reconciliation.at)}.</p>}
+        <div className="card" style={{ padding: 16, marginBottom: 16 }} data-testid="booking-collection">
+          <h3 id="va-booking" style={{ margin: "0 0 8px" }}>Encaissement Booking.com</h3>
+          <p data-testid="booking-collection-state"><State role={v.bookingCollection ? "sain" : "attention"}>{v.bookingCollection ? "déclaré" : "non déclaré"}</State> {v.bookingCollection === "PLATFORM" ? "Booking.com encaisse et vous verse : on compare la somme versée." : v.bookingCollection === "OWNER" ? "Vous encaissez les voyageurs : on compare le montant de la réservation moins la commission facturée." : "Nécessaire pour comparer vos réservations Booking.com à leurs relevés. Sans objet si vous ne vendez pas sur Booking.com."}</p>
+          {!v.isDemo && (
+            <ActionForm need="property.manage" action={setBookingCollectionAction} hidden={{ propertyId: id }}>
+              {/* la clé remet les boutons sur la valeur enregistrée après l'envoi */}
+              <fieldset key={v.bookingCollection ?? "none"} aria-labelledby="va-booking" style={{ border: 0, margin: 0, padding: 0, minWidth: 0, display: "grid", gap: 8, marginBottom: 12 }}>
+                {([["PLATFORM", "Booking.com me verse (virement ou carte virtuelle)"], ["OWNER", "J'encaisse les voyageurs, Booking.com me facture sa commission"]] as const).map(([value, label]) => (
+                  <label key={value} className="option" style={{ cursor: "pointer", gridTemplateColumns: "auto minmax(0,1fr)", alignItems: "start", columnGap: 12, minHeight: 44 }}>
+                    <input type="radio" name="bookingCollection" value={value} required defaultChecked={v.bookingCollection === value} style={{ marginTop: 3 }} />
+                    <span>{label}</span>
+                  </label>
+                ))}
+              </fieldset>
+              <Submit icon="check" pendingLabel="Enregistrement…">Enregistrer l'encaissement</Submit>
+            </ActionForm>
+          )}
+        </div>
         <p className="section-note">Comparez au moins {RECONCILIATION_MIN_SAMPLE} réservations de l'outil de réservation avec les relevés des plateformes (montants, dates, frais). Indiquez le plus grand écart constaté : il ne doit pas dépasser {RECONCILIATION_MAX_GAP_PCT} %. Cette attestation sera remplacée par un calcul automatique quand l'ingestion SuperHote sera en place.</p>
         {editable && (
           <ActionForm need="property.manage" action={recordReconciliationAction} hidden={{ propertyId: id }}>
