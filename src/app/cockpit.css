@@ -36,6 +36,19 @@
   --r-sm: 8px;
   --r-md: 12px;
   --r-lg: 16px;
+
+  /* ciel du fond : halos et étoiles, partagés par la page et l'écran de démarrage */
+  --ciel:
+    radial-gradient(900px 600px at 14% -8%, rgb(37 99 235 / 22%), transparent 70%),
+    radial-gradient(760px 520px at 92% 4%, rgb(124 58 237 / 20%), transparent 72%),
+    radial-gradient(640px 480px at 60% 108%, rgb(34 211 238 / 10%), transparent 70%),
+    radial-gradient(1.4px 1.4px at 18% 22%, rgb(255 255 255 / 34%), transparent 60%),
+    radial-gradient(1.2px 1.2px at 72% 14%, rgb(196 181 253 / 40%), transparent 60%),
+    radial-gradient(1.6px 1.6px at 41% 61%, rgb(255 255 255 / 22%), transparent 60%),
+    radial-gradient(1.2px 1.2px at 86% 48%, rgb(96 165 250 / 36%), transparent 60%),
+    radial-gradient(1.3px 1.3px at 29% 85%, rgb(255 255 255 / 26%), transparent 60%),
+    radial-gradient(1.1px 1.1px at 63% 92%, rgb(167 139 250 / 32%), transparent 60%),
+    linear-gradient(180deg, var(--space-700), var(--space-900) 62%);
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -54,17 +67,7 @@ body {
   line-height: 1.6;
   color: var(--ink);
   background-color: var(--space-900);
-  background-image:
-    radial-gradient(900px 600px at 14% -8%, rgb(37 99 235 / 22%), transparent 70%),
-    radial-gradient(760px 520px at 92% 4%, rgb(124 58 237 / 20%), transparent 72%),
-    radial-gradient(640px 480px at 60% 108%, rgb(34 211 238 / 10%), transparent 70%),
-    radial-gradient(1.4px 1.4px at 18% 22%, rgb(255 255 255 / 34%), transparent 60%),
-    radial-gradient(1.2px 1.2px at 72% 14%, rgb(196 181 253 / 40%), transparent 60%),
-    radial-gradient(1.6px 1.6px at 41% 61%, rgb(255 255 255 / 22%), transparent 60%),
-    radial-gradient(1.2px 1.2px at 86% 48%, rgb(96 165 250 / 36%), transparent 60%),
-    radial-gradient(1.3px 1.3px at 29% 85%, rgb(255 255 255 / 26%), transparent 60%),
-    radial-gradient(1.1px 1.1px at 63% 92%, rgb(167 139 250 / 32%), transparent 60%),
-    linear-gradient(180deg, var(--space-700), var(--space-900) 62%);
+  background-image: var(--ciel);
   background-attachment: fixed;
   min-height: 100vh;
 }

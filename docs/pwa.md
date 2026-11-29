@@ -9,9 +9,26 @@ NuitSignal s'ajoute à l'écran d'accueil d'un téléphone et s'ouvre en plein �
 | Manifeste (`/manifest.webmanifest`) | `src/lib/pwa/manifest.ts`, route `src/app/manifest.webmanifest/route.ts` |
 | Lien du manifeste, métadonnées iOS, `viewport-fit=cover` | `src/app/layout.tsx` |
 | Icônes | `public/icons/`, générées par `npm run icons:pwa` depuis `public/brand/icon.svg` |
+| Écran de démarrage | `src/lib/pwa/splash.ts`, `public/splash/`, `src/components/SplashScreen.tsx`, fin de `src/app/app.css` |
 | Service worker | `public/sw.js`, enregistré par `src/components/ServiceWorkerRegister.tsx` (application construite seulement) |
 | « Ajouter à l'écran d'accueil » (feuille « Plus ») | `src/components/InstallHelp.tsx`, `src/lib/pwa/install-help.ts` |
-| Tests | `e2e/pwa.spec.ts`, `src/lib/pwa/*.test.ts` |
+| Tests | `e2e/pwa.spec.ts`, `e2e/splash.spec.ts`, `src/lib/pwa/*.test.ts` |
+
+## Écran de démarrage
+
+Deux temps, à l'ouverture de l'application installée seulement :
+
+1. **Le système** dessine le symbole sur le fond `#04050a`. Android le compose depuis le manifeste. iPhone et iPad affichent une image de `public/splash/`, une par taille d'écran et par orientation.
+2. **L'application** affiche ensuite le symbole, « NuitSignal » et « Votre agence de revenue management » (`SplashScreen`), environ une seconde (`--splash-hold` + `--splash-out`, dans `app.css`).
+
+- Un court script d'en-tête (`SPLASH_BOOT_SCRIPT`) décide seul d'afficher le temps 2 : application installée, premier affichage depuis le lancement. La feuille de style le retire, même sans les scripts de l'application. Sans JavaScript, il ne s'affiche pas.
+- Sur iPhone et iPad, le symbole garde la même taille et la même place d'un temps à l'autre. Sur **Android**, le système choisit la taille de l'icône (et peut afficher le nom) : un léger changement est possible.
+- « Zoom de l'affichage » : couvert sur iPhone XR et 11 seulement ; ailleurs, écran uni avant le temps 2.
+- **iOS** n'utilise les images que si la page porte `apple-mobile-web-app-capable` (Next n'écrit que `mobile-web-app-capable`, d'où `metadata.other`). Il les garde depuis l'ajout à l'écran d'accueil : après un changement, **supprimer l'application puis l'ajouter à nouveau**.
+- **Nouvel appareil Apple** : ajouter sa ligne à `SPLASH_SCREENS`, lancer `npm run icons:pwa`, versionner les images. Sans image, iOS affiche un écran uni avant le temps 2. L'iPhone pliant n'est pas couvert.
+- **Logo modifié** : relancer `npm run icons:pwa` et reporter les tracés dans `SplashScreen` (un test les compare).
+- **Preview protégée** : les images restent derrière le mot de passe ; iOS pourrait ne pas les charger. À contrôler sur la démo ou le staging.
+- Le temps 1 ne s'observe que sur un appareil réel : les tests vérifient les balises, les images et le temps 2.
 
 ## Session
 

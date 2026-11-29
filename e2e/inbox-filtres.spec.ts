@@ -32,7 +32,9 @@ test("Filtrer garde le rang de priorité du classement complet de chaque dossier
   const pb = avant.find((c) => c.rank > 1)!.pb;
   await page.getByTestId("inbox-filtres").getByLabel("Playbook").selectOption(pb);
   await page.getByRole("button", { name: "Appliquer" }).click();
-  await expect(page).toHaveURL(/pb=PB-/);
+  // waitForURL attend aussi la fin du chargement : le formulaire recharge la page et `cartes` lit le document sans réessayer
+  // (sur une Preview distante, l'adresse change avant l'arrivée de la liste).
+  await page.waitForURL(/pb=PB-/);
   const apres = await cartes(page);
   expect(apres.length).toBeGreaterThan(0);
   expect(apres.length).toBeLessThanOrEqual(avant.length);
