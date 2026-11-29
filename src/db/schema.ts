@@ -1,4 +1,5 @@
 import type { OnboardingState } from "@/lib/onboarding";
+import type { StatementLine } from "@/lib/statements/types";
 import { sql } from "drizzle-orm";
 import { pgTable, text, integer, bigserial, boolean, timestamp, jsonb, date, real, doublePrecision, numeric, primaryKey, index, uniqueIndex } from "drizzle-orm/pg-core";
 
@@ -146,6 +147,8 @@ export const reservations = pgTable("reservations", {
   commissionEstimated: boolean("commission_estimated"),
   /** Vrai si les frais de paiement sont estimés au taux déclaré ; null = inconnu. */
   paymentFeeEstimated: boolean("payment_fee_estimated"),
+  /** Centimes — part d'un remboursement au voyageur confirmé (`guest_refunds`) à déduire de l'hébergement, tenue à jour par `writeNights` ; null = aucun remboursement confirmé (US-054). */
+  refundCents: integer("refund_cents"),
   bookedAt: date("booked_at", { mode: "string" }).notNull(),
   source: text("source").notNull().default("DEMO"),
   /** Dernière modification connue chez la source (`updated_at` SuperHote) : un événement plus ancien que celle-ci est ignoré (US-031). null = inconnue. */
@@ -628,13 +631,55 @@ export const activationValidations = pgTable("activation_validations", {
   kind: text("kind").notNull(),
   /** FLOORS : empreinte de la grille de planchers validée. RECONCILIATION : vide. */
   fingerprint: text("fingerprint"),
-  /** FLOORS : la grille validée. RECONCILIATION : { sampleSize, maxGapPct, source, note }. */
+  /** FLOORS : la grille validée. RECONCILIATION : { auto: true, sampleSize, maxGapPct, source } (calculé sur les relevés importés) ; sans `auto`, ancienne saisie manuelle. */
   payload: jsonb("payload").$type<Record<string, any>>().notNull(),
   validatedBy: text("validated_by").notNull(),
   validatedByName: text("validated_by_name").notNull(),
   note: text("note"),
   createdAt: created(),
 }, (t) => [index("activation_validations_property_kind").on(t.propertyId, t.kind, t.createdAt), index("activation_validations_tenant").on(t.tenantId)]);
+
+/**
+ * Dernier relevé de plateforme importé pour un logement et un canal (US-054). Le fichier n'est pas conservé : seules les lignes lues
+ * (référence, nom de l'annonce, dates, statut, montants), sans aucune donnée de voyageur ni bancaire. Un nouvel import remplace le précédent.
+ */
+export const statementImports = pgTable("statement_imports", {
+  id: id(),
+  tenantId: text("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  propertyId: text("property_id").notNull().references(() => properties.id, { onDelete: "cascade" }),
+  /** AIRBNB | BOOKING */
+  channel: text("channel").notNull(),
+  lines: jsonb("lines").$type<StatementLine[]>().notNull(),
+  /** Lignes du fichier non retenues, comptées par motif. */
+  ignored: jsonb("ignored").$type<Record<string, number>>().notNull(),
+  importedBy: text("imported_by").notNull(),
+  importedByName: text("imported_by_name").notNull(),
+  importedAt: ts("imported_at").notNull().defaultNow(),
+}, (t) => [uniqueIndex("statement_imports_property_channel").on(t.propertyId, t.channel), index("statement_imports_tenant").on(t.tenantId)]);
+
+/**
+ * Remboursement accordé à un voyageur, constaté sur un relevé et confirmé par une personne (US-054). Rattaché à (logement, identifiant externe)
+ * pour survivre à une relecture qui recrée les réservations. La part réellement déduite (`reservations.refund_cents`) diminue de ce que la
+ * source retire ensuite elle-même (montant en baisse, commission ou frais en hausse), pour ne pas le compter deux fois.
+ */
+export const guestRefunds = pgTable("guest_refunds", {
+  id: id(),
+  tenantId: text("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  propertyId: text("property_id").notNull().references(() => properties.id, { onDelete: "cascade" }),
+  externalId: text("external_id").notNull(),
+  channel: text("channel").notNull(),
+  /** Référence de la réservation sur le relevé de la plateforme. */
+  reference: text("reference").notNull(),
+  /** Centimes — montant confirmé. */
+  amountCents: integer("amount_cents").notNull(),
+  /** Centimes — hébergement + ménage lus à la source au moment de la confirmation. */
+  basisCents: integer("basis_cents").notNull(),
+  /** Centimes — commission + frais de paiement lus à la source au moment de la confirmation. */
+  basisFeesCents: integer("basis_fees_cents").notNull(),
+  confirmedBy: text("confirmed_by").notNull(),
+  confirmedByName: text("confirmed_by_name").notNull(),
+  createdAt: created(),
+}, (t) => [uniqueIndex("guest_refunds_property_ext").on(t.propertyId, t.externalId), index("guest_refunds_tenant").on(t.tenantId)]);
 
 /**
  * Journal des écritures vers un fournisseur externe (US-090, blueprint §11.4 idempotence, §12.3 `ExecutionAttempt`). Une ligne par tentative d'écriture

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { recordReconciliationAction, setBookingCollectionAction, validateFloorsAction } from "@/app/actions/validations";
+import { setBookingCollectionAction, validateFloorsAction } from "@/app/actions/validations";
+import { Feedback } from "@/components/Feedback";
 import { Icon } from "@/components/Icon";
 import { ActionForm, Submit } from "@/components/forms";
 import { Page } from "@/components/Page";
@@ -11,8 +12,10 @@ import { CHANNEL_LABEL, type Channel } from "@/lib/engine/types";
 import { euro } from "@/lib/format";
 import { PortfolioError } from "@/lib/services/portfolio";
 import { getQuality } from "@/lib/services/quality";
+import { getStatements } from "@/lib/services/statements";
 import { getValidations } from "@/lib/services/validations";
 import { IfRight, RightsNotice } from "@/components/Rights";
+import { Statements } from "./_Statements";
 
 export const metadata = { title: "Validations avant activation" };
 const when = (iso: string | null) => iso ? new Date(iso).toLocaleDateString("fr-FR", { dateStyle: "long", timeZone: "Europe/Paris" }) : "";
@@ -21,8 +24,8 @@ const when = (iso: string | null) => iso ? new Date(iso).toLocaleDateString("fr-
 export default async function Validations({ params }: { params: Promise<{ id: string }> }) {
   const user = await requireUser();
   const { id } = await params;
-  let v, q;
-  try { [v, q] = await Promise.all([getValidations(user.tenantId, id), getQuality(user.tenantId, id)]); } catch (e) { if (e instanceof PortfolioError) notFound(); throw e; }
+  let v, q, st;
+  try { [v, q, st] = await Promise.all([getValidations(user.tenantId, id), getQuality(user.tenantId, id), getStatements(user.tenantId, id)]); } catch (e) { if (e instanceof PortfolioError) notFound(); throw e; }
   const editable = !v.isDemo && v.status === "SHADOW";
   const shadow = q.items.find((i) => i.key === "shadow")!;
   const minDays = q.minDays;
@@ -40,7 +43,7 @@ export default async function Validations({ params }: { params: Promise<{ id: st
         <p>Trois conditions précèdent le passage à « Actif » : {minDays === 0 ? "l'observation lancée (aucun délai minimum configuré)" : `une observation d'au moins ${minDays} jour${minDays > 1 ? "s" : ""}`}, des planchers validés par une personne et un échantillon de réservations rapproché.</p>
       </div>
       <RightsNotice need="property.manage" />
-      {!editable && <Banner role="tech" title="Validations en lecture seule" style={{ marginBottom: 16 }}>{v.isDemo ? "Un logement de démonstration ne se valide pas." : v.status === "ACTIVE" ? "Ce logement est déjà actif." : "Les validations se font une fois l'observation lancée."}</Banner>}
+      {!editable && <Banner role="tech" title={v.isDemo ? "Validations en lecture seule" : "Planchers en lecture seule"} style={{ marginBottom: 16 }}>{v.isDemo ? "Un logement de démonstration ne se valide pas." : `${v.status === "ACTIVE" ? "Ce logement est déjà actif." : "Les planchers se valident une fois l'observation lancée."} Les relevés et les remboursements restent modifiables.`}</Banner>}
 
       <section aria-labelledby="va-shadow">
         <h2 id="va-shadow">Observation</h2>
@@ -82,7 +85,9 @@ export default async function Validations({ params }: { params: Promise<{ id: st
       <section aria-labelledby="va-reco" style={{ marginTop: 28 }}>
         <h2 id="va-reco">Rapprochement de réservations</h2>
         <p data-testid="validation-reconciliation"><State role={frState(v.reconciliation.status === "OK")}>{v.reconciliation.status === "OK" ? "attesté" : v.reconciliation.status === "NONE" ? "non fait" : "insuffisant"}</State> {q.items.find((i) => i.key === "reconciliation")!.detail}</p>
-        {v.reconciliationDetail && <p className="section-note">Source indiquée : {v.reconciliationDetail.source}{v.reconciliationDetail.note ? ` · ${v.reconciliationDetail.note}` : ""}. Fait le {when(v.reconciliation.at)}.</p>}
+        {v.reconciliationDetail && <p className="section-note">Source : {v.reconciliationDetail.source}{v.reconciliationDetail.note ? ` · ${v.reconciliationDetail.note}` : ""}. Fait le {when(v.reconciliation.at)}.</p>}
+        <p className="section-note">Le rapprochement est calculé à partir des relevés importés : il est attesté quand au moins {RECONCILIATION_MIN_SAMPLE} réservations sont comparées, toutes à ±{RECONCILIATION_MAX_GAP_PCT} %, sans réservation non comparable, et chaque plateforme (Airbnb, Booking.com) où le logement a des séjours terminés doit être comparée.</p>
+        <Feedback>
         <div className="card" style={{ padding: 16, marginBottom: 16 }} data-testid="booking-collection">
           <h3 id="va-booking" style={{ margin: "0 0 8px" }}>Encaissement Booking.com</h3>
           <p data-testid="booking-collection-state"><State role={v.bookingCollection ? "sain" : "attention"}>{v.bookingCollection ? "déclaré" : "non déclaré"}</State> {v.bookingCollection === "PLATFORM" ? "Booking.com encaisse et vous verse : on compare la somme versée." : v.bookingCollection === "OWNER" ? "Vous encaissez les voyageurs : on compare le montant de la réservation moins la commission facturée." : "Nécessaire pour comparer vos réservations Booking.com à leurs relevés. Sans objet si vous ne vendez pas sur Booking.com."}</p>
@@ -101,16 +106,8 @@ export default async function Validations({ params }: { params: Promise<{ id: st
             </ActionForm>
           )}
         </div>
-        <p className="section-note">Comparez au moins {RECONCILIATION_MIN_SAMPLE} réservations de l'outil de réservation avec les relevés des plateformes (montants, dates, frais). Indiquez le plus grand écart constaté : il ne doit pas dépasser {RECONCILIATION_MAX_GAP_PCT} %. Cette attestation sera remplacée par un calcul automatique quand l'ingestion SuperHote sera en place.</p>
-        {editable && (
-          <ActionForm need="property.manage" action={recordReconciliationAction} hidden={{ propertyId: id }}>
-            {field("sampleSize", "Réservations comparées", { type: "number", inputMode: "numeric", min: 1, max: 1000, step: 1, required: true }, `Au moins ${RECONCILIATION_MIN_SAMPLE}.`)}
-            {field("maxGapPct", "Plus grand écart constaté (%)", { type: "text", inputMode: "decimal", required: true, placeholder: "0" }, `Au plus ${RECONCILIATION_MAX_GAP_PCT} % ; mettez 0 si tout concorde.`)}
-            {field("source", "Source du rapprochement", { type: "text", maxLength: 120, required: true, autoComplete: "off" }, "Par exemple : SuperHote comparé aux relevés Airbnb et Booking.")}
-            {field("note", "Commentaire (facultatif)", { type: "text", maxLength: 300, autoComplete: "off" })}
-            <Submit icon="check" pendingLabel="Enregistrement…">Enregistrer le rapprochement</Submit>
-          </ActionForm>
-        )}
+        <Statements propertyId={id} view={st} canEdit={!v.isDemo} />
+        </Feedback>
       </section>
     </Page>
   );

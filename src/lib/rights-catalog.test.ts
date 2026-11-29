@@ -75,10 +75,17 @@ describe("catalogue des droits d'écriture", () => {
   });
 });
 
+// `FeedbackForm` (components/Feedback.tsx) est un `ActionForm` dont le message de réussite s'affiche ailleurs : mêmes règles.
+const WRAPPER = path.join("components", "Feedback.tsx");
+const formFiles = () => walk(SRC).filter((f) => f.endsWith(".tsx") && path.relative(SRC, f) !== WRAPPER);
+
 describe("formulaires verrouillés selon le rôle", () => {
+  it("le formulaire à message déporté transmet tout, dont le droit exigé, à ActionForm", () => {
+    expect(read(path.join(SRC, WRAPPER))).toContain("return <ActionForm {...props} action={run} />;");
+  });
   it("chaque formulaire d'une action gardée annonce le droit exigé", () => {
-    const forms = walk(SRC).filter((f) => f.endsWith(".tsx")).flatMap((f) => [...read(f).matchAll(/<ActionForm(?: need="([^"]+)")? action=\{([^{}]+)\}/g)].map((m) => ({ file: path.relative(SRC, f), need: m[1], action: m[2] })));
-    const total = walk(SRC).filter((f) => f.endsWith(".tsx")).reduce((n, f) => n + (read(f).match(/<ActionForm\b/g)?.length ?? 0), 0);
+    const forms = formFiles().flatMap((f) => [...read(f).matchAll(/<(?:ActionForm|FeedbackForm)(?: need="([^"]+)")? action=\{([^{}]+)\}/g)].map((m) => ({ file: path.relative(SRC, f), need: m[1], action: m[2] })));
+    const total = formFiles().reduce((n, f) => n + (read(f).match(/<(?:ActionForm|FeedbackForm)\b/g)?.length ?? 0), 0);
     expect(forms.length, "écrire `need` avant `action` sur <ActionForm>").toBe(total);
     let guardedForms = 0;
     for (const f of forms) {
@@ -107,7 +114,7 @@ describe("écritures hors d'un <ActionForm>", () => {
     for (const f of sources.filter((x) => !rel(x).startsWith("app/actions/"))) {
       const src = read(f);
       const names = [...src.matchAll(/import \{([^}]+)\} from "@\/app\/actions\/[\w-]+";/g)].flatMap((m) => m[1].split(",").map((x) => x.trim())).filter(guarded);
-      const rest = src.replace(/^import [^\n]*$/gm, "").replace(/<ActionForm need="[^"]+" action=\{[^{}]+\}/g, "").replace(/^\s*const select = sh \? .*$/gm, "");
+      const rest = src.replace(/^import [^\n]*$/gm, "").replace(/<(?:ActionForm|FeedbackForm) need="[^"]+" action=\{[^{}]+\}/g, "").replace(/^\s*const select = sh \? .*$/gm, "");
       expect(names.filter((n) => new RegExp(`\\b${n}\\b`).test(rest) && !direct[rel(f)]?.includes(n)), rel(f)).toEqual([]);
     }
   });

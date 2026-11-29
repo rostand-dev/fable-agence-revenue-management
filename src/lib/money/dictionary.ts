@@ -435,11 +435,19 @@ export const MONEY_DICTIONARY: MoneyField[] = [
   }),
   f({
     id: "statement.line", label: "Montants d'une ligne de relevé Airbnb ou Booking.com", names: ["amountCents", "payoutCents", "taxWithheldCents"], group: "CHECK",
-    location: "statements/types.ts · StatementLine (non stocké)", sources: ["PLATFORM_STATEMENT"], derivation: "OBSERVED",
+    location: "statements/types.ts · StatementLine ; statement_imports.lines", sources: ["PLATFORM_STATEMENT"], derivation: "OBSERVED",
     definition: "`amountCents` : montant avant retenues (« Revenus bruts » Airbnb ; « Montant » Booking.com, taxe de séjour comprise). `payoutCents` : somme versée pour la réservation, régularisations comprises. `taxWithheldCents` : taxe de séjour retenue par la plateforme sur ce versement, null si la ligne n'a pas la colonne.",
     taxes: { cityTax: UNK, vat: UNK }, fees: { cleaning: INC, commission: UNK, paymentFee: UNK }, currency: "EUR", sign: "SIGNED", signNote: "Un versement peut être négatif (reprise sur une réservation).", nullable: true,
     caveats: ["La composition dépend du champ : `amountCents` contient la commission et les frais, `payoutCents` les a déjà retirés. La taxe de séjour est exclue d'un versement Airbnb, et incluse dans un versement Booking.com sans colonne de taxe."],
     toVerify: "Confirmer sur les factures Booking.com que le montant sans colonne de taxe contient bien la taxe de séjour (déduit des taux de commission le 29/11/2026).",
+  }),
+  f({
+    id: "guest.refund", label: "Remboursement au voyageur confirmé", names: ["refundCents", "refund_cents", "basisCents", "basis_cents", "basisFeesCents", "basis_fees_cents", "withheldCents", "remainingCents", "amount_cents", "appliedRefundCents", "appliedCents", "seenAmountCents", "ROUNDING_CENTS"], group: "CHECK",
+    location: "guest_refunds · reservations.refund_cents · reservation_nights (déduit)", sources: ["PLATFORM_STATEMENT", "COMPUTED"], derivation: "DERIVED",
+    definition: "Montant constaté sur un relevé (régularisation négative) et confirmé par une personne, plafonné à la retenue, à l'écart qui restait sans lui et à hébergement + ménage. `refundCents` : part encore à déduire de la somme versée = montant confirmé moins ce que la source a retiré depuis la confirmation (baisse de hébergement + ménage, hausse de commission ou de frais ; valeurs de cet instant : `basisCents` et `basisFeesCents`), au plus hébergement + ménage. Les nuits, et donc le revenu brut et net, retirent cette part dans la limite de l'hébergement ; les montants lus chez la source ne sont pas modifiés.",
+    taxes: { cityTax: EXC, vat: UNK }, fees: noFee, currency: "EUR", sign: "NON_NEGATIVE", signNote: "Montant à déduire, exprimé en valeur positive.", nullable: true,
+    caveats: ["La commission de la réservation n'est pas recalculée : le montant confirmé est la baisse constatée sur le versement.", "Une baisse de montant ou une hausse de commission sans rapport, après la confirmation, réduit aussi la part déduite : l'écart réapparaît alors au rapprochement."],
+    toVerify: "Vérifier sur un cas réel comment SuperHote enregistre un remboursement accordé après le séjour.",
   }),
   f({
     id: "check.gap", label: "Écart entre deux montants", names: ["gapCents", "maxGapCents", "medianGapCents"], group: "CHECK",

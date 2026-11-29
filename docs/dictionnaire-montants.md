@@ -569,6 +569,7 @@ Moyenne du prix retenu sur les nuits libres d'une fenêtre canonique (J+0–7, 8
 | Montant comparé entre sources | `shCents`, `plCents` | SuperHote / PriceLabs | lu | **inconnu** | **inconnu** | **inconnu** | inclus | inclus | ≥ 0 | à confirmer |
 | Somme versée d'une réservation : application et relevé de la plateforme | `appPayoutCents`, `sourcePayoutCents`, `signedGapCents` | Calcul / SuperHote | calculé | exclu | **inconnu** | inclus | exclu | exclu | signé | à confirmer |
 | Montants d'une ligne de relevé Airbnb ou Booking.com | `amountCents`, `payoutCents`, `taxWithheldCents` | Relevé de plateforme | lu | **inconnu** | **inconnu** | inclus | **inconnu** | **inconnu** | signé | à confirmer |
+| Remboursement au voyageur confirmé | `refundCents`, `refund_cents`, `basisCents`, `basis_cents`, `basisFeesCents`, `basis_fees_cents`, `withheldCents`, `remainingCents`, `amount_cents`, `appliedRefundCents`, `appliedCents`, `seenAmountCents`, `ROUNDING_CENTS` | Relevé de plateforme / Calcul | calculé | exclu | **inconnu** | — | — | — | ≥ 0 | à confirmer |
 | Écart entre deux montants | `gapCents`, `maxGapCents`, `medianGapCents` | Calcul | calculé | — | — | — | — | — | signé | établi |
 | Tolérance de comparaison | `toleranceCents` | Calcul | calculé | — | — | — | — | — | ≥ 0 | établi |
 
@@ -597,7 +598,7 @@ Signe : Un montant négatif est possible si les retenues dépassent les sommes e
 
 ### Montants d'une ligne de relevé Airbnb ou Booking.com
 
-`statement.line` · statements/types.ts · StatementLine (non stocké)
+`statement.line` · statements/types.ts · StatementLine ; statement_imports.lines
 
 `amountCents` : montant avant retenues (« Revenus bruts » Airbnb ; « Montant » Booking.com, taxe de séjour comprise). `payoutCents` : somme versée pour la réservation, régularisations comprises. `taxWithheldCents` : taxe de séjour retenue par la plateforme sur ce versement, null si la ligne n'a pas la colonne.
 
@@ -606,6 +607,19 @@ Signe : Un versement peut être négatif (reprise sur une réservation).
 `null` = inconnu.
 
 - Réserve : La composition dépend du champ : `amountCents` contient la commission et les frais, `payoutCents` les a déjà retirés. La taxe de séjour est exclue d'un versement Airbnb, et incluse dans un versement Booking.com sans colonne de taxe.
+
+### Remboursement au voyageur confirmé
+
+`guest.refund` · guest_refunds · reservations.refund_cents · reservation_nights (déduit)
+
+Montant constaté sur un relevé (régularisation négative) et confirmé par une personne, plafonné à la retenue, à l'écart qui restait sans lui et à hébergement + ménage. `refundCents` : part encore à déduire de la somme versée = montant confirmé moins ce que la source a retiré depuis la confirmation (baisse de hébergement + ménage, hausse de commission ou de frais ; valeurs de cet instant : `basisCents` et `basisFeesCents`), au plus hébergement + ménage. Les nuits, et donc le revenu brut et net, retirent cette part dans la limite de l'hébergement ; les montants lus chez la source ne sont pas modifiés.
+
+Signe : Montant à déduire, exprimé en valeur positive.
+
+`null` = inconnu.
+
+- Réserve : La commission de la réservation n'est pas recalculée : le montant confirmé est la baisse constatée sur le versement.
+- Réserve : Une baisse de montant ou une hausse de commission sans rapport, après la confirmation, réduit aussi la part déduite : l'écart réapparaît alors au rapprochement.
 
 ### Écart entre deux montants
 
@@ -627,7 +641,7 @@ Signe : Positif = le montant de gauche dépasse celui de droite.
 
 ## À confirmer
 
-48 montants sur 54 ont au moins une inclusion non établie. Aucune valeur n'est supposée : tant qu'ils restent inconnus, toute décision qui en dépend devra demander une validation humaine (US-003, pas encore implémenté).
+49 montants sur 55 ont au moins une inclusion non établie. Aucune valeur n'est supposée : tant qu'ils restent inconnus, toute décision qui en dépend devra demander une validation humaine (US-003, pas encore implémenté).
 
 - TVA : SuperHote ne dit pas si `total_price` est TTC. Lire `vat_rate` des lignes `price_details` sur des réservations réelles. — `reservation.gross_room`
 - TVA sur le ménage : lire `vat_rate` de la ligne `cleaning_fee` sur des réservations réelles. — `reservation.cleaning`
@@ -645,3 +659,4 @@ Signe : Positif = le montant de gauche dépasse celui de droite.
 - Confirmer que `total_cost` PriceLabs a la même composition que `total_price` SuperHote (taxe, ménage) sur des réservations réelles. — `check.compared_amount`
 - TVA : les relevés ne disent pas si la commission et le ménage sont TTC ; à lever sur les factures de commission. — `check.reconciliation_payout`
 - Confirmer sur les factures Booking.com que le montant sans colonne de taxe contient bien la taxe de séjour (déduit des taux de commission le 29/11/2026). — `statement.line`
+- Vérifier sur un cas réel comment SuperHote enregistre un remboursement accordé après le séjour. — `guest.refund`

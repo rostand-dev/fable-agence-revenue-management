@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { ACTION_COVERAGE, ROUTE_COVERAGE } from "./coverage";
-import { AUDIT_TYPES, type AuditType } from "./types";
+import { AUDIT_TYPES, type AuditType, RETIRED_AUDIT_TYPES } from "./types";
 
 const SRC = path.join(process.cwd(), "src");
 const walk = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]));
@@ -41,7 +41,7 @@ describe("couverture du journal d'audit (US-012)", () => {
 
   it("aucun événement du catalogue n'est mort : tous sont écrits par le code", () => {
     const corpus = files.filter((f) => !f.includes(`${path.sep}audit${path.sep}`)).map(read).join("\n");
-    for (const t of Object.keys(AUDIT_TYPES)) expect(corpus.includes(`"${t}"`), `type du catalogue jamais utilisé : ${t}`).toBe(true);
+    for (const t of Object.keys(AUDIT_TYPES) as AuditType[]) expect(corpus.includes(`"${t}"`), `type du catalogue jamais utilisé (ou à déclarer retiré) : ${t}`).toBe(!RETIRED_AUDIT_TYPES.includes(t));
   });
 
   it("le journal ne s'écrit que par recordAudit : aucune insertion directe dans audit_events", () => {

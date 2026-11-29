@@ -1,0 +1,121 @@
+import { describe, expect, it } from "vitest";
+import { appliedRefundCents, nightsOf } from "../reservations/nights";
+import { compareStatements, computedState, type StoredStatement } from "./compare";
+import { listingsOf } from "./labels";
+import type { AppReservation } from "./match";
+import type { StatementLine } from "./types";
+
+// Montants inventés. Somme calculée : 200,00 d'hébergement + 40,00 de ménage − 40,00 de commission = 200,00.
+const resa = (over: Partial<AppReservation & { externalId: string }> = {}): AppReservation & { externalId: string } => ({ id: "r1", externalId: "x1", channel: "AIRBNB", checkIn: "2026-03-02", checkOut: "2026-03-05", status: "CONFIRMED", platformRef: "HMTEST0001", grossRoomCents: 20000, cleaningCents: 4000, commissionCents: 4000, paymentFeeCents: 0, cityTaxCents: 0, commissionEstimated: false, paymentFeeEstimated: false, ...over });
+const line = (payoutCents: number, adjustments: number[] = []): StatementLine => ({ channel: "AIRBNB", reference: "HMTEST0001", listing: "Studio", checkIn: "2026-03-02", checkOut: "2026-03-05", cancelled: false, amountCents: 24000, commissionCents: 4000, paymentFeeCents: 0, taxWithheldCents: null, payoutCents, adjustments: adjustments.map((cents) => ({ label: "Régularisation", cents })), issues: [] });
+const statement = (l: StatementLine, importedAt = "2026-11-29T10:00:00Z"): StoredStatement => ({ channel: "AIRBNB", lines: [l], ignored: {}, asOf: "2026-11-29", importedByName: "Test", importedAt });
+const refund = (r: AppReservation & { externalId: string }, l: StatementLine) => compareStatements({ reservations: [r], statements: [statement(l)], bookingCollection: null }).rows[0].refund;
+
+const offer = (amountCents: number, over: object = {}) => ({ kind: "TO_CONFIRM", amountCents, withheldCents: amountCents, appliedCents: 0, remainingCents: amountCents, mismatch: false, ...over });
+
+describe("remboursement à confirmer", () => {
+  it("proposé quand la retenue explique l'écart, plafonné à la retenue et à l'écart restant", () => {
+    expect(refund(resa(), line(10000, [-10000]))).toEqual(offer(10000));
+    expect(refund(resa(), line(9000, [-10000]))).toEqual(offer(10000, { remainingCents: 11000 })); // le reste de l'écart reste visible
+  });
+  it("signale un écart inférieur à la retenue : la source en a retiré une partie, ou une autre cause joue", () => {
+    expect(refund(resa({ grossRoomCents: 19000, commissionCents: 3000 }), line(15000, [-10000]))).toEqual(offer(5000, { withheldCents: 10000, mismatch: true }));
+    // dans la tolérance de ±1 % de la somme du relevé : pas de signalement
+    expect(refund(resa(), line(10100, [-10000]))).toEqual(offer(9900, { withheldCents: 10000 }));
+    expect(refund(resa(), line(10102, [-10000]))).toMatchObject({ mismatch: true });
+  });
+  it("peut dépasser l'hébergement, dans la limite de l'hébergement et du ménage", () => {
+    expect(refund(resa(), line(0, [-20000]))).toEqual(offer(20000)); // versement entièrement retenu, ménage 40,00 compris
+    expect(refund(resa({ commissionCents: 0 }), line(0, [-24000]))).toEqual(offer(24000));
+  });
+  it("jamais sans retenue nette, sur une réservation non confirmée, ou quand la somme du relevé dépasse la nôtre", () => {
+    expect(refund(resa(), line(10000))).toBeNull();
+    expect(refund(resa(), line(20000, [1500, -1500]))).toBeNull(); // deux régularisations qui s'annulent : aucune retenue
+    expect(refund(resa({ status: "CANCELLED" }), line(10000, [-10000]))).toBeNull();
+    expect(refund(resa(), line(25000, [-1000]))).toBeNull();
+  });
+  it("une petite retenue dans la tolérance est proposée ; un arrondi ne l'est pas", () => {
+    expect(refund(resa(), line(19850, [-150]))).toEqual(offer(150));
+    expect(refund(resa(), line(19999, [-10000]))).toEqual({ kind: "IN_SOURCE" });
+    expect(refund(resa(), line(20000, [-10000]))).toEqual({ kind: "IN_SOURCE" });
+  });
+  it("déjà confirmé : montré avec la part déduite, sans nouvelle proposition", () => {
+    expect(refund(resa({ refundCents: 10000 }), line(10000, [-10000]))).toEqual({ kind: "CONFIRMED", appliedCents: 10000 });
+    expect(refund(resa({ refundCents: 0, grossRoomCents: 10000 }), line(10000, [-10000]))).toEqual({ kind: "CONFIRMED", appliedCents: 0 });
+    // un nouveau relevé retient davantage : le complément est à confirmer
+    expect(refund(resa({ refundCents: 10000 }), line(7000, [-10000, -3000]))).toEqual(offer(13000, { appliedCents: 10000 }));
+  });
+});
+
+describe("couverture des relevés", () => {
+  const booking = (over: Partial<AppReservation> = {}) => resa({ id: "b1", externalId: "xb", channel: "BOOKING", platformRef: "1234567890", checkIn: "2026-04-01", checkOut: "2026-04-03", ...over });
+  const many = Array.from({ length: 10 }, (_, i) => ({ r: resa({ id: `r${i}`, externalId: `x${i}`, platformRef: `HMTEST00${10 + i}` }), l: { ...line(20000), reference: `HMTEST00${10 + i}` } }));
+  const full = (extra: (AppReservation & { externalId: string })[]) => {
+    const statements = [{ ...statement(line(0)), lines: many.map((m) => m.l) }];
+    const c = compareStatements({ reservations: [...many.map((m) => m.r), ...extra], statements, bookingCollection: null });
+    return { c, state: computedState(statements, c) };
+  };
+  it("une plateforme sans relevé mais avec des séjours terminés, même anciens, empêche d'attester", () => {
+    expect(full([]).state.status).toBe("OK");
+    const { c, state } = full([booking()]);
+    expect(c.missing).toEqual([{ channel: "BOOKING", stays: 1, imported: false }]);
+    expect(state).toMatchObject({ status: "UNKNOWN", computed: { missing: [{ channel: "Booking.com", stays: 1 }] } });
+    // aucune borne de début : retirer un relevé ne peut pas faire sortir ses séjours de la période vérifiée
+    expect(full([booking({ checkIn: "2024-01-01", checkOut: "2024-01-03" })]).state.status).toBe("UNKNOWN");
+    // non terminé le jour de l'import, annulé ou canal sans relevé possible : sans effet
+    for (const r of [booking({ checkIn: "2026-11-28", checkOut: "2026-12-02" }), booking({ status: "CANCELLED" }), booking({ channel: "DIRECT" })]) expect(full([r]).state.status).toBe("OK");
+  });
+  it("un relevé dont aucune ligne n'entre dans l'échantillon ne couvre pas sa plateforme", () => {
+    const empty: StoredStatement = { ...statement(line(0)), channel: "BOOKING", lines: [{ ...line(0), channel: "BOOKING", reference: "9999999999", checkIn: "2026-12-01", checkOut: "2026-12-03" }] };
+    const statements = [{ ...statement(line(0)), lines: many.map((m) => m.l) }, empty];
+    const c = compareStatements({ reservations: [...many.map((m) => m.r), booking()], statements, bookingCollection: "PLATFORM" });
+    expect(c.excluded.map((e) => e.reason)).toEqual(["SEJOUR_NON_TERMINE"]);
+    expect(c.missing).toEqual([{ channel: "BOOKING", stays: 1, imported: true }]);
+    expect(computedState(statements, c).status).toBe("UNKNOWN");
+  });
+  it("liste les réservations de la plateforme qu'aucune ligne ne désigne, sans changer l'état", () => {
+    const { c, state } = full([resa({ id: "oubliee", externalId: "z", platformRef: "HMTEST9999", checkIn: "2026-05-01", checkOut: "2026-05-04" })]);
+    expect(c.absent).toEqual([{ id: "oubliee", channel: "AIRBNB", reference: "HMTEST9999", checkIn: "2026-05-01", checkOut: "2026-05-04" }]);
+    expect(state.status).toBe("OK");
+  });
+});
+
+describe("état calculé et annonces", () => {
+  it("aucun relevé : non fait ; sinon la dernière date d'import et les canaux", () => {
+    const c = compareStatements({ reservations: [resa()], statements: [], bookingCollection: null });
+    expect(computedState([], c)).toMatchObject({ status: "NONE", sampleSize: null });
+    const s = [statement(line(20000))];
+    expect(computedState(s, compareStatements({ reservations: [resa()], statements: s, bookingCollection: null }))).toMatchObject({ status: "TOO_SMALL", sampleSize: 1, maxGapPct: 0, by: "Test", computed: { channels: ["Airbnb"] } });
+  });
+  it("annonces nommées par le relevé, comptées et triées", () => {
+    expect(listingsOf([line(1), { ...line(1), listing: "Appartement" }, { ...line(1), listing: null }, line(1)])).toEqual([{ name: "Appartement", count: 1 }, { name: "Studio", count: 2 }]);
+  });
+});
+
+describe("part du remboursement à déduire", () => {
+  const g = { amountCents: 10000, basisCents: 24000, basisFeesCents: 4000 };
+  const source = (grossRoomCents: number, commissionCents: number | null = 4000, paymentFeeCents: number | null = null) => ({ grossRoomCents, cleaningCents: 4000, commissionCents, paymentFeeCents });
+  it("diminue de ce que la source a retiré depuis la confirmation", () => {
+    expect(appliedRefundCents(g, source(20000))).toBe(10000);
+    expect(appliedRefundCents(g, source(25000))).toBe(10000); // une hausse du montant ne change rien
+    expect(appliedRefundCents(g, source(15000))).toBe(5000);
+    expect(appliedRefundCents(g, source(6000))).toBe(0);
+  });
+  it("tient compte d'une commission ou de frais en hausse, et d'une commission recalculée avec le prix", () => {
+    expect(appliedRefundCents(g, source(20000, 14000))).toBe(0); // la source l'a enregistré en frais
+    expect(appliedRefundCents(g, source(20000, 4000, 2500))).toBe(7500);
+    expect(appliedRefundCents(g, source(10000, 2500))).toBe(1500); // prix −100,00, commission −15,00 : la somme n'a baissé que de 85,00
+    expect(appliedRefundCents(g, source(20000, null))).toBe(10000); // commission devenue inconnue : tenue pour inchangée
+    expect(appliedRefundCents(g, source(15000, null))).toBe(5000);
+  });
+  it("est bornée à l'hébergement et au ménage ; les nuits ne retirent jamais plus que l'hébergement", () => {
+    expect(appliedRefundCents({ ...g, amountCents: 50000 }, source(20000))).toBe(24000);
+    const n = nightsOf({ status: "CONFIRMED", channel: "AIRBNB", checkIn: "2026-03-02", checkOut: "2026-03-05", ...source(20000), refundCents: 24000 });
+    expect(n.map((x) => x.grossRoomCents)).toEqual([0, 0, 0]);
+  });
+  it("les nuits répartissent l'hébergement après remboursement, au centime", () => {
+    const n = nightsOf({ status: "CONFIRMED", channel: "AIRBNB", checkIn: "2026-03-02", checkOut: "2026-03-05", grossRoomCents: 20000, cleaningCents: null, commissionCents: 4000, paymentFeeCents: null, refundCents: 10001 });
+    expect(n.reduce((a, x) => a + x.grossRoomCents, 0)).toBe(9999);
+    expect(n.reduce((a, x) => a + x.commissionCents!, 0)).toBe(4000);
+  });
+});

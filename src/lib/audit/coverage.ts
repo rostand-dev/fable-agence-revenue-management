@@ -91,7 +91,10 @@ export const ACTION_COVERAGE: Record<string, Coverage> = {
   // actions/quality.ts (US-024)
   activatePropertyAction: { events: ["property.activated", "access.denied"] },
   validateFloorsAction: { events: ["property.floors_validated", "access.denied"] },
-  recordReconciliationAction: { events: ["property.reconciliation_recorded", "access.denied"] },
+  importStatementAction: { events: ["property.statement_imported", "access.denied"] },
+  removeStatementAction: { events: ["property.statement_removed", "access.denied"] },
+  confirmRefundAction: { events: ["property.guest_refund_confirmed", "access.denied"] },
+  removeRefundAction: { events: ["property.guest_refund_removed", "access.denied"] },
   setBookingCollectionAction: { events: ["property.booking_collection_set", "access.denied"] },
   // actions/mapping.ts (US-021)
   confirmMappingAction: { events: ["mapping.confirmed", "access.denied"] },
@@ -125,7 +128,6 @@ export const ROUTE_COVERAGE: Record<string, Coverage> = {
   "api/v1/properties/[id]/economics/seasons": { events: ["property.economics_versioned", "access.denied"] },
   "api/v1/properties/[id]/activate": { events: ["property.activated", "access.denied"] },
   "api/v1/properties/[id]/validations/floors": { events: ["property.floors_validated", "access.denied"] },
-  "api/v1/properties/[id]/validations/reconciliation": { events: ["property.reconciliation_recorded", "access.denied"] },
   "api/v1/properties/[id]/validations/booking-collection": { events: ["property.booking_collection_set", "access.denied"] },
   "api/v1/properties/[id]/mapping": { events: ["mapping.confirmed", "access.denied"] },
   "api/v1/properties/[id]/strategy": { events: ["strategy.draft_saved", "strategy.draft_discarded", "access.denied"] },

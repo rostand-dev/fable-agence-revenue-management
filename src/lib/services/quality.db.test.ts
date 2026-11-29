@@ -7,7 +7,8 @@ import { createProperty, PortfolioError } from "./portfolio";
 import { floorFingerprint } from "@/lib/activation-gates";
 import type { EconomicModel } from "@/lib/engine/types";
 import { activateProperty, getQuality } from "./quality";
-import { recordReconciliation, validateFloors } from "./validations";
+import { validateFloors } from "./validations";
+import { attestFromStatements } from "@/test/statements-attested";
 
 type T = Awaited<ReturnType<typeof makeTenant>>;
 let a: T, b: T;
@@ -27,7 +28,7 @@ async function shadow(t: T, name: string) {
     onboarding: { step: "verification", completedAt: daysAgo(20) } as never,
   }).where(eq(schema.properties.id, id));
   await validateFloors(t.actor, id, floorFingerprint(ECON as unknown as EconomicModel), "");
-  await recordReconciliation(t.actor, id, { sampleSize: 12, maxGapPct: 0.4, source: "SuperHote comparé aux relevés" });
+  await attestFromStatements(t.actor, id);
   return id;
 }
 const confirm = async (t: T, id: string) => confirmMapping(t.actor, id, false, (await getMapping(t.tenantId, id)).fingerprint);

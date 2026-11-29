@@ -54,6 +54,10 @@ export const AUDIT_TYPES = {
   "property.floors_validated": { category: "CONFIGURATION", label: "Planchers validés" },
   "property.booking_collection_set": { category: "CONFIGURATION", label: "Encaissement Booking.com déclaré" },
   "property.reconciliation_recorded": { category: "CONFIGURATION", label: "Rapprochement de réservations attesté" },
+  "property.statement_imported": { category: "CONFIGURATION", label: "Relevé de plateforme importé" },
+  "property.statement_removed": { category: "CONFIGURATION", label: "Relevé de plateforme retiré" },
+  "property.guest_refund_confirmed": { category: "CONFIGURATION", label: "Remboursement voyageur confirmé" },
+  "property.guest_refund_removed": { category: "CONFIGURATION", label: "Remboursement voyageur retiré" },
   "property.deleted": { category: "CONFIGURATION", label: "Logement supprimé" },
   "owner.created": { category: "CONFIGURATION", label: "Propriétaire créé" },
   "owner.updated": { category: "CONFIGURATION", label: "Propriétaire modifié" },
@@ -123,6 +127,8 @@ export const AUDIT_TYPES = {
 } as const satisfies Record<string, { category: AuditCategory; label: string }>;
 
 export type AuditType = keyof typeof AUDIT_TYPES;
+/** Événements que plus aucun code n'écrit, gardés pour nommer et classer les entrées déjà au journal. */
+export const RETIRED_AUDIT_TYPES: readonly AuditType[] = ["property.reconciliation_recorded"];
 export const isAuditType = (v: string): v is AuditType => Object.prototype.hasOwnProperty.call(AUDIT_TYPES, v);
 /** Libellé lisible ; un type inconnu (ancien événement) reste affiché tel quel plutôt que masqué. */
 export const auditLabel = (type: string): string => (isAuditType(type) ? AUDIT_TYPES[type].label : type);

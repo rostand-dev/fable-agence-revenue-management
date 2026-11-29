@@ -55,23 +55,13 @@ export function floorsState(latest: ValidationRow | null, currentFingerprint: st
   return { status: latest.fingerprint === currentFingerprint ? "OK" : "STALE", by: latest.validatedByName, at: latest.createdAt };
 }
 
+/** Attestation enregistrée avant l'import des relevés (saisie manuelle, plus proposée depuis US-054) : encore lue tant qu'aucun relevé n'est importé. */
 export type ReconciliationInput = { sampleSize: number; maxGapPct: number; source: string; note: string | null };
-export type ReconciliationParse = { ok: true; value: ReconciliationInput } | { ok: false; error: string };
-export function parseReconciliation(raw: Record<string, unknown>): ReconciliationParse {
-  // Saisie stricte : un nombre décimal simple (virgule ou point), pas de notation scientifique, hexadécimale ni de séparateur de milliers.
-  const num = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" && /^\d+([.,]\d+)?$/.test(v.trim()) ? Number(v.trim().replace(",", ".")) : NaN);
-  const size = num(raw.sampleSize), gap = num(raw.maxGapPct);
-  const text = (v: unknown) => (v === undefined || v === null ? "" : typeof v === "string" ? v.trim() : null);
-  const source = text(raw.source), note = text(raw.note);
-  if (source === null || note === null) return { ok: false, error: "Source et commentaire : du texte uniquement." };
-  if (!Number.isInteger(size) || size < 1 || size > 1000) return { ok: false, error: "Taille de l'échantillon : un nombre entier de réservations entre 1 et 1000." };
-  if (!Number.isFinite(gap) || gap < 0 || gap > 100) return { ok: false, error: "Écart maximal constaté : un pourcentage entre 0 et 100 (0 si les montants concordent)." };
-  if (source.length < 2 || source.length > 120) return { ok: false, error: "Source du rapprochement : 2 à 120 caractères (par exemple « SuperHote comparé aux relevés Airbnb et Booking »)." };
-  if (note.length > 300) return { ok: false, error: "Commentaire : 300 caractères au maximum." };
-  return { ok: true, value: { sampleSize: size, maxGapPct: gap, source, note: note || null } };
-}
-
-export type ReconciliationState = { status: "OK" | "NONE" | "TOO_SMALL" | "GAP"; sampleSize: number | null; maxGapPct: number | null; by: string | null; at: string | null };
+export type ReconciliationState = {
+  status: "OK" | "NONE" | "TOO_SMALL" | "GAP" | "UNKNOWN"; sampleSize: number | null; maxGapPct: number | null; by: string | null; at: string | null;
+  /** Calculé sur les relevés importés (absent : ancienne saisie manuelle). */
+  computed?: { gaps: number; unknown: number; channels: string[]; missing?: { channel: string; stays: number }[] };
+};
 export function reconciliationState(latest: { payload: Partial<ReconciliationInput>; validatedByName: string; createdAt: string } | null): ReconciliationState {
   if (!latest) return { status: "NONE", sampleSize: null, maxGapPct: null, by: null, at: null };
   const { sampleSize, maxGapPct } = latest.payload;
