@@ -80,22 +80,22 @@ describe("comparaison avec le prix envoyé par PriceLabs", () => {
   });
 });
 
-/** Réponse réelle SuperHote pour la réservation Airbnb 28653938 (données du voyageur retirées) : host_fees en montants positifs, TVA hôte en ligne séparée. */
+/** Réservation Airbnb au format SuperHote, valeurs inventées : host_fees en montants positifs, TVA hôte en ligne séparée. */
 const money = (o: any = {}) => resa({
-  id: "28653938", external_id: "HM294SCWAK", checkin: "2026-11-23", checkout: "2026-11-26", nights: 3,
-  total_price: 398.63, fare_accommodation: 327, host_payout: 312.58, payment_status: "MANAGED_BY_PLATFORM",
-  price_details: [{ type: "daily_price", total: 327, vat_rate: 0 }, { type: "cleaning_fee", total: 57, vat_rate: 0 }, { type: "guest_exclusive_tax_remitted_by_airbnb", label: "Taxe de séjour", total: 14.63, vat_rate: 0 }],
-  host_fees: [{ type: "airbnb_host_fee", label: "Frais Airbnb hôte", total: 59.52, vat_rate: 0 }, { type: "value_added_tax_host", label: "TVA hôte", total: 11.9, vat_rate: 0 }], ...o,
+  id: "70000001", external_id: "HMDEMO0001", checkin: "2026-10-05", checkout: "2026-10-08", nights: 3,
+  total_price: 362.6, fare_accommodation: 300, host_payout: 284.91, payment_status: "MANAGED_BY_PLATFORM",
+  price_details: [{ type: "daily_price", total: 300, vat_rate: 0 }, { type: "cleaning_fee", total: 50, vat_rate: 0 }, { type: "guest_exclusive_tax_remitted_by_airbnb", label: "Taxe de séjour", total: 12.6, vat_rate: 0 }],
+  host_fees: [{ type: "airbnb_host_fee", label: "Frais Airbnb hôte", total: 54.24, vat_rate: 0 }, { type: "value_added_tax_host", label: "TVA hôte", total: 10.85, vat_rate: 0 }], ...o,
 });
 
 describe("montants d'une réservation", () => {
   it("lit total, versement, taxe de séjour, ménage et frais hôte (positifs) en centimes", () => {
-    expect(mapReservation(money())).toMatchObject({ totalCents: 39863, hostPayoutCents: 31258, cityTaxCents: 1463, cleaningCents: 5700, hostFeesCents: 7142 });
-    expect(mapReservation(money())!.feeLines[1]).toEqual({ type: "value_added_tax_host", label: "TVA hôte", cents: 1190, vatRate: 0 });
+    expect(mapReservation(money())).toMatchObject({ totalCents: 36260, hostPayoutCents: 28491, cityTaxCents: 1260, cleaningCents: 5000, hostFeesCents: 6509 });
+    expect(mapReservation(money())!.feeLines[1]).toEqual({ type: "value_added_tax_host", label: "TVA hôte", cents: 1085, vatRate: 0 });
   });
   it("reconnaît aussi la taxe de séjour `city_tax` (doc) et des frais négatifs", () => {
-    const r = mapReservation(money({ price_details: [{ type: "city_tax", total: 14.63 }], host_fees: [{ type: "x", total: -59.52 }, { type: "y", total: -11.9 }] }))!;
-    expect(r).toMatchObject({ cityTaxCents: 1463, hostFeesCents: 7142 });
+    const r = mapReservation(money({ price_details: [{ type: "city_tax", total: 12.6 }], host_fees: [{ type: "x", total: -54.24 }, { type: "y", total: -10.85 }] }))!;
+    expect(r).toMatchObject({ cityTaxCents: 1260, hostFeesCents: 6509 });
   });
   it("montants absents = inconnus (null), jamais 0", () => {
     expect(mapReservation(resa())).toMatchObject({ totalCents: null, hostPayoutCents: null, cityTaxCents: null, cleaningCents: null, hostFeesCents: null });
@@ -106,16 +106,16 @@ describe("montants d'une réservation", () => {
 });
 
 describe("taux de commission relevé chez SuperHote", () => {
-  it("cas réel 28653938 : (59,52 + 11,90) ÷ (398,63 − 14,63) = 18,6 %, avec la période", () => {
-    expect(observedCommission([mapReservation(money())!]).AIRBNB).toEqual({ pct: 18.6, n: 1, from: "2026-11-23", to: "2026-11-23", excluded: 0 });
+  it("(54,24 + 10,85) ÷ (362,60 − 12,60) = 18,6 %, avec la période", () => {
+    expect(observedCommission([mapReservation(money())!]).AIRBNB).toEqual({ pct: 18.6, n: 1, from: "2026-10-05", to: "2026-10-05", excluded: 0 });
   });
-  it("ne compte pas deux fois la commission : host_platform_commission fait foi seul (cas réel 24586125, 18,6 %)", () => {
-    const r = mapReservation(resa({ id: "24586125", total_price: 368.63, host_payout: 288.16, price_details: [{ type: "guest_exclusive_tax_remitted_by_airbnb", total: 14.63 }], host_fees: [{ type: "host_platform_commission", total: 65.84 }, { type: "airbnb_host_fee", total: 54.87 }, { type: "value_added_tax_host", total: 10.97 }] }))!;
-    expect(r.hostFeesCents).toBe(6584);
+  it("ne compte pas deux fois la commission : host_platform_commission fait foi seul (18,6 %)", () => {
+    const r = mapReservation(resa({ id: "70000002", total_price: 432.4, host_payout: 341.88, price_details: [{ type: "guest_exclusive_tax_remitted_by_airbnb", total: 12.4 }], host_fees: [{ type: "host_platform_commission", total: 78.12 }, { type: "airbnb_host_fee", total: 65.1 }, { type: "value_added_tax_host", total: 13.02 }] }))!;
+    expect(r.hostFeesCents).toBe(7812);
     expect(observedCommission([r]).AIRBNB?.pct).toBe(18.6);
   });
-  it("ne contrôle pas le versement : sur Booking il retire d'autres frais (cas réel 25657302, 17,0 %)", () => {
-    const b = mapReservation(resa({ id: "25657302", platform_name: "Booking.com", total_price: 372.2, host_payout: 267.65, price_details: [{ type: "city_tax", total: 44.2 }], host_fees: [{ type: "host_platform_commission", total: 55.76 }] }))!;
+  it("ne contrôle pas le versement : sur Booking il retire d'autres frais (17,0 %)", () => {
+    const b = mapReservation(resa({ id: "70000003", platform_name: "Booking.com", total_price: 440, host_payout: 326.4, price_details: [{ type: "city_tax", total: 40 }], host_fees: [{ type: "host_platform_commission", total: 68 }] }))!;
     expect(observedCommission([b]).BOOKING).toMatchObject({ pct: 17, n: 1, excluded: 0 });
   });
   it("écarte un taux invraisemblable (> 40 %) et le compte", () => {
@@ -136,15 +136,15 @@ describe("contrôle croisé réservations SuperHote / PriceLabs", () => {
   const sh = [mapReservation(money({ id: "901" }))!, mapReservation(money({ id: "902", total_price: 300 }))!, mapReservation(money({ id: "903" }))!];
   const pl = (id: string, total: string, status = "booked") => ({ reservation_id: id, booking_status: status, total_cost: total });
   it("concordantes à 1 € près (PriceLabs arrondit à l'euro)", () => {
-    expect(compareReservations([sh[0]], [pl("901", "398.0")])).toMatchObject({ compared: 1, amountDiffs: 0, onlySuperhote: 0, onlyPriceLabs: 0 });
+    expect(compareReservations([sh[0]], [pl("901", "362.0")])).toMatchObject({ compared: 1, amountDiffs: 0, onlySuperhote: 0, onlyPriceLabs: 0 });
   });
   it("ignore l'historique SuperHote hors de la fenêtre lue chez PriceLabs", () => {
-    const old = mapReservation(money({ id: "25415206", checkin: "2024-06-10", checkout: "2024-06-14" }))!;
-    expect(compareReservations([old, sh[0]], [pl("901", "398.0")], { from: "2025-11-16", to: "2027-11-17" })).toMatchObject({ compared: 1, onlySuperhote: 0 });
-    expect(compareReservations([old, sh[0]], [pl("901", "398.0")])).toMatchObject({ onlySuperhote: 1 });
+    const old = mapReservation(money({ id: "70000005", checkin: "2024-06-10", checkout: "2024-06-14" }))!;
+    expect(compareReservations([old, sh[0]], [pl("901", "362.0")], { from: "2025-11-16", to: "2027-11-17" })).toMatchObject({ compared: 1, onlySuperhote: 0 });
+    expect(compareReservations([old, sh[0]], [pl("901", "362.0")])).toMatchObject({ onlySuperhote: 1 });
   });
   it("signale montant différent, absente de PriceLabs et absente de SuperHote", () => {
-    const r = compareReservations(sh, [pl("901", "398.0"), pl("902", "250.0"), pl("999", "100.0"), pl("888", "50.0", "canceled")]);
+    const r = compareReservations(sh, [pl("901", "362.0"), pl("902", "250.0"), pl("999", "100.0"), pl("888", "50.0", "canceled")]);
     expect(r).toMatchObject({ compared: 2, amountDiffs: 1, onlySuperhote: 1, onlyPriceLabs: 1 });
     expect(r.samples.map((x) => x.kind).sort()).toEqual(["ABSENTE_PRICELABS", "ABSENTE_SUPERHOTE", "MONTANT"]);
   });
@@ -152,12 +152,12 @@ describe("contrôle croisé réservations SuperHote / PriceLabs", () => {
 
 describe("frais de paiement Booking.com déduits du versement", () => {
   const bk = (id: string, total: number, tax: number, comm: number, payout: number, o: any = {}) => mapReservation(resa({ id, platform_name: "Booking.com", total_price: total, host_payout: payout, price_details: [{ type: "city_tax", total: tax }], host_fees: [{ type: "host_platform_commission", total: comm }], ...o }))!;
-  it("cas réels 25842339 et 25657302 : 1,4 % de (total − taxe de séjour)", () => {
-    const r = observedPaymentFee([bk("25842339", 1881.13, 255.13, 276.42, 1326.82), bk("25657302", 372.2, 44.2, 55.76, 267.65)]);
+  it("1,4 % de (total − taxe de séjour)", () => {
+    const r = observedPaymentFee([bk("70000004", 1500, 200, 221, 1060.81), bk("70000003", 440, 40, 68, 326.4)]);
     expect(r).toMatchObject({ pct: 1.4, n: 2 });
   });
   it("médiane : un séjour atypique (1,6 %) ne tire pas le taux (cas réel : 12 réservations à 1,4 %, 2 en février plus hautes)", () => {
-    const rows = [bk("a", 400, 40, 61.2, 400 - 40 - 61.2 - 5.04), bk("b", 500, 50, 76.5, 500 - 50 - 76.5 - 6.3), bk("c", 3600, 25.6, 607.65, 3600 - 25.6 - 607.65 - 57.33)];
+    const rows = [bk("a", 400, 40, 61.2, 400 - 40 - 61.2 - 5.04), bk("b", 500, 50, 76.5, 500 - 50 - 76.5 - 6.3), bk("c", 3000, 20, 506.6, 3000 - 20 - 506.6 - 47.68)];
     expect(observedPaymentFee(rows)).toMatchObject({ pct: 1.4, n: 3 });
   });
   it("inconnu sans versement, sans commission, annulée, ou autre canal ; écart nul ou négatif ignoré", () => {

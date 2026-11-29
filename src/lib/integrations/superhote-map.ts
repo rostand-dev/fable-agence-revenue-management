@@ -63,7 +63,7 @@ const lines = (v: unknown): any[] => (Array.isArray(v) ? v : []);
 /**
  * Total retenu à l'hôte. `host_platform_commission` est le total TTC de la commission : quand il est présent, il est repris SEUL, car SuperHote
  * y ajoute parfois ses composantes (`airbnb_host_fee` + `value_added_tax_host`) et les additionner compterait la commission deux fois
- * (observé sur l'API réelle : 65,84 € = 54,87 € + 10,97 €). Sinon : somme de toutes les lignes.
+ * (constaté sur l'API ; exemple inventé : 65,09 € = 54,24 € + 10,85 €). Sinon : somme de toutes les lignes.
  */
 const totalHostFees = (feeLines: ShFeeLine[]): number => {
   const total = feeLines.filter((l) => l.type === "host_platform_commission");
@@ -87,7 +87,7 @@ export function mapReservation(r: any): ShReservation | null {
     canceled: !!r.canceled_at || label.startsWith("CANCEL") || label === "NO_SHOW", bookedAt: typeof (r.booked_at ?? r.created_at) === "string" ? String(r.booked_at ?? r.created_at).slice(0, 10) : null,
     updatedAt: typeof r.updated_at === "string" && !Number.isNaN(Date.parse(r.updated_at)) ? r.updated_at : null,
     totalCents: cents(r.total_price), hostPayoutCents: cents(r.host_payout), cityTaxCents: cityTax, cleaningCents: sumOf((l) => l?.type === "cleaning_fee"),
-    // SuperHote renvoie les lignes `host_fees` en montants POSITIFS (59.52 = frais retenus) ; la valeur absolue couvre aussi un éventuel signe négatif
+    // SuperHote renvoie les lignes `host_fees` en montants POSITIFS (54.24 = frais retenus) ; la valeur absolue couvre aussi un éventuel signe négatif
     hostFeesCents: Array.isArray(r.host_fees) ? totalHostFees(feeLines) : null, feeLines,
   };
 }
