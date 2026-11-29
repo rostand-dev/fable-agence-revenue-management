@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { GET } from "@/app/manifest.webmanifest/route";
 import { previewAuthDecision } from "@/lib/preview-auth";
 import { APPLE_ICON, MANIFEST_PATH, WEB_MANIFEST } from "./manifest";
+import { SPLASH_IMAGES } from "./splash";
 
 /** Largeur et hauteur lues dans l'en-tête d'un fichier PNG versionné sous public/. */
 function pngSize(src: string): [number, number] {
@@ -27,7 +28,7 @@ describe("manifeste de l'application installable", () => {
 
   it("Preview protégée : manifeste, icônes et service worker restent derrière le mot de passe", () => {
     const env = { PREVIEW_BASIC_AUTH_USER: "preview", PREVIEW_BASIC_AUTH_PASSWORD: "mot-de-passe-long" };
-    for (const p of [MANIFEST_PATH, "/sw.js", APPLE_ICON, ...WEB_MANIFEST.icons!.map((i) => i.src)]) {
+    for (const p of [MANIFEST_PATH, "/sw.js", APPLE_ICON, ...WEB_MANIFEST.icons!.map((i) => i.src), ...SPLASH_IMAGES.map((i) => i.url)]) {
       expect(previewAuthDecision(p, null, env), p).toBe("challenge");
       expect(previewAuthDecision(p, `Basic ${btoa("preview:mot-de-passe-long")}`, env), p).toBe("allow");
     }

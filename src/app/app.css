@@ -669,3 +669,19 @@ html:has(.pk-bar) { scroll-padding-bottom: calc(var(--pk-bar-h, 150px) + var(--b
 body { padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px); }
 .bottombar { padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px); }
 .pk-bar { padding-inline: calc(14px + env(safe-area-inset-left, 0px)) calc(14px + env(safe-area-inset-right, 0px)); }
+
+/* Écran de démarrage de l'application installée, temps 2 (src/components/SplashScreen.tsx). Jamais affiché dans un navigateur.
+   Durée totale : --splash-hold puis --splash-out. Le retrait est une animation CSS : il ne dépend d'aucun script de l'application.
+   « Réduire les animations » : les durées sont ramenées à presque zéro (cockpit.css), les délais restent. */
+.splash { --splash-hold: 850ms; --splash-out: 250ms; --splash-y: calc(50% - var(--splash-shift, 0px)); display: none; position: fixed; inset: 0; z-index: 1000; overflow: hidden; background: var(--space-900); animation: splash-out var(--splash-out) ease var(--splash-hold) forwards; }
+/* seul le script d'en-tête pose l'attribut : application installée, premier affichage depuis le lancement */
+html[data-splash="on"] .splash { display: block; }
+.splash-sky { position: absolute; inset: 0; background-image: var(--ciel); animation: splash-in 350ms ease both; }
+/* centré comme sur l'image du temps 1 : même taille, même place sur iPhone et iPad */
+.splash-symbol { position: absolute; left: 50%; top: var(--splash-y); transform: translate(-50%, -50%); }
+.splash-name { position: absolute; left: 0; right: 0; top: calc(var(--splash-y) + 73px); text-align: center; font-family: Arial, Helvetica, sans-serif; font-size: 40px; line-height: 1.1; font-weight: 700; letter-spacing: -1.4px; color: #f4f7ff; animation: splash-in 350ms ease 100ms both; }
+.splash-tagline { position: absolute; left: 0; right: 0; bottom: calc(64px + env(safe-area-inset-bottom, 0px)); padding-inline: 16px; text-align: center; font-size: 15px; line-height: 1.6; color: var(--quiet); animation: splash-in 350ms ease 200ms both; }
+/* téléphone en paysage : la mention descend pour ne pas toucher le nom */
+@media (max-height: 520px) { .splash-tagline { bottom: calc(14px + env(safe-area-inset-bottom, 0px)); } }
+@keyframes splash-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes splash-out { to { opacity: 0; visibility: hidden; } }
