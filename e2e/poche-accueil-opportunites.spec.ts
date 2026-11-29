@@ -150,7 +150,8 @@ test.describe("Sur téléphone, compte de démonstration", () => {
     const logement = (await feuille.getByLabel("Logement").locator("option").nth(1).getAttribute("value"))!;
     await feuille.getByLabel("Logement").selectOption(logement);
     await feuille.getByRole("button", { name: "Appliquer" }).click();
-    await expect(page).toHaveURL(new RegExp(`/\\?f=toutes&p=${logement}&pb=&u=&s=priorite$`));
+    // même précaution que dans inbox-filtres.spec.ts : `count()` ne réessaie pas, on attend la fin du chargement de la page
+    await page.waitForURL(new RegExp(`/\\?f=toutes&p=${logement}&pb=&u=&s=priorite$`));
     await expect(page.getByTestId("inbox-compteur")).toContainText("2 filtres actifs");
     const duLogement = await cartes(page).count();
     // les compteurs des puces suivent le filtre de logement
