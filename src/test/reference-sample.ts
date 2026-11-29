@@ -3,22 +3,22 @@ import type { Snap } from "@/lib/reservations/nights";
 /**
  * Échantillon de référence synthétique (US-054) : 12 réservations confirmées, septembre et octobre 2026, Airbnb (15 %, sans frais de paiement)
  * et Booking.com (17 % + 1 % de frais de paiement). Tous les montants ont été calculés à la main ; ils ne sortent d'aucune fonction de l'application.
- * `sourceNetRoomCents` est le net du relevé du canal : égal au net calculé, sauf deux lignes où le relevé s'écarte de moins de 0,5 %.
+ * `sourcePayoutCents` est la somme versée d'après le relevé (échantillon sans ménage) : égal au net calculé, sauf deux lignes où le relevé s'écarte de moins de 0,5 %.
  */
-export type RefResa = Pick<Snap, "channel" | "checkIn" | "checkOut" | "grossRoomCents" | "commissionCents" | "paymentFeeCents"> & { id: string; nights: number; sourceNetRoomCents: number };
+export type RefResa = Pick<Snap, "channel" | "checkIn" | "checkOut" | "grossRoomCents" | "commissionCents" | "paymentFeeCents"> & { id: string; nights: number; sourcePayoutCents: number };
 export const REFERENCE_SAMPLE: RefResa[] = [
-  { id: "R01", channel: "AIRBNB", checkIn: "2026-09-01", checkOut: "2026-09-03", nights: 2, grossRoomCents: 16000, commissionCents: 2400, paymentFeeCents: null, sourceNetRoomCents: 13600 },
-  { id: "R02", channel: "BOOKING", checkIn: "2026-09-05", checkOut: "2026-09-08", nights: 3, grossRoomCents: 33000, commissionCents: 5610, paymentFeeCents: 330, sourceNetRoomCents: 27060 },
-  { id: "R03", channel: "AIRBNB", checkIn: "2026-09-10", checkOut: "2026-09-17", nights: 7, grossRoomCents: 70000, commissionCents: 10500, paymentFeeCents: null, sourceNetRoomCents: 59500 },
-  { id: "R04", channel: "BOOKING", checkIn: "2026-09-20", checkOut: "2026-09-22", nights: 2, grossRoomCents: 24000, commissionCents: 4080, paymentFeeCents: 240, sourceNetRoomCents: 19680 },
-  { id: "R05", channel: "AIRBNB", checkIn: "2026-10-01", checkOut: "2026-10-04", nights: 3, grossRoomCents: 30000, commissionCents: 4500, paymentFeeCents: null, sourceNetRoomCents: 25500 },
-  { id: "R06", channel: "AIRBNB", checkIn: "2026-10-05", checkOut: "2026-10-07", nights: 2, grossRoomCents: 18000, commissionCents: 2700, paymentFeeCents: null, sourceNetRoomCents: 15300 },
-  { id: "R07", channel: "AIRBNB", checkIn: "2026-10-08", checkOut: "2026-10-15", nights: 7, grossRoomCents: 63000, commissionCents: 9450, paymentFeeCents: null, sourceNetRoomCents: 53550 },
-  { id: "R08", channel: "BOOKING", checkIn: "2026-10-16", checkOut: "2026-10-18", nights: 2, grossRoomCents: 22000, commissionCents: 3740, paymentFeeCents: 220, sourceNetRoomCents: 18100 }, // net calculé 18 040 : relevé +0,33 %
-  { id: "R09", channel: "BOOKING", checkIn: "2026-10-18", checkOut: "2026-10-25", nights: 7, grossRoomCents: 77000, commissionCents: 13090, paymentFeeCents: 770, sourceNetRoomCents: 63140 },
-  { id: "R10", channel: "AIRBNB", checkIn: "2026-10-25", checkOut: "2026-10-27", nights: 2, grossRoomCents: 17000, commissionCents: 2550, paymentFeeCents: null, sourceNetRoomCents: 14450 },
-  { id: "R11", channel: "BOOKING", checkIn: "2026-10-27", checkOut: "2026-10-29", nights: 2, grossRoomCents: 21000, commissionCents: 3570, paymentFeeCents: 210, sourceNetRoomCents: 17300 }, // net calculé 17 220 : relevé +0,46 %
-  { id: "R12", channel: "AIRBNB", checkIn: "2026-10-29", checkOut: "2026-10-31", nights: 2, grossRoomCents: 19000, commissionCents: 2850, paymentFeeCents: null, sourceNetRoomCents: 16150 },
+  { id: "R01", channel: "AIRBNB", checkIn: "2026-09-01", checkOut: "2026-09-03", nights: 2, grossRoomCents: 16000, commissionCents: 2400, paymentFeeCents: null, sourcePayoutCents: 13600 },
+  { id: "R02", channel: "BOOKING", checkIn: "2026-09-05", checkOut: "2026-09-08", nights: 3, grossRoomCents: 33000, commissionCents: 5610, paymentFeeCents: 330, sourcePayoutCents: 27060 },
+  { id: "R03", channel: "AIRBNB", checkIn: "2026-09-10", checkOut: "2026-09-17", nights: 7, grossRoomCents: 70000, commissionCents: 10500, paymentFeeCents: null, sourcePayoutCents: 59500 },
+  { id: "R04", channel: "BOOKING", checkIn: "2026-09-20", checkOut: "2026-09-22", nights: 2, grossRoomCents: 24000, commissionCents: 4080, paymentFeeCents: 240, sourcePayoutCents: 19680 },
+  { id: "R05", channel: "AIRBNB", checkIn: "2026-10-01", checkOut: "2026-10-04", nights: 3, grossRoomCents: 30000, commissionCents: 4500, paymentFeeCents: null, sourcePayoutCents: 25500 },
+  { id: "R06", channel: "AIRBNB", checkIn: "2026-10-05", checkOut: "2026-10-07", nights: 2, grossRoomCents: 18000, commissionCents: 2700, paymentFeeCents: null, sourcePayoutCents: 15300 },
+  { id: "R07", channel: "AIRBNB", checkIn: "2026-10-08", checkOut: "2026-10-15", nights: 7, grossRoomCents: 63000, commissionCents: 9450, paymentFeeCents: null, sourcePayoutCents: 53550 },
+  { id: "R08", channel: "BOOKING", checkIn: "2026-10-16", checkOut: "2026-10-18", nights: 2, grossRoomCents: 22000, commissionCents: 3740, paymentFeeCents: 220, sourcePayoutCents: 18100 }, // net calculé 18 040 : relevé +0,33 %
+  { id: "R09", channel: "BOOKING", checkIn: "2026-10-18", checkOut: "2026-10-25", nights: 7, grossRoomCents: 77000, commissionCents: 13090, paymentFeeCents: 770, sourcePayoutCents: 63140 },
+  { id: "R10", channel: "AIRBNB", checkIn: "2026-10-25", checkOut: "2026-10-27", nights: 2, grossRoomCents: 17000, commissionCents: 2550, paymentFeeCents: null, sourcePayoutCents: 14450 },
+  { id: "R11", channel: "BOOKING", checkIn: "2026-10-27", checkOut: "2026-10-29", nights: 2, grossRoomCents: 21000, commissionCents: 3570, paymentFeeCents: 210, sourcePayoutCents: 17300 }, // net calculé 17 220 : relevé +0,46 %
+  { id: "R12", channel: "AIRBNB", checkIn: "2026-10-29", checkOut: "2026-10-31", nights: 2, grossRoomCents: 19000, commissionCents: 2850, paymentFeeCents: null, sourcePayoutCents: 16150 },
 ];
 
 /**

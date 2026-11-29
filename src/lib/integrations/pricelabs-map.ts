@@ -9,7 +9,7 @@ import type { EconomicModel } from "../engine/types";
 export type PlListing = { id: string; pms: string; name: string; city: string | null; bedrooms: number | null; currency: string | null; minCents: number | null; baseCents: number | null; maxCents: number | null; pushEnabled: boolean | null; lastRefreshedAt: string | null };
 export type PlDay = { date: ISODate; state: "FREE" | "BOOKED" | "BLOCKED"; priceCents: number | null; recommendedPriceCents: number | null; sentPriceCents: number | null; minStay: number | null; rule: string | null };
 export type PlMarketDay = { date: ISODate; marketOccupancy: number | null; marketAdrCents: number | null; pricePercentile: number | null; event: string | null };
-export type PlReservation = { externalId: string; channel: string; checkIn: ISODate; checkOut: ISODate; nights: number; grossRoomCents: number; cleaningCents: number | null; commissionCents: number | null; paymentFeeCents: number | null; status: "CONFIRMED" | "CANCELLED" | "BLOCKED" | "DUPLICATE"; bookedAt: ISODate; commissionEstimated: boolean; /** Dernière modification chez la source (ISO), si elle la fournit (SuperHote). */ sourceUpdatedAt?: string | null };
+export type PlReservation = { externalId: string; channel: string; checkIn: ISODate; checkOut: ISODate; nights: number; grossRoomCents: number; cleaningCents: number | null; commissionCents: number | null; paymentFeeCents: number | null; status: "CONFIRMED" | "CANCELLED" | "BLOCKED" | "DUPLICATE"; bookedAt: ISODate; commissionEstimated: boolean; paymentFeeEstimated?: boolean; /** Identifiant chez la plateforme d'origine (SuperHote `external_id`). */ platformRef?: string | null; /** Taxe de séjour (centimes) ; null = inconnue. */ cityTaxCents?: number | null; /** Dernière modification chez la source (ISO), si elle la fournit (SuperHote). */ sourceUpdatedAt?: string | null };
 
 const num = (v: unknown): number | null => { if (v === null || v === undefined || v === "" || v === "NA") return null; const n = typeof v === "number" ? v : Number(v); return Number.isFinite(n) ? n : null; };
 const pos = (v: unknown): number | null => { const n = num(v); return n !== null && n > 0 ? n : null; };
@@ -124,7 +124,7 @@ export function mapReservations(rows: any[], model: EconomicModel | null, overri
       // une réservation en direct ne supporte aucune commission de plateforme
       commissionCents: given !== null ? Math.round(given * 100) : channel === "DIRECT" ? 0 : rate ? Math.round(grossCents * rate.commissionPct / 100) : null,
       paymentFeeCents: channel === "DIRECT" ? 0 : rate ? Math.round(grossCents * rate.paymentFeePct / 100) : null,
-      status, bookedAt: String(r.booked_date ?? r.check_in).slice(0, 10), commissionEstimated: given === null && !!rate,
+      status, bookedAt: String(r.booked_date ?? r.check_in).slice(0, 10), commissionEstimated: channel !== "DIRECT" && given === null && !!rate, paymentFeeEstimated: channel !== "DIRECT" && !!rate && rate.paymentFeePct > 0,
     });
   }
   return dedupeConfirmed(out);

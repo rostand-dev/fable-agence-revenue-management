@@ -37,6 +37,8 @@ export function shReservations(rows: ShReservation[], model: EconomicModel | nul
       commissionCents: channel === "DIRECT" ? 0 : given !== null ? given : rate && status === "CONFIRMED" ? Math.round(gross * rate.commissionPct / 100) : null,
       paymentFeeCents: channel === "DIRECT" ? 0 : exactPaymentFee !== null ? exactPaymentFee : rate && status === "CONFIRMED" ? Math.round(gross * rate.paymentFeePct / 100) : null,
       status, bookedAt: r.bookedAt ?? r.checkIn, sourceUpdatedAt: r.updatedAt, commissionEstimated: channel !== "DIRECT" && given === null && !!rate && status === "CONFIRMED",
+      paymentFeeEstimated: channel !== "DIRECT" && exactPaymentFee === null && !!rate && rate.paymentFeePct > 0 && status === "CONFIRMED",
+      platformRef: r.externalId, cityTaxCents: r.cityTaxCents,
     });
   }
   return dedupeConfirmed(out);

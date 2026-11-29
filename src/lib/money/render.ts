@@ -1,7 +1,7 @@
 import { CURRENCY_POLICY, GROUP_LABEL, MONEY_DICTIONARY, UNIT, isToConfirm, type Derivation, type Inclusion, type MoneyField, type MoneyGroup, type MoneySource } from "./dictionary";
 
 const INCLUSION: Record<Inclusion, string> = { INCLUDED: "inclus", EXCLUDED: "exclu", NOT_APPLICABLE: "—", UNKNOWN: "**inconnu**" };
-const SOURCE: Record<MoneySource, string> = { SUPERHOTE: "SuperHote", PRICELABS: "PriceLabs", OWNER_INPUT: "Propriétaire", COMPUTED: "Calcul", DEMO: "Démo" };
+const SOURCE: Record<MoneySource, string> = { SUPERHOTE: "SuperHote", PRICELABS: "PriceLabs", OWNER_INPUT: "Propriétaire", COMPUTED: "Calcul", DEMO: "Démo", PLATFORM_STATEMENT: "Relevé de plateforme" };
 const DERIVATION: Record<Derivation, string> = { OBSERVED: "lu", DERIVED: "calculé", DECLARED: "déclaré", ESTIMATED: "estimé", MIXED: "lu, sinon estimé", NOT_COMPUTED: "non calculé" };
 const cell = (s: string) => s.replace(/\|/g, "\\|");
 

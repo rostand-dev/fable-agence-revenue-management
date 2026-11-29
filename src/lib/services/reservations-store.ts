@@ -20,7 +20,7 @@ export async function writeNights(tx: Tx, tenantId: string, propertyId: string, 
 export async function insertReservations(tx: Tx, tenantId: string, propertyId: string, all: PlReservation[], source: ReservationSource): Promise<void> {
   const seen = new Set<string>(), rows = all.filter((r) => !seen.has(r.externalId) && !!seen.add(r.externalId)); // un identifiant en double dans le lot : la première occurrence l'emporte
   for (let i = 0; i < rows.length; i += 200) {
-    const chunk = rows.slice(i, i + 200).map(({ commissionEstimated, sourceUpdatedAt, ...r }) => ({ id: newId("res"), tenantId, propertyId, ...r, source, sourceUpdatedAt: sourceUpdatedAt ? new Date(sourceUpdatedAt) : null }));
+    const chunk = rows.slice(i, i + 200).map(({ sourceUpdatedAt, ...r }) => ({ id: newId("res"), tenantId, propertyId, ...r, source, sourceUpdatedAt: sourceUpdatedAt ? new Date(sourceUpdatedAt) : null }));
     const inserted = await tx.insert(reservations).values(chunk).onConflictDoNothing().returning({ id: reservations.id, externalId: reservations.externalId });
     const byExt = new Map(chunk.map((c) => [c.externalId, c]));
     const nights = inserted.flatMap((x) => { const c = byExt.get(x.externalId); return c ? nightsOf(snapOf({ ...c, cleaningCents: c.cleaningCents ?? null, commissionCents: c.commissionCents ?? null, paymentFeeCents: c.paymentFeeCents ?? null, status: c.status as Snap["status"] })).map((n) => ({ reservationId: x.id, tenantId, propertyId, ...n })) : []; });

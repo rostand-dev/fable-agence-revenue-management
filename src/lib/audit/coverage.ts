@@ -92,6 +92,7 @@ export const ACTION_COVERAGE: Record<string, Coverage> = {
   activatePropertyAction: { events: ["property.activated", "access.denied"] },
   validateFloorsAction: { events: ["property.floors_validated", "access.denied"] },
   recordReconciliationAction: { events: ["property.reconciliation_recorded", "access.denied"] },
+  setBookingCollectionAction: { events: ["property.booking_collection_set", "access.denied"] },
   // actions/mapping.ts (US-021)
   confirmMappingAction: { events: ["mapping.confirmed", "access.denied"] },
   // actions/superhote.ts
@@ -125,6 +126,7 @@ export const ROUTE_COVERAGE: Record<string, Coverage> = {
   "api/v1/properties/[id]/activate": { events: ["property.activated", "access.denied"] },
   "api/v1/properties/[id]/validations/floors": { events: ["property.floors_validated", "access.denied"] },
   "api/v1/properties/[id]/validations/reconciliation": { events: ["property.reconciliation_recorded", "access.denied"] },
+  "api/v1/properties/[id]/validations/booking-collection": { events: ["property.booking_collection_set", "access.denied"] },
   "api/v1/properties/[id]/mapping": { events: ["mapping.confirmed", "access.denied"] },
   "api/v1/properties/[id]/strategy": { events: ["strategy.draft_saved", "strategy.draft_discarded", "access.denied"] },
   "api/v1/properties/[id]/strategy/publish": { events: ["strategy.published", "access.denied"] },

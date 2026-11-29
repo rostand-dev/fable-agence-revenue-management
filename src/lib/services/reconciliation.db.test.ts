@@ -48,8 +48,8 @@ describe("réconciliation de l'échantillon de référence en base (US-054)", ()
     const t = await makeTenant("recon4"), prop = await makeProperty(t.tenantId, "Relevé");
     await seed(t.tenantId, prop);
     const stored = await db.select().from(schema.reservations).where(eq(schema.reservations.propertyId, prop));
-    const src = new Map(REFERENCE_SAMPLE.map((r) => [`${r.checkIn}|${r.channel}`, r.sourceNetRoomCents])); // arrivée et canal sont uniques dans l'échantillon
-    const r = reconcile(stored.map((s) => ({ id: s.id, channel: s.channel, app: s, sourceNetRoomCents: src.get(`${s.checkIn}|${s.channel}`) ?? null })));
+    const src = new Map(REFERENCE_SAMPLE.map((r) => [`${r.checkIn}|${r.channel}`, r.sourcePayoutCents])); // arrivée et canal sont uniques dans l'échantillon
+    const r = reconcile(stored.map((s) => ({ id: s.id, channel: s.channel, app: s, sourcePayoutCents: src.get(`${s.checkIn}|${s.channel}`) ?? null })));
     expect(r).toMatchObject({ status: "OK", sampleSize: 12, compared: 12, unknown: 0 });
     expect(r.maxGapPct!).toBeLessThanOrEqual(1);
   });

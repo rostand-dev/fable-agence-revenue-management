@@ -66,6 +66,25 @@ test("Checklist de qualité : activation bloquée tant que le mapping n'est pas 
   await expectNoHorizontalOverflow(page, "/validations");
   await page.getByRole("button", { name: "Valider ces planchers" }).click();
   await expect(page.getByTestId("validation-floors")).toContainText("validés");
+  // encaissement Booking.com : non déclaré, puis choisi, conservé au rechargement, modifiable
+  const booking = page.getByTestId("booking-collection");
+  await expect(page.getByTestId("booking-collection-state")).toContainText("non déclaré");
+  await booking.getByLabel("Booking.com me verse (virement ou carte virtuelle)").check();
+  await booking.getByRole("button", { name: "Enregistrer l'encaissement" }).click();
+  await expect(page.getByTestId("booking-collection-state")).toContainText("vous verse");
+  await expect(booking.getByLabel("Booking.com me verse (virement ou carte virtuelle)")).toBeChecked();
+  await booking.getByLabel("J'encaisse les voyageurs, Booking.com me facture sa commission").check();
+  await booking.getByRole("button", { name: "Enregistrer l'encaissement" }).click();
+  await expect(page.getByTestId("booking-collection-state")).toContainText("Vous encaissez les voyageurs");
+  await expect(booking.getByLabel("J'encaisse les voyageurs, Booking.com me facture sa commission")).toBeChecked();
+  await page.reload();
+  await expect(booking.getByLabel("J'encaisse les voyageurs, Booking.com me facture sa commission")).toBeChecked();
+  expect((await (await page.request.get(`/api/v1/properties/${id}/validations`)).json()).bookingCollection).toBe("OWNER");
+  expect((await page.request.put(`/api/v1/properties/${id}/validations/booking-collection`, { data: { bookingCollection: "AUTRE" } })).status()).toBe(400);
+  expect((await page.request.put("/api/v1/properties/inconnu/validations/booking-collection", { data: { bookingCollection: "PLATFORM" } })).status()).toBe(404);
+  expect((await page.request.put(`/api/v1/properties/${id}/validations/booking-collection`, { data: { bookingCollection: "PLATFORM" } })).status()).toBe(200);
+  await expectNoHorizontalOverflow(page, "/validations encaissement");
+
   await page.getByLabel("Réservations comparées").fill("6");
   await page.getByLabel("Plus grand écart constaté (%)").fill("0");
   await page.getByLabel("Source du rapprochement").fill("SuperHote comparé aux relevés Airbnb");

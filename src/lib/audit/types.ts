@@ -52,6 +52,7 @@ export const AUDIT_TYPES = {
   "property.launched": { category: "CONFIGURATION", label: "Observation lancée" },
   "property.activated": { category: "CONFIGURATION", label: "Logement activé" },
   "property.floors_validated": { category: "CONFIGURATION", label: "Planchers validés" },
+  "property.booking_collection_set": { category: "CONFIGURATION", label: "Encaissement Booking.com déclaré" },
   "property.reconciliation_recorded": { category: "CONFIGURATION", label: "Rapprochement de réservations attesté" },
   "property.deleted": { category: "CONFIGURATION", label: "Logement supprimé" },
   "owner.created": { category: "CONFIGURATION", label: "Propriétaire créé" },

@@ -99,6 +99,9 @@ describe("montants d'une réservation", () => {
   });
   it("montants absents = inconnus (null), jamais 0", () => {
     expect(mapReservation(resa())).toMatchObject({ totalCents: null, hostPayoutCents: null, cityTaxCents: null, cleaningCents: null, hostFeesCents: null });
+    // taxe de séjour : détail sans ligne de taxe = zéro ; détail vide ou ligne illisible = inconnue
+    expect(mapReservation(resa({ price_details: [{ type: "cleaning_fee", total: 50 }] }))).toMatchObject({ cityTaxCents: 0 });
+    for (const price_details of [[], [{ type: "city_tax" }], [{ type: "city_tax", total: 3 }, { type: "city_tax", total: "n/c" }]]) expect(mapReservation(resa({ price_details })), JSON.stringify(price_details)).toMatchObject({ cityTaxCents: null });
   });
 });
 
