@@ -1,3 +1,4 @@
+import { waitReportDraft } from "./helpers/rapports";
 import { expect, test, type Page } from "@playwright/test";
 import { expectNoHorizontalOverflow } from "./helpers/layout";
 import { hasDatabase } from "./helpers/roles";
@@ -179,7 +180,7 @@ test.describe("Sur téléphone", () => {
       await page.goto("/vue?mode=complet&retour=/rapports");
       await page.getByLabel("Mois à rapporter").selectOption(mois);
       await page.getByRole("button", { name: "Préparer ou actualiser le rapport" }).click();
-      await expect(page.getByText("Rapport préparé")).toBeVisible({ timeout: 30_000 });
+      await waitReportDraft(page, mois);
 
       await page.goto("/vue?mode=poche&retour=/rapports");
       await expect(page.getByTestId("modification-ordinateur")).toBeVisible();

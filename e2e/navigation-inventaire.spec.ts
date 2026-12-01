@@ -1,3 +1,4 @@
+import { waitReportDraft } from "./helpers/rapports";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
@@ -86,7 +87,7 @@ async function prepareRapport(page: Page, mois: string) {
   await page.goto("/rapports");
   await page.getByLabel("Mois à rapporter").selectOption(mois);
   await page.getByRole("button", { name: "Préparer ou actualiser le rapport" }).click();
-  await expect(page.getByText("Rapport préparé")).toBeVisible({ timeout: 30_000 });
+  await waitReportDraft(page, mois);
 }
 async function removeRapport(mois: string) {
   const c = new pg.Client({ connectionString: process.env.DATABASE_URL }); await c.connect();

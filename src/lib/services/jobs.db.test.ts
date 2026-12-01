@@ -46,12 +46,12 @@ describe("tâches en arrière-plan", () => {
   });
 
   it("une tâche déjà lancée par un autre membre du propriétaire le dit ; un logement vide est refusé tout de suite", async () => {
-    const t = await makeTenant("job-who"), p = await makeProperty(t.tenantId, "L");
+    const t = await makeTenant("job-who");
     const other = newId("usr");
     await db.insert(schema.users).values({ id: other, tenantId: t.tenantId, email: `${other}@test.local`, name: "Camille", passwordHash: "scrypt$x$y" });
     const release = hold();
-    const a = await enqueue({ tenantId: t.tenantId, userId: other, propertyId: p, type: "PRICELABS_SYNC" }) as { id: string };
-    expect(await enqueue({ tenantId: t.tenantId, userId: t.userId, propertyId: p, type: "PRICELABS_SYNC" })).toMatchObject({ ok: false, reason: expect.stringContaining("lancée par Camille") });
+    const a = await enqueue({ tenantId: t.tenantId, userId: other, propertyId: null, type: "REVIEW" }) as { id: string };
+    expect(await enqueue({ tenantId: t.tenantId, userId: t.userId, propertyId: null, type: "REVIEW" })).toMatchObject({ ok: false, reason: expect.stringContaining("lancée par Camille") });
     expect(await enqueue({ tenantId: t.tenantId, userId: t.userId, propertyId: "", type: "PRICELABS_SYNC" })).toEqual({ ok: false, reason: "Logement introuvable." });
     release();
     await settled(a.id);
