@@ -47,7 +47,7 @@ export const ACTION_RIGHTS: Record<string, Right> = {
   renameTenantAction: workspace,
   // actions/strategy.ts, quality.ts, validations.ts, mapping.ts
   saveStrategyDraftAction: property, discardStrategyDraftAction: property, publishStrategyAction: property, rollbackStrategyAction: property,
-  activatePropertyAction: property, validateFloorsAction: property, importStatementAction: property, removeStatementAction: property, confirmRefundAction: property, removeRefundAction: property, setBookingCollectionAction: property, confirmMappingAction: property,
+  activatePropertyAction: property, validateFloorsAction: property, importStatementAction: property, removeStatementAction: property, confirmRefundAction: property, removeRefundAction: property, confirmTaxAction: property, confirmStatementAmountsAction: property, removeConfirmationAction: property, setBookingCollectionAction: property, confirmMappingAction: property,
   // actions/superhote.ts, ingestion.ts
   connectSuperhoteAction: property, selectRentalAction: property, detachRentalAction: property, syncSuperhoteAction: property, disconnectSuperhoteAction: property,
   enableWebhookAction: property, disableWebhookAction: property, replayDeliveryAction: property, replayAllDeliveriesAction: property, dismissDeliveryAction: property,

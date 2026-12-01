@@ -149,6 +149,8 @@ export const reservations = pgTable("reservations", {
   paymentFeeEstimated: boolean("payment_fee_estimated"),
   /** Centimes — part d'un remboursement au voyageur confirmé (`guest_refunds`) à déduire de l'hébergement, tenue à jour par `writeNights` ; null = aucun remboursement confirmé (US-054). */
   refundCents: integer("refund_cents"),
+  /** Vrai si la source ne donne aucun hébergement pour la réservation et que ses montants ont été repris d'un relevé après confirmation (`statement_confirmations`) ; elle n'est alors pas comparée au relevé (US-054). */
+  amountsFromStatement: boolean("amounts_from_statement").notNull().default(false),
   bookedAt: date("booked_at", { mode: "string" }).notNull(),
   source: text("source").notNull().default("DEMO"),
   /** Dernière modification connue chez la source (`updated_at` SuperHote) : un événement plus ancien que celle-ci est ignoré (US-031). null = inconnue. */
@@ -680,6 +682,44 @@ export const guestRefunds = pgTable("guest_refunds", {
   confirmedByName: text("confirmed_by_name").notNull(),
   createdAt: created(),
 }, (t) => [uniqueIndex("guest_refunds_property_ext").on(t.propertyId, t.externalId), index("guest_refunds_tenant").on(t.tenantId)]);
+
+/**
+ * Montant qu'une personne a confirmé d'après un relevé parce que la source des réservations ne le transmet pas (US-054) : taxe de séjour
+ * absente (`TAX`, comparaison seulement) ou réservation reçue à 0 € (`AMOUNTS`, montants repris sur la réservation). Rattaché à (logement,
+ * identifiant externe) pour survivre aux relectures ; sans effet dès que la source change ; supprimé si son relevé est retiré ou si un nouvel import montre sa ligne changée.
+ */
+export const statementConfirmations = pgTable("statement_confirmations", {
+  id: id(),
+  tenantId: text("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  propertyId: text("property_id").notNull().references(() => properties.id, { onDelete: "cascade" }),
+  externalId: text("external_id").notNull(),
+  channel: text("channel").notNull(),
+  /** Référence de la réservation sur le relevé de la plateforme. */
+  reference: text("reference").notNull(),
+  /** TAX | AMOUNTS */
+  kind: text("kind").notNull(),
+  /** Centimes — taxe de séjour confirmée. */
+  taxCents: integer("tax_cents").notNull(),
+  /** Dates de la ligne du relevé confirmée. */
+  checkIn: date("check_in", { mode: "string" }).notNull(),
+  checkOut: date("check_out", { mode: "string" }).notNull(),
+  /** Centimes — montants de la ligne du relevé au moment de la confirmation ; null = non détaillé. */
+  lineAmountCents: integer("line_amount_cents").notNull(),
+  lineCommissionCents: integer("line_commission_cents"),
+  linePaymentFeeCents: integer("line_payment_fee_cents"),
+  lineTaxWithheldCents: integer("line_tax_withheld_cents"),
+  linePayoutCents: integer("line_payout_cents"),
+  /** Statut et montants (centimes) lus à la source des réservations ; ils reviennent si une reprise est retirée, et sont tenus à jour à chaque reprise réappliquée. */
+  sourceStatus: text("source_status").notNull(),
+  sourceGrossRoomCents: integer("source_gross_room_cents").notNull(),
+  sourceCleaningCents: integer("source_cleaning_cents"),
+  sourceCommissionCents: integer("source_commission_cents"),
+  sourcePaymentFeeCents: integer("source_payment_fee_cents"),
+  sourceCityTaxCents: integer("source_city_tax_cents"),
+  confirmedBy: text("confirmed_by").notNull(),
+  confirmedByName: text("confirmed_by_name").notNull(),
+  createdAt: created(),
+}, (t) => [uniqueIndex("statement_confirmations_property_ext_kind").on(t.propertyId, t.externalId, t.kind), index("statement_confirmations_tenant").on(t.tenantId)]);
 
 /**
  * Journal des écritures vers un fournisseur externe (US-090, blueprint §11.4 idempotence, §12.3 `ExecutionAttempt`). Une ligne par tentative d'écriture

@@ -119,3 +119,36 @@ describe("part du remboursement à déduire", () => {
     expect(n.reduce((a, x) => a + x.commissionCents!, 0)).toBe(4000);
   });
 });
+
+describe("montants repris d'un relevé", () => {
+  const taken = (over: object = {}) => resa({ channel: "BOOKING", platformRef: null, grossRoomCents: 24000, cleaningCents: null, amountsFromStatement: true, ...over });
+  const booking: StatementLine = { ...line(20000), channel: "BOOKING", reference: "9000000001" };
+  const from = { externalId: "x1", channel: "BOOKING" as const, reference: booking.reference, kind: "AMOUNTS" as const, taxCents: 0, checkIn: "2026-03-02", checkOut: "2026-03-05", lineAmountCents: 24000, lineCommissionCents: 4000, linePaymentFeeCents: 0, lineTaxWithheldCents: null, linePayoutCents: 20000, sourceStatus: "BLOCKED", sourceGrossRoomCents: 0, sourceCleaningCents: null, sourceCommissionCents: null, sourcePaymentFeeCents: null, sourceCityTaxCents: 0 };
+  const compare = (l: StatementLine) => compareStatements({ reservations: [taken()], statements: [{ ...statement(l), channel: "BOOKING" }], bookingCollection: "PLATFORM", confirmations: [from] });
+
+  it("leur ligne d'origine sort de l'échantillon", () => {
+    const c = compare(booking);
+    expect(c.rows).toEqual([]);
+    expect(c.excluded.map((e) => e.reason)).toEqual(["MONTANTS_REPRIS"]);
+    expect(c.absent).toEqual([]);
+  });
+  it("une autre ligne qui les désigne par les dates reste « non comparable »", () => {
+    const c = compare({ ...booking, reference: "9000000099", amountCents: 30000, payoutCents: 26000 });
+    expect(c.excluded).toEqual([]);
+    expect(c.rows[0]).toMatchObject({ gap: { status: "UNKNOWN" }, offer: null });
+    expect(c.rows[0].notes.join(" ")).toMatch(/montants repris d'une autre ligne/);
+  });
+});
+
+describe("reprise proposée", () => {
+  const booking: StatementLine = { ...line(20000), channel: "BOOKING", reference: "9000000001" };
+  const empty = resa({ channel: "BOOKING", platformRef: "9000000001", source: "SUPERHOTE", status: "BLOCKED", grossRoomCents: 0, cleaningCents: null });
+  const offerWith = (...others: ReturnType<typeof resa>[]) => compareStatements({ reservations: [empty, ...others], statements: [{ ...statement(booking), channel: "BOOKING" }], bookingCollection: "PLATFORM" }).rows[0].offer;
+  const other = resa({ id: "r2", externalId: "x2", channel: "DIRECT", platformRef: null, status: "DUPLICATE" });
+
+  it("sur un séjour sans hébergement, sauf si un doublon écarté occupe ces nuits avec un hébergement", () => {
+    expect(offerWith()).toMatchObject({ kind: "AMOUNTS", blocked: true });
+    expect(offerWith({ ...other, grossRoomCents: 0 })).toMatchObject({ kind: "AMOUNTS" });
+    expect(offerWith(other)).toBeNull();
+  });
+});

@@ -4,9 +4,10 @@ import type { FormState } from "@/components/forms";
 import { requireUser } from "@/lib/auth";
 import { refused } from "@/lib/rights";
 import { PortfolioError } from "@/lib/services/portfolio";
-import { confirmRefund, importStatement, removeRefund, removeStatement } from "@/lib/services/statements";
+import { confirmRefund, confirmStatementAmounts, confirmTax, importStatement, removeConfirmation, removeRefund, removeStatement } from "@/lib/services/statements";
 import { setBookingCollection, validateFloors } from "@/lib/services/validations";
 import { MAX_STATEMENT_BYTES, STATEMENT_CHANNEL_LABEL, STATEMENT_TOO_LARGE } from "@/lib/statements/labels";
+import { parseAmountCents } from "@/lib/statements/input";
 
 const txt = (fd: FormData, k: string) => String(fd.get(k) ?? "");
 async function run(fn: () => Promise<string | void>, ok: string): Promise<FormState> {
@@ -44,7 +45,8 @@ export async function importStatementAction(_: FormState, fd: FormData): Promise
     if (!(file instanceof File) || file.size === 0) throw new PortfolioError("INVALID", "Choisissez le fichier CSV du relevé.");
     if (file.size > MAX_STATEMENT_BYTES) throw new PortfolioError("INVALID", STATEMENT_TOO_LARGE);
     const r = await importStatement(u, txt(fd, "propertyId"), await file.text(), fd.getAll("listing").map(String));
-    return `Relevé ${STATEMENT_CHANNEL_LABEL[r.channel]} importé : ${r.lines} réservation${r.lines > 1 ? "s" : ""} lue${r.lines > 1 ? "s" : ""}.`;
+    const n = r.confirmationsRemoved;
+    return `Relevé ${STATEMENT_CHANNEL_LABEL[r.channel]} importé : ${r.lines} réservation${r.lines > 1 ? "s" : ""} lue${r.lines > 1 ? "s" : ""}.${n ? ` ${n} confirmation${n > 1 ? "s" : ""} retirée${n > 1 ? "s" : ""} : ${n > 1 ? "leurs lignes ont" : "sa ligne a"} changé.` : ""}`;
   }, "Relevé importé.");
 }
 
@@ -65,4 +67,28 @@ export async function removeRefundAction(_: FormState, fd: FormData): Promise<Fo
   const u = await requireUser();
   const no = await refused(u, "property.manage", fd.get("propertyId")); if (no) return no;
   return run(() => removeRefund(u, txt(fd, "propertyId"), txt(fd, "externalId")), "Remboursement retiré.");
+}
+
+/** Différence avec le relevé reconnue comme taxe de séjour : retirée du relevé pour la comparaison seulement. */
+export async function confirmTaxAction(_: FormState, fd: FormData): Promise<FormState> {
+  const u = await requireUser();
+  const no = await refused(u, "property.manage", fd.get("propertyId")); if (no) return no;
+  return run(() => confirmTax(u, txt(fd, "propertyId"), txt(fd, "channel"), txt(fd, "reference"), Number(txt(fd, "taxCents")), fd.get("checked") === "oui"), "Taxe de séjour confirmée : la ligne est recalculée.");
+}
+
+/** Montants d'une réservation à 0 € repris du relevé, avec la taxe de séjour saisie. */
+export async function confirmStatementAmountsAction(_: FormState, fd: FormData): Promise<FormState> {
+  const u = await requireUser();
+  const no = await refused(u, "property.manage", fd.get("propertyId")); if (no) return no;
+  return run(async () => {
+    const tax = parseAmountCents(txt(fd, "tax"));
+    if (tax === null) throw new PortfolioError("INVALID", "Saisissez la taxe de séjour en euros, avec 2 décimales au plus (0 s'il n'y en a pas).");
+    await confirmStatementAmounts(u, txt(fd, "propertyId"), txt(fd, "channel"), txt(fd, "reference"), tax, Number(txt(fd, "amountCents")), fd.get("checked") === "oui");
+  }, "Montants repris du relevé : le revenu et les nuits sont à jour.");
+}
+
+export async function removeConfirmationAction(_: FormState, fd: FormData): Promise<FormState> {
+  const u = await requireUser();
+  const no = await refused(u, "property.manage", fd.get("propertyId")); if (no) return no;
+  return run(() => removeConfirmation(u, txt(fd, "propertyId"), txt(fd, "confirmationId")), "Confirmation retirée.");
 }
