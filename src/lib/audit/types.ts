@@ -39,6 +39,7 @@ export const AUDIT_TYPES = {
   "action.rollback_failed": { category: "EXECUTION", label: "Retour arrière en échec" },
   "alert.raised": { category: "EXECUTION", label: "Alerte d'exécution levée" },
   "alert.acknowledged": { category: "EXECUTION", label: "Alerte d'exécution prise en compte" },
+  "alert.reopened": { category: "EXECUTION", label: "Prise en compte d'une alerte annulée" },
   "action.rolled_back": { category: "EXECUTION", label: "Retour arrière" },
   "experiment.measured": { category: "EXECUTION", label: "Résultat mesuré" },
   // réglages

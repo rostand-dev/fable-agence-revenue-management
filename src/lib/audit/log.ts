@@ -1,3 +1,4 @@
+import { and, desc, eq, like } from "drizzle-orm";
 import { db, newId, schema } from "@/db";
 import { AUDIT_TYPES, isAuditType, redactPayload, type AuditType } from "./types";
 
@@ -40,3 +41,11 @@ export async function recordAudit(ex: AuditExecutor, e: AuditEvent): Promise<str
 }
 
 export const KNOWN_AUDIT_TYPES = Object.keys(AUDIT_TYPES) as AuditType[];
+
+/** Dernier événement d'un sujet dont le type commence par `prefix` (lecture seule) : sert à vérifier qu'un geste n'a pas été suivi d'un autre avant de le défaire. */
+export async function lastEventId(ex: Pick<typeof db, "select">, tenantId: string, entity: string, entityId: string, prefix: string): Promise<string | null> {
+  const [row] = await ex.select({ id: schema.auditEvents.id }).from(schema.auditEvents)
+    .where(and(eq(schema.auditEvents.tenantId, tenantId), eq(schema.auditEvents.entity, entity), eq(schema.auditEvents.entityId, entityId), like(schema.auditEvents.type, `${prefix}%`)))
+    .orderBy(desc(schema.auditEvents.createdAt), desc(schema.auditEvents.id)).limit(1);
+  return row?.id ?? null;
+}

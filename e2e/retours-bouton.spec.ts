@@ -49,10 +49,19 @@ async function enCours(page: Page, libelle: string) {
   expect(await apparence(attente), "ni grisé ni « interdit »").toEqual({ opacity: "1", cursor: "progress" });
 }
 
+/** Une décision en attente : ce qui a été décidé, puis (après 300 ms) l'icône animée. Les gestes ne sont plus proposés. */
+async function attenteDecision(zone: Locator, decision: string) {
+  const provisoire = zone.getByTestId("decision-provisoire");
+  await expect(provisoire).toContainText(decision);
+  await expect(provisoire).toContainText("En cours de confirmation");
+  await expect(provisoire.locator(".od-icon-spin")).toBeVisible();
+  expect(await animation(provisoire)).toBe("od-spin");
+}
+
 test.describe("Version complète", () => {
   test.use(VERSION_COMPLETE);
 
-  test("Une action retenue : icône animée, libellé précis, carte verrouillée, un seul envoi", async ({ page }) => {
+  test("Une décision retenue : affichée aussitôt avec son attente, carte verrouillée, un seul envoi", async ({ page }) => {
     await page.goto("/");
     const differables = page.locator("article.sit").filter({ has: page.getByRole("button", { name: "Différer de 3 jours" }) });
     await expect(differables.first()).toBeVisible();
@@ -65,12 +74,12 @@ test.describe("Version complète", () => {
     await pret(differer);
     await compterEnvois(page);
     await differer.dblclick();
-    await enCours(page, "Report…");
+    await attenteDecision(carte, "Différé");
     expect(await envois(page), "un seul envoi").toBe(1);
     expect(actions.nombre()).toBe(1);
     await expect(carte).toHaveAttribute("aria-busy", "true");
-    // le reste de la carte est verrouillé, le reste de la page ne l'est pas
-    for (const b of await carte.locator("form").getByRole("button").all()) await expect(b).toBeDisabled();
+    // la carte est verrouillée (gestes masqués compris), le reste de la page ne l'est pas
+    for (const b of await carte.locator("form button").all()) await expect(b).toBeDisabled();
     if (autre) await expect(page.locator(`article.sit[aria-labelledby="${autre}"]`).getByRole("button", { name: "Différer de 3 jours" })).toBeEnabled();
     await expectNoHorizontalOverflow(page, "action en cours");
     await carte.scrollIntoViewIfNeeded();
@@ -221,7 +230,7 @@ test.describe("Connexion", () => {
 test.describe("Sur téléphone (mode poche)", () => {
   test.skip(({ isMobile }) => !isMobile, "mode poche : largeurs de téléphone");
 
-  test("Barre de décision : l'attente se voit, la barre entière est verrouillée, la cible reste assez grande", async ({ page }) => {
+  test("Barre de décision : la décision et son attente remplacent les gestes, un seul envoi", async ({ page }) => {
     await page.goto("/");
     const hrefs = await page.locator('a[href^="/dossier/S-"]').evaluateAll((as) => [...new Set(as.map((a) => a.getAttribute("href")!.split("#")[0]))]);
     const barre = page.getByTestId("barre-decision");
@@ -237,14 +246,11 @@ test.describe("Sur téléphone (mode poche)", () => {
     await pret(differer);
     await compterEnvois(page);
     await differer.dblclick();
-    // bouton réduit à son icône : son nom reste « Différer de 3 jours »
-    await enCours(page, "");
-    await expect(barre.locator("button[data-pending]")).toHaveAccessibleName("Différer de 3 jours");
+    await attenteDecision(barre, "Différé");
     expect(await envois(page), "un seul envoi").toBe(1);
     expect(actions.nombre()).toBe(1);
-    for (const b of await barre.getByRole("button").all()) await expect(b).toBeDisabled();
-    const attente = (await barre.locator("button[data-pending]").boundingBox())!;
-    expect(Math.min(attente.width, attente.height), "cible tactile").toBeGreaterThanOrEqual(43.5);
+    await expect(barre.getByRole("button")).toHaveCount(0);
+    for (const b of await barre.locator("form button").all()) await expect(b).toBeDisabled();
     await expectNoHorizontalOverflow(page, "barre de décision en cours");
     await capture(page, "retours-poche-en-cours");
   });

@@ -1,7 +1,7 @@
 import { ActionScope } from "./pending";
 import Link from "next/link";
 import { Term } from "@/components/Term";
-import { approveAction, deferAction } from "@/app/actions/decisions";
+import { approveAction, deferAction, reopenAction } from "@/app/actions/decisions";
 import { fmtPeriod } from "@/lib/dates";
 import type { Candidate } from "@/lib/engine/types";
 import { signedEuro } from "@/lib/format";
@@ -9,6 +9,7 @@ import type { OppWithAction } from "@/lib/queries";
 import { approveLabel, approvePendingLabel, needsComment, situationRole } from "@/lib/situation";
 import { ActionForm, Submit } from "./forms";
 import { Icon } from "./Icon";
+import { OptimisticOutcome, OptimisticScope } from "./optimistic";
 import { Byline, confidenceScale, OppStatus, riskScale, State, Steps, Vq } from "./ui";
 
 export function SitCard({ o, rank, propertyName, names, provisional, canDecide }: { o: OppWithAction; rank: number | null; propertyName: string; names?: Record<string, string> | null; provisional?: boolean; /** US-084 : sans droit de décision, seuls la lecture et l'ouverture du dossier sont proposées. */ canDecide: boolean }) {
@@ -17,11 +18,12 @@ export function SitCard({ o, rank, propertyName, names, provisional, canDecide }
   const open = o.status === "OPEN";
   const { role, label: roleLabel } = situationRole(o, c);
   return (
+    <OptimisticScope>
     <ActionScope as="article" className={`sit${open ? "" : " is-settled"}`} aria-labelledby={`t-${o.id}`}>
       <div className="sit-rank">
         {rank !== null && <span className="sit-rank-no">Priorité #{rank}</span>}
         <State role={role}>{roleLabel}</State>
-        <OppStatus status={o.status} decision={o.decision} actionStatus={o.action?.status} />
+        <span className="opt-out"><OppStatus status={o.status} decision={o.decision} actionStatus={o.action?.status} /></span>
         <span className="tag tag-mono">{o.code}</span>
         <span className="tag">{o.playbook}</span>
         {provisional && <span className="tag" title="Certains coûts ou seuils de ce logement sont des estimations à confirmer">planchers provisoires</span>}
@@ -57,19 +59,21 @@ export function SitCard({ o, rank, propertyName, names, provisional, canDecide }
           {o.veto && o.signals.vetoText && <div className="amount od-fill"><span className="gauge-label">Motif du veto</span><span className="amount-source" style={{ fontSize: 13, color: "var(--quiet)" }}>{o.signals.vetoText}</span></div>}
         </div>
         <div className="sit-actions">
+          <OptimisticOutcome />
           {open && canDecide && !needsComment(c, o.playbook) && (
-            <ActionForm action={approveAction} hidden={{ opportunityId: o.id, candidate: o.selected, comment: "" }} className="inline">
+            <ActionForm action={approveAction} hidden={{ opportunityId: o.id, candidate: o.selected, comment: "" }} className="inline opt-out" intent={c.type === "NO_ACTION" ? "inaction" : "approved"}>
               <Submit icon={c.type === "NO_ACTION" ? "pause" : "check"} pendingLabel={approvePendingLabel(c)}>{approveLabel(c)}</Submit>
             </ActionForm>
           )}
-          {open && canDecide && needsComment(c, o.playbook) && <Link className="btn btn-primary" href={`/dossier/${o.code}#decision`}><Icon name="folder" />Arbitrer dans le dossier</Link>}
+          {open && canDecide && needsComment(c, o.playbook) && <Link className="btn btn-primary opt-out" href={`/dossier/${o.code}#decision`}><Icon name="folder" />Arbitrer dans le dossier</Link>}
           {open && canDecide && !o.veto && (
-            <ActionForm action={deferAction} hidden={{ opportunityId: o.id }} className="inline"><Submit className="btn btn-ghost btn-sm" icon="clock" pendingLabel="Report…">Différer de 3 jours</Submit></ActionForm>
+            <ActionForm action={deferAction} hidden={{ opportunityId: o.id }} className="inline opt-out" intent="deferred" undo={reopenAction}><Submit className="btn btn-ghost btn-sm" icon="clock" pendingLabel="Report…">Différer de 3 jours</Submit></ActionForm>
           )}
           <span className="spacer" />
           <Link className="btn btn-ghost btn-sm" href={`/dossier/${o.code}`}><Icon name="folder" />{open ? "Ouvrir le dossier" : "Voir le dossier"}</Link>
         </div>
       </div>
     </ActionScope>
+    </OptimisticScope>
   );
 }

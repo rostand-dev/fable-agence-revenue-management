@@ -10,8 +10,11 @@ export const TOAST_MAX = 3;
 const RESUME_MIN_MS = 1_500;
 
 export type ToastAction = { label: string; run: () => void };
-/** `retry` : propose de renvoyer une saisie ; la proposition tombe dès qu'autre chose est envoyé (`dismissRetries`). */
-export type Toast = { id: number; kind: "ok" | "error"; text: string; action?: ToastAction; retry?: boolean };
+/**
+ * `retry` : propose de renvoyer une saisie ; la proposition tombe dès qu'autre chose est envoyé (`dismissRetries`).
+ * `key` : ce sur quoi porte la notification (un dossier, une alerte). Deux sujets gardent chacun la leur, même au texte identique ; `dismissKey` la retire.
+ */
+export type Toast = { id: number; kind: "ok" | "error"; text: string; action?: ToastAction; retry?: boolean; key?: string };
 
 const NONE: readonly Toast[] = [];
 let list = NONE, last = 0, paused = false;
@@ -21,11 +24,20 @@ const emit = () => listeners.forEach((l) => l());
 
 export function subscribeToasts(l: () => void): () => void { listeners.add(l); return () => { listeners.delete(l); }; }
 export const getToasts = () => list;
+
+/**
+ * Annonce vocale d'un état qui n'est pas une notification (décision en cours de confirmation, écriture en cours) : une région permanente,
+ * hors de tout `aria-busy`, la porte (components/Toaster). Une région qui naît avec son texte, ou qui vit dans une carte occupée, n'est pas lue.
+ */
+let announcement = "";
+export const getAnnouncement = () => announcement;
+export const noAnnouncement = () => "";
+export function announce(text: string) { if (text === announcement) return; announcement = text; emit(); }
 export const noToasts = () => NONE;
 
 function arm(id: number) {
   const t = timers.get(id);
-  if (!t) return;
+  if (!t || !Number.isFinite(t.left)) return; // `hold` : reste jusqu'à ce qu'on la retire
   t.since = Date.now();
   t.handle = setTimeout(() => dismissToast(id), t.left);
 }
@@ -43,12 +55,13 @@ export function dismissToast(id: number) {
 }
 
 /** Ajoute une notification ; la même, encore affichée, est remplacée, et la plus ancienne part au-delà de `TOAST_MAX`. */
-export function toast({ kind = "ok", text, action, retry }: { kind?: Toast["kind"]; text: string; action?: ToastAction; retry?: boolean }): number {
-  const same = list.find((x) => x.kind === kind && x.text === text);
+/** `hold` : notification d'attente, qui reste jusqu'à la réponse (le geste qui l'a posée la retire). */
+export function toast({ kind = "ok", text, action, retry, key, hold }: { kind?: Toast["kind"]; text: string; action?: ToastAction; retry?: boolean; key?: string; hold?: boolean }): number {
+  const same = list.find((x) => (key ? x.key === key : !x.key && x.kind === kind && x.text === text));
   if (same) drop(same.id);
   const id = ++last;
-  list = [...list, { id, kind, text, action, retry }];
-  timers.set(id, { left: action ? TOAST_ACTION_MS : TOAST_MS, since: 0 });
+  list = [...list, { id, kind, text, action, retry, key }];
+  timers.set(id, { left: hold ? Infinity : action ? TOAST_ACTION_MS : TOAST_MS, since: 0 });
   while (list.length > TOAST_MAX) drop(list[0].id);
   if (!paused) arm(id);
   emit();
@@ -58,6 +71,14 @@ export function toast({ kind = "ok", text, action, retry }: { kind?: Toast["kind
 /** Un nouvel envoi rend caduques les propositions « Réessayer » : rejouées plus tard, elles écraseraient une saisie plus récente. */
 export function dismissRetries() {
   const old = list.filter((x) => x.retry);
+  if (!old.length) return;
+  old.forEach((x) => drop(x.id));
+  emit();
+}
+
+/** Un nouveau geste sur le même sujet rend caduque la proposition précédente (« Annuler » un rejet déjà rouvert, par exemple). */
+export function dismissKey(key: string) {
+  const old = list.filter((x) => x.key === key);
   if (!old.length) return;
   old.forEach((x) => drop(x.id));
   emit();

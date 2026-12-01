@@ -1,6 +1,6 @@
-import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { expectNoHorizontalOverflow } from "./helpers/layout";
-import { annonce, couper, focusPlace } from "./helpers/toasts";
+import { annonce, couper, focusPlace, pret, retenirActions } from "./helpers/toasts";
 import { VERSION_COMPLETE } from "./helpers/view";
 import { useCreated } from "./helpers/properties";
 
@@ -15,16 +15,6 @@ const capture = async (page: Page, nom: string) => {
   await page.screenshot({ path: test.info().outputPath(`${nom}.png`) });
   await test.info().attach(nom, { path: test.info().outputPath(`${nom}.png`), contentType: "image/png" });
 };
-/** Attend que l'élément soit pris en charge par la page : avant cela, un clic partirait en envoi natif. */
-const pret = (el: Locator) => expect.poll(() => el.evaluate((e) => Object.keys(e).some((k) => k.startsWith("__reactProps"))), { message: "page prête" }).toBe(true);
-const estAction = (route: Route) => route.request().method() === "POST" && !!route.request().headers()["next-action"];
-
-/** Retient les envois d'actions serveur jusqu'à `liberer`. */
-async function retenirActions(page: Page) {
-  const envois: Route[] = [];
-  await page.route("**/*", async (route) => { if (estAction(route)) { envois.push(route); return; } await route.fallback(); });
-  return { nombre: () => envois.length, liberer: async () => { for (const r of envois.splice(0)) await r.fallback(); } };
-}
 const boite = async (el: Locator) => (await el.boundingBox())!;
 
 /** La notification est entièrement visible, à sa place, sans couvrir les bandes de bas d'écran ; ses boutons restent assez grands au doigt. */

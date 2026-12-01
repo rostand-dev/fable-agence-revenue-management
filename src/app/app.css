@@ -732,3 +732,26 @@ html[data-splash="on"] .splash { display: block; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(6px); } }
 @media (max-width: 767px) { .toaster { top: auto; right: 12px; left: 12px; width: auto; bottom: var(--toast-bottom, calc(var(--bottombar-h, 0px) + 8px)); } }
 .field-error { margin: 6px 0 0; color: var(--attention-ink); font-size: 13px; font-weight: 600; }
+
+/* Décisions instantanées : dès l'envoi, la carte montre la décision ; ses gestes s'effacent jusqu'à la réponse (un refus les rétablit). */
+.opt-scope { display: contents; }
+.opt-scope[data-optimistic] .opt-out { display: none !important; }
+.opt-outcome:empty { position: absolute; }
+.opt-outcome { scroll-margin: 150px 0 140px; }
+.opt-outcome p { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0; }
+.opt-wait { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--quiet); }
+.decision .opt-outcome p { margin-bottom: 12px; min-height: 88px; align-content: center; }
+.pk-bar-inner .opt-outcome p { justify-content: center; min-height: 44px; }
+/* la décision prend la hauteur des gestes qu'elle remplace : un second appui ne tombe pas sur autre chose */
+.pk-sit .opt-outcome p, .sit-actions .opt-outcome p, .alert-card .opt-outcome p { min-height: 44px; }
+
+/* Écriture chez un service externe : progression dans le bloc qui reste verrouillé. */
+.write-progress { margin-top: 14px; padding: 14px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); }
+.write-bar { height: 6px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.write-bar span { display: block; width: 40%; height: 100%; border-radius: inherit; background: var(--blue-core); animation: write-slide 1.4s ease-in-out infinite; }
+.write-label { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 12px; margin: 10px 0 6px; }
+.write-progress ol { margin: 0 0 8px; padding-left: 20px; font-size: 14px; }
+.write-progress .help { margin: 0; font-size: 13px; color: var(--quiet); }
+@keyframes write-slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+@keyframes write-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .write-bar span { width: 100%; animation: write-pulse 1.8s ease-in-out infinite !important; animation-duration: 1.8s !important; } }
