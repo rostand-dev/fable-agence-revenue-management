@@ -696,7 +696,7 @@ export const statementConfirmations = pgTable("statement_confirmations", {
   channel: text("channel").notNull(),
   /** Référence de la réservation sur le relevé de la plateforme. */
   reference: text("reference").notNull(),
-  /** TAX | AMOUNTS */
+  /** TAX | AMOUNTS | ADDED */
   kind: text("kind").notNull(),
   /** Centimes — taxe de séjour confirmée. */
   taxCents: integer("tax_cents").notNull(),
@@ -716,6 +716,8 @@ export const statementConfirmations = pgTable("statement_confirmations", {
   sourceCommissionCents: integer("source_commission_cents"),
   sourcePaymentFeeCents: integer("source_payment_fee_cents"),
   sourceCityTaxCents: integer("source_city_tax_cents"),
+  /** Fiche « Direct » de la source déclarée être ce même séjour, telle que vue : identifiant et montants en centimes ; null sinon. Elle sort des calculs tant qu'elle ne change pas. */
+  replaced: jsonb("replaced").$type<{ externalId: string; grossRoomCents: number; cleaningCents: number | null }>(),
   confirmedBy: text("confirmed_by").notNull(),
   confirmedByName: text("confirmed_by_name").notNull(),
   createdAt: created(),

@@ -13,8 +13,8 @@ import type { ShReservation } from "../integrations/superhote-map";
 import { calendarPatches, shReservations } from "../integrations/superhote-reservations";
 import { affectedWindow, diffReservation, type ChangeKind, type FieldChange, type Snap } from "../reservations/nights";
 import { addDays, todayISO, type ISODate } from "../dates";
-import { settleTakeovers, snapOf, writeNights } from "./reservations-store";
-import { sourceStillEmpty, sourceValues, type Confirmation } from "../statements/confirmations";
+import { settleTakeovers, snapOf, takeoversOf, writeNights } from "./reservations-store";
+import { setAsideBy, sourceStillEmpty, sourceValues, type Confirmation } from "../statements/confirmations";
 
 const { reservations, reservationChanges, calendarDays, statementConfirmations } = schema;
 export type IngestTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -108,13 +108,21 @@ const takeoverOf = (tenantId: string, propertyId: string, externalId: string) =>
  */
 async function reevaluateOverlaps(tx: IngestTx, tenantId: string, propertyId: string, win: { from: ISODate; to: ISODate }, externalId: string, current: Snap["status"], source: IngestSource, deliveryId: string | null, at: Date | null): Promise<Snap["status"]> {
   const overlapping = await tx.select().from(reservations).where(and(eq(reservations.tenantId, tenantId), eq(reservations.propertyId, propertyId), inArray(reservations.status, ["CONFIRMED", "DUPLICATE"]), eq(reservations.amountsFromStatement, false), lt(reservations.checkIn, win.to), gt(reservations.checkOut, win.from)));
-  // une reprise de relevé, appliquée ou suspendue, ne départage rien : elle cède la place (`settleTakeovers`)
-  const taken = await tx.select().from(statementConfirmations).where(and(eq(statementConfirmations.tenantId, tenantId), eq(statementConfirmations.propertyId, propertyId), eq(statementConfirmations.kind, "AMOUNTS")));
-  const rows = overlapping.filter((r) => !taken.some((c) => c.externalId === r.externalId && sourceStillEmpty(c as Confirmation, r)));
+  // une reprise de relevé, appliquée ou suspendue, ne départage rien : elle cède la place (`settleTakeovers`) ; une fiche écartée au profit d'un relevé non plus
+  const taken = (await takeoversOf(tx, tenantId, propertyId)) as Confirmation[];
+  const aside = setAsideBy(taken, overlapping);
+  const rows = overlapping.filter((r) => !aside.has(r.externalId) && !taken.some((c) => c.kind === "AMOUNTS" && c.externalId === r.externalId && sourceStillEmpty(c, r)));
   const pl: PlReservation[] = rows.map((r) => ({ externalId: r.externalId, channel: r.channel, checkIn: r.checkIn, checkOut: r.checkOut, nights: r.nights, grossRoomCents: r.grossRoomCents, cleaningCents: r.cleaningCents, commissionCents: r.commissionCents, paymentFeeCents: r.paymentFeeCents, status: "CONFIRMED", bookedAt: r.bookedAt, commissionEstimated: false }));
   dedupeConfirmed(pl);
   const next = new Map(pl.map((r) => [r.externalId, r.status]));
   let final = current;
+  // la fiche relue qui reste écartée : son historique la dit doublon, comme elle est enregistrée
+  const kept = overlapping.find((r) => r.externalId === externalId && aside.has(externalId));
+  if (kept) {
+    final = "DUPLICATE";
+    await tx.update(reservations).set({ status: final }).where(eq(reservations.id, kept.id));
+    await writeNights(tx, tenantId, propertyId, kept.id, snapOf({ ...kept, status: final }));
+  }
   for (const r of rows) {
     const status = next.get(r.externalId)!;
     if (r.externalId === externalId) final = status;

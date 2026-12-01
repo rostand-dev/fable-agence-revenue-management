@@ -6,7 +6,7 @@
 import { RECONCILIATION_MAX_GAP_PCT, type ReconciliationState } from "../activation-gates";
 import type { ISODate } from "../dates";
 import { appPayoutCents, reconcile, type Reconciliation, type RowGap } from "../metrics/reconcile";
-import { addedOverlap, covering, coveredByOther, lineStillHolds, noLodging, type Confirmation } from "./confirmations";
+import { addedOverlap, covering, coveredByOther, declaredRecord, lineStillHolds, noLodging, replaceable, setAsideBy, STATEMENT_SOURCE, type Confirmation, type Replaced } from "./confirmations";
 import { buildSample, type AppReservation, type BookingCollection, type Excluded, type MatchedRow } from "./match";
 import { STATEMENT_CHANNEL_LABEL } from "./labels";
 import type { StatementChannel, StatementLine } from "./types";
@@ -35,10 +35,17 @@ export type RefundState =
 export type Offer =
   /** Le montant du relevé dépasse celui de la source, qui ne détaille aucune taxe, frais concordants : la différence peut être la taxe de séjour. */
   | { kind: "TAX"; /** Différence proposée. */ taxCents: number; /** Montant du relevé. */ amountCents: number; /** Hébergement + ménage selon la source. */ sourceTotalCents: number; matchedBy: MatchedRow["matchedBy"] }
+  /** Séjour que la source ne transmet pas : il peut être ajouté d'après le relevé. `replaces` : une fiche « Direct » aux mêmes dates sortirait alors des calculs. */
+  | { kind: "ADD"; amountCents: number; commissionCents: number; paymentFeeCents: number | null; withheldTaxCents: number | null; replaces: Replaced | null }
+  /** Séjour absent de NuitSignal qui ne peut pas être ajouté : des réservations parlent déjà de lui ou occupent ses nuits. */
+  /** `reason` : des réservations occupent le séjour ; plusieurs lignes du relevé à ces dates ; une confirmation lie déjà la ligne, ou la fiche, ailleurs. */
+  | { kind: "BLOCKED"; blockers: Blocker[]; reason: "OCCUPIED" | "SEVERAL_LINES" | "CONFIRMATION" }
   /** Réservation reçue sans montant d'hébergement : ses montants peuvent être repris du relevé. */
-  | { kind: "ADD"; amountCents: number; commissionCents: number; paymentFeeCents: number | null; withheldTaxCents: number | null }
   | { kind: "AMOUNTS"; amountCents: number; commissionCents: number; paymentFeeCents: number | null; /** Taxe détaillée par le relevé ; null = à saisir. */ withheldTaxCents: number | null; matchedBy: MatchedRow["matchedBy"]; /** Comptée comme blocage aujourd'hui. */ blocked: boolean }
   | null;
+
+/** Réservation qui empêche d'ajouter un séjour d'après le relevé ; montant en centimes (hébergement et ménage). */
+export type Blocker = { externalId: string; source: string | null; channel: string; reference: string | null; checkIn: ISODate; checkOut: ISODate; status: string; amountCents: number };
 
 export type ComparedRow = MatchedRow & { gap: RowGap; refund: RefundState; offer: Offer };
 /** Réservation confirmée dans NuitSignal, sur la période d'un relevé importé, qu'aucune de ses lignes ne désigne. */
@@ -83,14 +90,22 @@ export function compareStatements(input: { reservations: (AppReservation & { ext
     matched.push(...sample.rows); excluded.push(...sample.excluded);
   }
   const result = reconcile(matched);
+  const aside = setAsideBy(input.confirmations ?? [], input.reservations);
   const lineOf = new Map<string, StatementLine>(input.statements.flatMap((s) => s.lines.map((l) => [`${l.channel}:${l.reference}`, l] as const)));
   const byId = new Map(reservations.map((r) => [r.id, r]));
   const rows: ComparedRow[] = matched.map((m, i) => {
     const gap = result.rows[i], reservation = byId.get(m.id), line = lineOf.get(`${m.channel}:${m.reference}`)!;
     const claimedOnce = matched.filter((x) => x.id === m.id).length === 1;
+    // fiches que des confirmations de cette ligne ont déclarées être son séjour
+    const own = (c: Confirmation) => c.channel === line.channel && c.reference === line.reference;
+    const declared = (input.confirmations ?? []).filter(own).flatMap((c) => declaredRecord(c, reservations));
+    // fiches déjà déclarées être le séjour d'une autre ligne
+    const claimed = new Set((input.confirmations ?? []).filter((c) => !own(c)).flatMap((c) => (c.replaced ? [c.replaced.externalId] : [])));
+    // reprendre des montants alors que la fiche déclarée a changé compterait le séjour deux fois
+    const changed = declared.some((r) => !aside.has(r.externalId) && r.id !== reservation?.id);
     const offer = !claimedOnce || m.channel !== "BOOKING" || input.bookingCollection === null ? null
-      : !reservation ? addOffer(line, input.bookingCollection, reservations)
-      : taxOffer(gap, m, reservation, line, input.bookingCollection) ?? amountsOffer(m, reservation, line, input.bookingCollection, reservations);
+      : !reservation ? addOffer(line, input.bookingCollection, reservations, aside, input.statements.find((s) => s.channel === m.channel)!.lines, declared, claimed)
+      : taxOffer(gap, m, reservation, line, input.bookingCollection) ?? (changed ? null : amountsOffer(m, reservation, line, input.bookingCollection, reservations));
     return { ...m, gap, refund: refundState(gap, m, reservation, line), offer };
   });
   return { rows, excluded, result, ...coverage(reservations, input.statements, matched) };
@@ -125,15 +140,29 @@ function amountsOffer(m: MatchedRow, r: AppReservation, l: StatementLine, collec
 
 /**
  * Séjour du relevé que la source ne transmet pas du tout : il peut être ajouté si la ligne est complète, ni annulée ni régularisée, que le
- * logement lit SuperHote et qu'aucune réservation ne porte sa référence, n'occupe ses nuits ou n'a ses dates sans autre référence.
+ * logement lit SuperHote et qu'aucune réservation ne porte sa référence, n'occupe ses nuits ou n'a ses dates sans autre référence. Quand la seule
+ * en cause est une fiche « Direct » aux dates exactes, et que le relevé n'a qu'une ligne à ces dates, l'ajout est proposé à sa place, sur
+ * confirmation. Sinon les réservations en cause sont nommées. `aside` : fiches déjà écartées, qui n'empêchent rien, sauf celle de cette ligne
+ * (`declared`) : une seconde fiche ne peut pas la remplacer sans que la première soit libérée. Une fiche liée à une autre ligne (`claimed`) ne
+ * se déclare pas une seconde fois.
  */
-function addOffer(l: StatementLine, collection: BookingCollection, all: AppReservation[]): Offer {
+function addOffer(l: StatementLine, collection: BookingCollection, all: (AppReservation & { externalId: string })[], aside: Set<string>, lines: StatementLine[], declared: (AppReservation & { externalId: string })[], claimed: Set<string>): Offer {
   if (l.cancelled || l.issues.length > 0 || l.adjustments.length > 0 || !l.checkIn || !l.checkOut || l.checkOut <= l.checkIn) return null;
   if (l.amountCents === null || l.amountCents <= 0 || l.commissionCents === null || (collection === "PLATFORM" && l.paymentFeeCents === null)) return null;
   if (l.taxWithheldCents !== null && l.taxWithheldCents >= l.amountCents) return null;
   const stay = { channel: l.channel, reference: l.reference, checkIn: l.checkIn, checkOut: l.checkOut };
-  if (!all.some((r) => r.source === "SUPERHOTE") || covering(stay, all).length > 0 || addedOverlap(stay, all)) return null;
-  return { kind: "ADD", amountCents: l.amountCents, commissionCents: l.commissionCents, paymentFeeCents: l.paymentFeeCents, withheldTaxCents: l.taxWithheldCents };
+  if (!all.some((r) => r.source === "SUPERHOTE")) return null;
+  const free = all.filter((r) => !aside.has(r.externalId));
+  const blockers = [...new Set([...covering(stay, free), ...free.filter((r) => r.source === STATEMENT_SOURCE && addedOverlap(stay, [r])), ...declared])];
+  const candidate = blockers.length === 1 && replaceable(stay, blockers[0]) ? blockers[0] : null;
+  const alone = lines.filter((x) => !x.cancelled && x.checkIn === l.checkIn && x.checkOut === l.checkOut).length === 1;
+  const taken = !!candidate && claimed.has(candidate.externalId);
+  const only = alone && !taken ? candidate : null;
+  if (blockers.length > 0 && !only) {
+    const reason = declared.length > 0 || taken ? "CONFIRMATION" : candidate ? "SEVERAL_LINES" : "OCCUPIED";
+    return { kind: "BLOCKED", reason, blockers: blockers.map((r) => ({ externalId: r.externalId, source: r.source ?? null, channel: r.channel, reference: r.platformRef, checkIn: r.checkIn, checkOut: r.checkOut, status: r.status, amountCents: r.grossRoomCents + (r.cleaningCents ?? 0) })) };
+  }
+  return { kind: "ADD", amountCents: l.amountCents, commissionCents: l.commissionCents, paymentFeeCents: l.paymentFeeCents, withheldTaxCents: l.taxWithheldCents, replaces: only ? { externalId: only.externalId, grossRoomCents: only.grossRoomCents, cleaningCents: only.cleaningCents } : null };
 }
 
 /** En deçà (centimes), un reste dans la tolérance de ±1 % est tenu pour un arrondi, pas pour une retenue à confirmer. */

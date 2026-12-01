@@ -10,7 +10,7 @@ import { userActor } from "@/lib/audit/types";
 import { todayISO } from "@/lib/dates";
 import { euro } from "@/lib/format";
 import type { Snap } from "@/lib/reservations/nights";
-import { coveredByOther, lineBasis, lineStillHolds, sourceBasis, sourceStillEmpty, sourceValues, STATEMENT_SOURCE, statementExternalId, taxStillValid, type Confirmation, type ConfirmationEffect, type ConfirmationKind } from "@/lib/statements/confirmations";
+import { coveredByOther, lineBasis, lineStillHolds, sourceBasis, sourceStillEmpty, sourceValues, STATEMENT_SOURCE, statementExternalId, stillReplaces, taxStillValid, type Confirmation, type ConfirmationEffect, type ConfirmationKind, type Replaced } from "@/lib/statements/confirmations";
 import { compareStatements, computedState, RECONCILIATION_SOURCE, type Comparison, type StoredStatement } from "@/lib/statements/compare";
 import { listingsOf, MAX_STATEMENT_BYTES, STATEMENT_CHANNEL_LABEL, STATEMENT_TOO_LARGE } from "@/lib/statements/labels";
 import { isBookingCollection } from "@/lib/statements/match";
@@ -18,7 +18,7 @@ import { parseStatement } from "@/lib/statements/parse";
 import { StatementError, type StatementChannel, type StatementLine } from "@/lib/statements/types";
 import { PortfolioError, type PortfolioActor } from "./portfolio";
 import { lockProperty, type IngestTx } from "./reservation-ingest";
-import { settleTakeovers, snapOf, writeNights } from "./reservations-store";
+import { releaseReplaced, settleTakeovers, snapOf, writeNights } from "./reservations-store";
 
 const { properties, reservations, statementImports, guestRefunds, statementConfirmations, activationValidations: av } = schema;
 type Ex = Pick<typeof db, "select">;
@@ -34,6 +34,8 @@ export type ConfirmationView = {
   id: string; channel: string; reference: string; kind: ConfirmationKind; taxCents: number; lineAmountCents: number; confirmedByName: string; createdAt: string; effect: ConfirmationEffect;
   /** Sa ligne ne figure pas dans le relevé actuellement importé (export d'une autre période). */
   lineAbsent: boolean;
+  /** Fiche « Direct » déclarée être ce même séjour ; `aside` : elle est toujours hors des calculs. Montant en centimes (hébergement et ménage). */
+  replaced: { externalId: string; amountCents: number; aside: boolean } | null;
 };
 export type StatementsView = { statements: StoredStatement[]; comparison: Comparison; refunds: RefundView[]; confirmations: ConfirmationView[] };
 
@@ -63,7 +65,7 @@ export async function getStatements(tenantId: string, propertyId: string): Promi
     confirmationsOf(db, tenantId, propertyId),
   ]);
   const byExt = new Map(applied.map((a) => [a.externalId, a]));
-  const confirmations = confirmed.map((c) => { const k = c as Confirmation; const lineAbsent = !loaded.statements.find((x) => x.channel === c.channel)?.lines.some((l) => l.reference === c.reference); return { id: c.id, channel: c.channel, reference: c.reference, kind: k.kind, taxCents: c.taxCents, lineAmountCents: c.lineAmountCents, confirmedByName: c.confirmedByName, createdAt: c.createdAt.toISOString(), effect: k.kind === "ADDED" ? addedEffect(byExt.get(c.externalId)) : effectOf(k, byExt.get(c.externalId)), lineAbsent }; });
+  const confirmations = confirmed.map((c) => { const k = c as Confirmation; const lineAbsent = !loaded.statements.find((x) => x.channel === c.channel)?.lines.some((l) => l.reference === c.reference); return { id: c.id, channel: c.channel, reference: c.reference, kind: k.kind, taxCents: c.taxCents, lineAmountCents: c.lineAmountCents, confirmedByName: c.confirmedByName, createdAt: c.createdAt.toISOString(), effect: k.kind === "ADDED" ? addedEffect(byExt.get(c.externalId)) : effectOf(k, byExt.get(c.externalId)), lineAbsent, replaced: replacedView(k, k.replaced ? byExt.get(k.replaced.externalId) : undefined) }; });
   return { ...loaded, confirmations, refunds: refunds.map((r) => { const a = byExt.get(r.externalId); return { externalId: r.externalId, channel: r.channel, reference: r.reference, amountCents: r.amountCents, appliedCents: a?.refundCents ?? null, reservationStatus: a?.status ?? null, grossRoomCents: a?.grossRoomCents ?? null, confirmedByName: r.confirmedByName, createdAt: r.createdAt.toISOString() }; }) };
 }
 
@@ -77,7 +79,10 @@ function effectOf(c: Confirmation, r: typeof reservations.$inferSelect | undefin
 /** Un ajout n'a de réservation que tant que la source ne dit rien du séjour. */
 const addedEffect = (r: typeof reservations.$inferSelect | undefined): ConfirmationEffect => (r ? "APPLIED" : "OVERLAP");
 
-/** Retire des confirmations : une réservation reprise retrouve les montants de la source, une réservation ajoutée disparaît. */
+const replacedView = (c: Confirmation, r: typeof reservations.$inferSelect | undefined) =>
+  c.replaced ? { externalId: c.replaced.externalId, amountCents: c.replaced.grossRoomCents + (c.replaced.cleaningCents ?? 0), aside: !!r && stillReplaces(c, r) && r.status === "DUPLICATE" } : null;
+
+/** Retire des confirmations : une réservation reprise retrouve les montants de la source, une réservation ajoutée disparaît, une fiche écartée revient. */
 async function dropConfirmations(tx: IngestTx, tenantId: string, propertyId: string, gone: (typeof statementConfirmations.$inferSelect)[]) {
   for (const c of gone) {
     await tx.delete(statementConfirmations).where(eq(statementConfirmations.id, c.id));
@@ -96,6 +101,8 @@ async function dropConfirmations(tx: IngestTx, tenantId: string, propertyId: str
     await tx.update(reservations).set(back).where(eq(reservations.id, r.id));
     await rewrite(tx, tenantId, propertyId, r.externalId);
   }
+  // une fois les montants de la source revenus, les fiches écartées reviennent
+  for (const c of gone) await releaseReplaced(tx, tenantId, propertyId, c as Confirmation);
   // des nuits peuvent s'être libérées
   if (gone.length > 0) await settleTakeovers(tx, tenantId, propertyId);
 }
@@ -109,7 +116,7 @@ async function pruneConfirmations(tx: IngestTx, tenantId: string, propertyId: st
   const changed = (c: Confirmation) => lines === null || lines.some((l) => l.reference === c.reference && !lineStillHolds(c, l));
   const gone = all.filter((c) => c.channel === channel && changed(c as Confirmation));
   await dropConfirmations(tx, tenantId, propertyId, gone);
-  return gone.map((c) => ({ reference: c.reference, kind: c.kind, taxCents: c.taxCents }));
+  return gone.map((c) => ({ reference: c.reference, kind: c.kind, taxCents: c.taxCents, ...(c.replaced ? { replaced: c.replaced } : {}) }));
 }
 
 /** Verrou du logement (même ordre que l'ingestion), puis vérifie qu'il est à la personne et n'est pas une démonstration. */
@@ -221,7 +228,7 @@ async function offered(tx: IngestTx, tenantId: string, propertyId: string, chann
   const { statements, comparison } = await loadComparison(tx, tenantId, propertyId);
   const row = comparison.rows.find((r) => r.channel === channel && r.reference === reference);
   const line = statements.find((x) => x.channel === channel)?.lines.find((l) => l.reference === reference);
-  if (!row?.offer || !line) return null;
+  if (!row?.offer || row.offer.kind === "BLOCKED" || !line) return null;
   // aucune réservation pour un séjour à ajouter
   const [r] = await tx.select().from(reservations).where(and(eq(reservations.id, row.id), eq(reservations.tenantId, tenantId), eq(reservations.propertyId, propertyId)));
   return { offer: row.offer, line, r };
@@ -233,13 +240,14 @@ const STALE = "Les chiffres ont changé depuis l'affichage : rechargez la page a
 const UNCHECKED = "Cochez la case après avoir vérifié la réservation sur la plateforme.";
 
 /** Enregistre (ou remplace, à nature égale) la confirmation d'une réservation, avec la ligne et les montants de la source tels qu'ils ont été vus. */
-async function saveConfirmation(tx: IngestTx, u: PortfolioActor, propertyId: string, kind: ConfirmationKind, taxCents: number, line: StatementLine, r: typeof reservations.$inferSelect | undefined) {
+async function saveConfirmation(tx: IngestTx, u: PortfolioActor, propertyId: string, kind: ConfirmationKind, taxCents: number, line: StatementLine, r: typeof reservations.$inferSelect | undefined, replaced: Replaced | null = null) {
   const values = {
     kind, taxCents, ...lineBasis({ ...line, checkIn: line.checkIn!, checkOut: line.checkOut!, amountCents: line.amountCents! }), ...(r ? sourceBasis(r) : NOT_TRANSMITTED),
-    confirmedBy: u.id, confirmedByName: u.name, createdAt: new Date(),
+    replaced, confirmedBy: u.id, confirmedByName: u.name, createdAt: new Date(),
   };
   await tx.insert(statementConfirmations).values({ id: newId("cnf"), tenantId: u.tenantId, propertyId, externalId: r ? r.externalId : statementExternalId(line.channel, line.reference), ...values })
-    .onConflictDoUpdate({ target: [statementConfirmations.propertyId, statementConfirmations.externalId, statementConfirmations.kind], set: values });
+    // une confirmation refaite ne perd pas le lien avec la fiche déjà déclarée : sans lui, celle-ci ne reviendrait plus au retrait
+    .onConflictDoUpdate({ target: [statementConfirmations.propertyId, statementConfirmations.externalId, statementConfirmations.kind], set: replaced ? values : { ...values, replaced: undefined } });
 }
 
 /**
@@ -261,22 +269,32 @@ export async function confirmTax(u: PortfolioActor, propertyId: string, channel:
 /**
  * Reprend du relevé les montants d'une réservation que la source donne à 0 €, ou ajoute celle qu'elle ne transmet pas du tout : la personne
  * saisit la taxe de séjour (imposée si le relevé la détaille), le reste du montant devient l'hébergement, la commission et les frais sont ceux
- * du relevé. La réservation sort de l'échantillon.
+ * du relevé. La réservation sort de l'échantillon. Un séjour qu'une fiche « Direct » occupe aux mêmes dates ne s'ajoute que si la personne a vu
+ * cette fiche (`replacing`) et dit qu'il s'agit du même séjour : elle sort alors des calculs.
  */
-export async function confirmStatementAmounts(u: PortfolioActor, propertyId: string, channel: string, reference: string, taxCents: number, seenAmountCents: number, checked: boolean): Promise<{ added: boolean }> {
+export async function confirmStatementAmounts(u: PortfolioActor, propertyId: string, channel: string, reference: string, taxCents: number, seenAmountCents: number, checked: boolean, replacing: { externalId: string; amountCents: number; sameStay: boolean } | null = null): Promise<{ added: boolean; replaced: boolean }> {
   return db.transaction(async (tx) => {
     const p = await owned(tx, u, propertyId);
     const found = await offered(tx, u.tenantId, p.id, channel, reference);
     if (!found || found.offer.kind === "TAX" || found.offer.amountCents !== seenAmountCents || (found.offer.kind === "AMOUNTS" && !found.r)) throw new PortfolioError("CONFLICT", STALE);
     const { offer } = found, added = offer.kind === "ADD";
+    const replaced = offer.kind === "ADD" ? offer.replaces : null;
+    // la fiche à écarter doit être celle que la personne a vue, au même montant
+    if ((replaced?.externalId ?? null) !== (replacing?.externalId ?? null) || (replaced && replacing!.amountCents !== replaced.grossRoomCents + (replaced.cleaningCents ?? 0))) throw new PortfolioError("CONFLICT", STALE);
     if (!Number.isSafeInteger(taxCents) || taxCents < 0 || taxCents >= offer.amountCents) throw new PortfolioError("INVALID", `Saisissez la taxe de séjour : un montant de 0 à moins de ${euro(offer.amountCents, true)}.`);
     if (offer.withheldTaxCents !== null && taxCents !== offer.withheldTaxCents) throw new PortfolioError("CONFLICT", STALE);
     if (!checked) throw new PortfolioError("INVALID", UNCHECKED);
-    await saveConfirmation(tx, u, p.id, added ? "ADDED" : "AMOUNTS", taxCents, found.line, added ? undefined : found.r);
+    if (replaced && !replacing!.sameStay) throw new PortfolioError("INVALID", "Cochez la case disant que la fiche « Direct » est ce même séjour.");
+    await saveConfirmation(tx, u, p.id, added ? "ADDED" : "AMOUNTS", taxCents, found.line, added ? undefined : found.r, replaced ? { externalId: replaced.externalId, grossRoomCents: replaced.grossRoomCents, cleaningCents: replaced.cleaningCents } : null);
     await settleTakeovers(tx, u.tenantId, p.id);
+    // garde-fou : un ajout accepté qui ne compterait rien n'est pas enregistré (la transaction est annulée)
+    if (added) {
+      const [kept] = await tx.select({ id: reservations.id }).from(reservations).where(and(eq(reservations.tenantId, u.tenantId), eq(reservations.propertyId, p.id), eq(reservations.externalId, statementExternalId(channel, reference)), eq(reservations.status, "CONFIRMED")));
+      if (!kept) throw new PortfolioError("CONFLICT", STALE);
+    }
     const state = await record(tx, u, p.id);
-    await recordAudit(tx, { tenantId: u.tenantId, actor: userActor(u.id), type: "property.statement_amounts_confirmed", entity: "Property", entityId: p.id, summary: `${u.name} ${added ? "ajoute d'après le relevé la réservation" : "reprend du relevé les montants de la réservation"} ${reference} de ${p.name} : ${euro(offer.amountCents - taxCents, true)} d'hébergement et ${euro(taxCents, true)} de taxe de séjour.`, payload: { channel, reference, ...(added ? { added } : {}), amountCents: offer.amountCents, taxCents, commissionCents: offer.commissionCents, paymentFeeCents: offer.paymentFeeCents, reconciliation: state } });
-    return { added };
+    await recordAudit(tx, { tenantId: u.tenantId, actor: userActor(u.id), type: "property.statement_amounts_confirmed", entity: "Property", entityId: p.id, summary: `${u.name} ${added ? "ajoute d'après le relevé la réservation" : "reprend du relevé les montants de la réservation"} ${reference} de ${p.name} : ${euro(offer.amountCents - taxCents, true)} d'hébergement et ${euro(taxCents, true)} de taxe de séjour${replaced ? `, à la place de la fiche « Direct » ${replaced.externalId} (${euro(replaced.grossRoomCents + (replaced.cleaningCents ?? 0), true)}) déclarée être le même séjour` : ""}.`, payload: { channel, reference, ...(added ? { added } : {}), ...(replaced ? { replaced } : {}), amountCents: offer.amountCents, taxCents, commissionCents: offer.commissionCents, paymentFeeCents: offer.paymentFeeCents, reconciliation: state } });
+    return { added, replaced: !!replaced };
   });
 }
 
@@ -286,7 +304,8 @@ export async function removeConfirmation(u: PortfolioActor, propertyId: string, 
     const gone = (await confirmationsOf(tx, u.tenantId, p.id)).find((c) => c.id === confirmationId);
     if (!gone) throw new PortfolioError("NOT_FOUND", "Confirmation introuvable.");
     await dropConfirmations(tx, u.tenantId, p.id, [gone]);
+    const [released] = gone.replaced ? await tx.select({ status: reservations.status }).from(reservations).where(and(eq(reservations.tenantId, u.tenantId), eq(reservations.propertyId, p.id), eq(reservations.externalId, gone.replaced.externalId))) : [];
     const state = await record(tx, u, p.id);
-    await recordAudit(tx, { tenantId: u.tenantId, actor: userActor(u.id), type: "property.statement_confirmation_removed", entity: "Property", entityId: p.id, summary: `${u.name} retire la confirmation d'après relevé de la réservation ${gone.reference} de ${p.name}.`, payload: { channel: gone.channel, reference: gone.reference, kind: gone.kind, taxCents: gone.taxCents, reconciliation: state } });
+    await recordAudit(tx, { tenantId: u.tenantId, actor: userActor(u.id), type: "property.statement_confirmation_removed", entity: "Property", entityId: p.id, summary: `${u.name} retire la confirmation d'après relevé de la réservation ${gone.reference} de ${p.name}${gone.replaced ? ` ; la fiche « Direct » ${gone.replaced.externalId} ${released?.status === "CONFIRMED" ? "compte dans les calculs" : "ne compte pas (annulée, absente ou nuits prises par une autre réservation)"}` : ""}.`, payload: { channel: gone.channel, reference: gone.reference, kind: gone.kind, taxCents: gone.taxCents, ...(gone.replaced ? { replaced: gone.replaced } : {}), reconciliation: state } });
   });
 }

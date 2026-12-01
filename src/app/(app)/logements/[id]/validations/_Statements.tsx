@@ -5,7 +5,7 @@ import { StatementFile } from "@/components/StatementFile";
 import { State } from "@/components/ui";
 import { euro, pct, signedEuro } from "@/lib/format";
 import type { StatementsView } from "@/lib/services/statements";
-import type { Absent, ComparedRow, Offer as StatementOffer, RefundState } from "@/lib/statements/compare";
+import type { Absent, Blocker, ComparedRow, Offer as StatementOffer, RefundState } from "@/lib/statements/compare";
 import type { ConfirmationEffect, ConfirmationKind } from "@/lib/statements/confirmations";
 import { STATEMENT_CHANNEL_LABEL } from "@/lib/statements/labels";
 import type { Excluded, ExclusionReason } from "@/lib/statements/match";
@@ -20,7 +20,7 @@ const day = (iso: string | null) => (iso ? new Date(iso + "T12:00:00Z").toLocale
 const stay = (a: string | null, b: string | null) => `du ${day(a)} au ${day(b)}`;
 const stamp = (iso: string) => new Date(iso).toLocaleDateString("fr-FR", { dateStyle: "long", timeZone: "Europe/Paris" });
 const s = (n: number) => (n > 1 ? "s" : "");
-const channelName = (c: string) => STATEMENT_CHANNEL_LABEL[c as StatementChannel] ?? c;
+const channelName = (c: string) => (c === "DIRECT" ? "Direct" : STATEMENT_CHANNEL_LABEL[c as StatementChannel] ?? c);
 const listStyle: React.CSSProperties = { listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 8 };
 const wrap: React.CSSProperties = { overflowWrap: "anywhere" };
 
@@ -55,8 +55,31 @@ function RefundOffer({ row, refund, propertyId, canEdit }: { row: ComparedRow; r
 }
 
 const check = { cursor: "pointer", gridTemplateColumns: "auto minmax(0,1fr)", alignItems: "start", columnGap: 12, minHeight: 44, marginBottom: 10 } as const;
-function Checked({ children }: { children: React.ReactNode }) {
-  return <label className="option" style={check}><input type="checkbox" name="checked" value="oui" required style={{ marginTop: 3, width: 18, height: 18 }} /><span>{children}</span></label>;
+function Checked({ children, name = "checked" }: { children: React.ReactNode; name?: string }) {
+  return <label className="option" style={check}><input type="checkbox" name={name} value="oui" required style={{ marginTop: 3, width: 18, height: 18 }} /><span>{children}</span></label>;
+}
+
+/** D'où vient une réservation, avec le numéro qui permet de la retrouver. */
+const origin = (b: Blocker) => (b.source === "SUPERHOTE" ? `SuperHote n° ${b.externalId}` : b.source === "STATEMENT" ? `Ajoutée d'après un relevé (réf. ${b.reference ?? "inconnue"})` : `Réservation n° ${b.externalId}`);
+const STATUS: Record<string, string> = { CONFIRMED: "confirmée", CANCELLED: "annulée", BLOCKED: "blocage à 0 €", DUPLICATE: "doublon écarté" };
+
+/** Pourquoi un séjour absent de NuitSignal ne peut pas être ajouté. */
+function Blocked({ offer }: { offer: Extract<StatementOffer, { kind: "BLOCKED" }> }) {
+  const shown = offer.blockers.slice(0, 5), more = offer.blockers.length - shown.length;
+  return (
+    <div style={{ marginTop: 10 }} data-testid="add-blocked">
+      <p style={{ margin: "0 0 4px" }}><strong>Ajout impossible</strong> : {offer.blockers.length > 1 ? "des réservations parlent" : "une réservation parle"} déjà de ce séjour ou occupe{offer.blockers.length > 1 ? "nt" : ""} ses nuits. L'ajouter le compterait deux fois.</p>
+      <ul style={{ margin: "0 0 8px", paddingLeft: 18, fontSize: 13.5, ...wrap }}>
+        {shown.map((b) => <li key={b.externalId}>{origin(b)}, {channelName(b.channel)}, {stay(b.checkIn, b.checkOut)}, {euro(b.amountCents, true)} ({STATUS[b.status] ?? b.status})</li>)}
+        {more > 0 && <li>et {more} autre{s(more)}</li>}
+      </ul>
+      <p className="section-note" style={{ margin: 0 }}>
+        {offer.reason === "CONFIRMATION" ? "Une confirmation lie déjà ce séjour, ou la fiche listée, à une autre déclaration. Retirez-la d'abord (« Confirmations d'après les relevés », plus bas)."
+          : offer.reason === "SEVERAL_LINES" ? "Le relevé a plusieurs séjours à ces dates : on ne sait pas auquel la fiche « Direct » correspond, elle ne peut donc pas être remplacée."
+          : <>Corrigez ou annulez à la source ce qui est listé{offer.blockers.some((b) => b.source === "STATEMENT") ? " (pour une réservation ajoutée d'après un relevé, retirez sa confirmation)" : ""} : l'ajout sera proposé dès que plus rien ne couvrira ce séjour.</>}
+      </p>
+    </div>
+  );
 }
 
 function TaxOffer({ row, offer, propertyId, canEdit }: { row: ComparedRow; offer: Extract<StatementOffer, { kind: "TAX" }>; propertyId: string; canEdit: boolean }) {
@@ -77,21 +100,25 @@ function TaxOffer({ row, offer, propertyId, canEdit }: { row: ComparedRow; offer
 
 function AmountsOffer({ row, offer, propertyId, canEdit }: { row: ComparedRow; offer: Extract<StatementOffer, { kind: "AMOUNTS" | "ADD" }>; propertyId: string; canEdit: boolean }) {
   const add = offer.kind === "ADD";
+  const replaces = offer.kind === "ADD" ? offer.replaces : null;
+  const replacedCents = replaces ? replaces.grossRoomCents + (replaces.cleaningCents ?? 0) : 0;
   const field = `tax-${row.reference}`;
   return (
     <div style={{ marginTop: 10 }} data-testid={add ? "add-offer" : "amounts-offer"}>
-      <p style={{ margin: "0 0 8px" }}>{offer.kind === "ADD" ? "La source des réservations ne transmet pas ce séjour." : offer.blocked ? "La source des réservations donne ce séjour à 0 € : il est compté comme un blocage." : "La source des réservations ne donne aucun montant d'hébergement pour ce séjour."} Le relevé annonce <strong>{euro(offer.amountCents, true)}</strong>, une commission de <strong>{euro(offer.commissionCents, true)}</strong>{offer.paymentFeeCents !== null && <> et <strong>{euro(offer.paymentFeeCents, true)}</strong> de frais de paiement</>}.</p>
-      <p className="section-note" style={{ margin: "0 0 8px" }}>{add ? "L'ajouter" : "Reprendre ces montants"} : le montant moins la taxe de séjour devient l'hébergement (ménage compris, le relevé ne le détaille pas), les nuits comptent comme vendues. La réservation sort alors de la comparaison.{add && " Elle s'efface dès que la source transmet ce séjour ou occupe ses nuits. Sa date de réservation, inconnue, n'entre dans aucun délai de réservation."}</p>
+      {replaces && <p style={{ margin: "0 0 8px", color: "var(--amber-ink)", ...wrap }} data-testid="replace-warning">Une fiche « Direct » occupe exactement ces dates : <strong>SuperHote n° {replaces.externalId}</strong>, <strong>{euro(replacedCents, true)}</strong>. S'il s'agit de ce même séjour, ajoutez-le à sa place : la fiche sort alors des calculs, sans être modifiée dans SuperHote. Elle compte de nouveau si vous retirez la confirmation, ou si elle change dans SuperHote. Sinon, ne confirmez rien.</p>}
+      <p style={{ margin: "0 0 8px" }}>{offer.kind === "ADD" ? (replaces ? "La source des réservations ne transmet pas ce séjour sous cette plateforme." : "La source des réservations ne transmet pas ce séjour.") : offer.blocked ? "La source des réservations donne ce séjour à 0 € : il est compté comme un blocage." : "La source des réservations ne donne aucun montant d'hébergement pour ce séjour."} Le relevé annonce <strong>{euro(offer.amountCents, true)}</strong>, une commission de <strong>{euro(offer.commissionCents, true)}</strong>{offer.paymentFeeCents !== null && <> et <strong>{euro(offer.paymentFeeCents, true)}</strong> de frais de paiement</>}.</p>
+      <p className="section-note" style={{ margin: "0 0 8px" }}>{add ? "L'ajouter" : "Reprendre ces montants"} : le montant moins la taxe de séjour devient l'hébergement (ménage compris, le relevé ne le détaille pas), les nuits comptent comme vendues. La réservation sort alors de la comparaison.{add && " Elle s'efface dès que la source transmet ce séjour ou occupe ses nuits par une autre réservation. Sa date de réservation, inconnue, n'entre dans aucun délai de réservation."}</p>
       {offer.kind === "AMOUNTS" && offer.matchedBy === "DATES" && <p style={{ margin: "0 0 8px", color: "var(--amber-ink)" }}>Réservation retrouvée par ses seules dates : vérifiez qu'il s'agit bien de ce séjour, et non d'un blocage de votre part.</p>}
       {canEdit && (
-        <ActionForm need="property.manage" action={confirmStatementAmountsAction} hidden={{ propertyId, channel: row.channel, reference: row.reference, amountCents: offer.amountCents }}>
+        <ActionForm need="property.manage" action={confirmStatementAmountsAction} hidden={{ propertyId, channel: row.channel, reference: row.reference, amountCents: offer.amountCents, ...(replaces ? { replacedId: replaces.externalId, replacedCents } : {}) }}>
           <div className="field" style={{ marginBottom: 10 }}>
             <label htmlFor={field}>Taxe de séjour comprise dans ce montant (en euros)</label>
             <input id={field} name="tax" type="text" inputMode="decimal" autoComplete="off" required readOnly={offer.withheldTaxCents !== null} defaultValue={offer.withheldTaxCents === null ? "" : (offer.withheldTaxCents / 100).toFixed(2).replace(".", ",")} aria-describedby={field + "-h"} style={{ maxWidth: 200 }} />
             <p id={field + "-h"} className="section-note" style={{ margin: "4px 0 0" }}>{offer.withheldTaxCents === null ? "Lisez-la sur la fiche de la réservation chez la plateforme ; saisissez 0 s'il n'y en a pas." : "Détaillée par le relevé."}</p>
           </div>
           <Checked>J'ai vérifié sur la fiche {channelName(row.channel)} que ce séjour a eu lieu et le montant de sa taxe de séjour.</Checked>
-          <Submit icon="check" pendingLabel="Enregistrement…">{add ? "Ajouter la réservation" : "Reprendre les montants du relevé"}</Submit>
+          {replaces && <Checked name="sameStay">La fiche SuperHote n° {replaces.externalId} et cette ligne sont un seul et même séjour : ne plus compter la fiche.</Checked>}
+          <Submit icon="check" pendingLabel="Enregistrement…">{replaces ? "Remplacer la fiche et ajouter" : add ? "Ajouter la réservation" : "Reprendre les montants du relevé"}</Submit>
         </ActionForm>
       )}
     </div>
@@ -118,6 +145,7 @@ function Confirmations({ list, propertyId, canEdit }: { list: StatementsView["co
               {" "}sur {channelName(c.channel)} {c.reference}. Confirmation de {c.confirmedByName} le {stamp(c.createdAt)}.
             </p>
             <p className="section-note" style={{ margin: "4px 0 0" }}>{EFFECT[c.effect][c.kind]}{c.lineAbsent ? " Sa ligne ne figure pas dans le relevé importé actuellement." : ""}</p>
+            {c.replaced && <p className="section-note" style={{ margin: "4px 0 0", ...wrap }} data-testid="confirmation-replaced">Fiche SuperHote n° {c.replaced.externalId} ({euro(c.replaced.amountCents, true)}, « Direct ») déclarée être ce même séjour : {!c.replaced.aside ? "elle a changé à la source ou n'y est plus, ses chiffres font foi." : c.effect === "APPLIED" ? "elle est hors des calculs. Retirer la confirmation la fait compter de nouveau." : "elle reste hors des calculs. Retirer la confirmation ne la fait compter de nouveau que si aucune autre réservation n'occupe ses nuits."}</p>}
             {canEdit && (
               <ActionForm need="property.manage" action={removeConfirmationAction} hidden={{ propertyId, confirmationId: c.id }} style={{ marginTop: 8 }}>
                 <Submit className="btn btn-ghost btn-sm" pendingLabel="Retrait…">Retirer cette confirmation</Submit>
@@ -150,6 +178,7 @@ function Line({ row, propertyId, canEdit }: { row: ComparedRow; propertyId: stri
       {row.refund?.kind === "TO_CONFIRM" && <RefundOffer row={row} refund={row.refund} propertyId={propertyId} canEdit={canEdit} />}
       {row.offer?.kind === "TAX" && <TaxOffer row={row} offer={row.offer} propertyId={propertyId} canEdit={canEdit} />}
       {(row.offer?.kind === "AMOUNTS" || row.offer?.kind === "ADD") && <AmountsOffer row={row} offer={row.offer} propertyId={propertyId} canEdit={canEdit} />}
+      {row.offer?.kind === "BLOCKED" && <Blocked offer={row.offer} />}
     </ActionScope>
   );
 }

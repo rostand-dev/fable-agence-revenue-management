@@ -474,6 +474,14 @@ export const MONEY_DICTIONARY: MoneyField[] = [
     toVerify: "Comme la ligne de relevé : composition du montant sans colonne de taxe à confirmer sur les factures Booking.com.",
   }),
   f({
+    id: "statement.replaced_record", label: "Fiche « Direct » écartée au profit d'un relevé", names: ["replacedCents"], group: "CHECK",
+    location: "statement_confirmations.replaced · statements/compare.ts (US-054)", sources: ["SUPERHOTE"], derivation: "OBSERVED",
+    definition: "Hébergement + ménage de la fiche « Direct » de SuperHote qu'une personne a déclarée être le même séjour qu'une ligne de relevé, tels qu'elle les a vus. La fiche sort des calculs tant que la source la transmet à ces montants, « Direct », aux mêmes dates et non annulée.",
+    taxes: { cityTax: UNK, vat: UNK }, fees: { cleaning: INC, commission: NA, paymentFee: NA }, currency: "EUR", sign: "NON_NEGATIVE", nullable: true,
+    caveats: ["Une personne affirme qu'il s'agit du même séjour : NuitSignal ne le vérifie pas."],
+    toVerify: "Ouvrir la fiche chez SuperHote : sans détail de prix, son total peut comprendre la taxe de séjour. Ces montants sortent des calculs tant que la fiche est écartée.",
+  }),
+  f({
     id: "statement.confirmed_source", label: "Montants de la source au moment d'une confirmation", names: ["sourceGrossRoomCents", "source_gross_room_cents", "sourceCleaningCents", "source_cleaning_cents", "sourceCommissionCents", "source_commission_cents", "sourcePaymentFeeCents", "source_payment_fee_cents", "sourceCityTaxCents", "source_city_tax_cents"], group: "CHECK",
     location: "statement_confirmations", sources: ["SUPERHOTE"], derivation: "OBSERVED",
     definition: "Hébergement, ménage, commission, frais de paiement et taxe de séjour de la réservation tels que la source les donnait à la confirmation. Servent à savoir si la source a changé depuis, et à rendre ces montants à la réservation quand une reprise est retirée.",

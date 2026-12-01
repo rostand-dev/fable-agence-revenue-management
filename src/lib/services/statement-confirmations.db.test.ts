@@ -248,7 +248,7 @@ describe("réservation reçue à 0 €", () => {
     const p = await setup("zero12");
     await takeOver(p);
     await importStatement(p.actor, p.id, doubleEncoded(BOOKING_CSV.replace(EMPTY, "9000000099")), []);
-    expect(await line(p, "9000000099")).toMatchObject({ gap: { status: "UNKNOWN" }, offer: null });
+    expect(await line(p, "9000000099")).toMatchObject({ gap: { status: "UNKNOWN" }, offer: { kind: "BLOCKED", blockers: [{ externalId: "2012" }] } });
     expect((await view(p)).comparison.absent.map((a) => a.reference)).toContain(EMPTY);
     expect((await gate(p)).status).not.toBe("OK");
   });
@@ -425,7 +425,7 @@ describe("séjour absent de la source", () => {
     expect([await stays(p), await confirmed(p)]).toEqual([[], []]);
     await confirmTaxes(p);
     const history = await changes(p);
-    expect(await add(p)).toEqual({ added: true });
+    expect(await add(p)).toEqual({ added: true, replaced: false });
     expect(await allOf(p)).toMatchObject([{ ...TAKEN, source: "STATEMENT", externalId: `releve:BOOKING:${EMPTY}`, channel: "BOOKING", checkIn: "2026-06-25", checkOut: "2026-06-27", nights: 2, commissionEstimated: false }]);
     const n = await nights(p, EMPTY);
     expect([n.length, sum(n), n.every((x) => x.status === "CONFIRMED")]).toEqual([2, 39800, true]);
@@ -487,7 +487,7 @@ describe("séjour absent de la source", () => {
     expect(await stays(p)).toEqual([]);
     expect(await counted(p)).toBe(Math.round((await db.select().from(schema.reservations).where(and(eq(schema.reservations.propertyId, p.id), eq(schema.reservations.externalId, "3101"))))[0].grossRoomCents / 2));
     expect(await effects(p)).toEqual([["ADDED", "OVERLAP"]]);
-    expect(await line(p, EMPTY)).toMatchObject({ offer: null });
+    expect(await line(p, EMPTY)).toMatchObject({ offer: { kind: "BLOCKED", blockers: [{ externalId: "3101", channel: "DIRECT", status: "CONFIRMED" }] } });
     await webhook(p, other({ status_label: "CANCELLED", updated_at: "2026-11-03T10:00:00Z" }));
     expect(await stays(p)).toEqual([ADDED]);
     expect(await counted(p)).toBe(39800);
@@ -576,7 +576,7 @@ describe("séjour absent de la source", () => {
 
   it("non proposé si ses nuits sont prises ou si le logement ne lit pas SuperHote ; cloisonnement entre espaces", async () => {
     const taken = await setup("add8", [...without(), other()]);
-    expect(await line(taken, EMPTY)).toMatchObject({ offer: null });
+    expect(await line(taken, EMPTY)).toMatchObject({ offer: { kind: "BLOCKED", blockers: [{ externalId: "3101" }] } });
     expect(await code(add(taken))).toMatch(/^CONFLICT/);
     const p = await absent("add9"), stranger = await makeTenant("add9b");
     expect(await code(confirmStatementAmounts(stranger.actor, p.id, "BOOKING", EMPTY, 3582, 43382, true))).toMatch(/^NOT_FOUND/);
@@ -585,5 +585,187 @@ describe("séjour absent de la source", () => {
     await db.update(schema.reservations).set({ source: "PRICELABS" }).where(and(eq(schema.reservations.propertyId, p.id), eq(schema.reservations.source, "SUPERHOTE")));
     await removeConfirmation(p.actor, p.id, await idOf(p, EMPTY, "ADDED"));
     expect(await line(p, EMPTY)).toMatchObject({ offer: null });
+  });
+});
+
+describe("fiche « Direct » qui est le même séjour", () => {
+  /** La saisie « Direct » faite à la main chez la source pour le séjour Booking, aux mêmes dates. */
+  const copy = (patch: Partial<Raw> = {}): Raw => ({ ...real(), id: "3201", external_id: "SH3201", platform_name: "Direct", total_price: 400, host_payout: 400, price_details: [], host_fees: [], ...patch });
+  const copied = (name: string) => setup(name, [...without(), copy()]);
+  const direct = async (p: P) => (await db.select().from(schema.reservations).where(and(eq(schema.reservations.propertyId, p.id), eq(schema.reservations.externalId, "3201"))))[0];
+  const replacing = { externalId: "3201", amountCents: 40000, sameStay: true };
+  const replace = (p: P, over: Partial<typeof replacing> | null = {}) => confirmStatementAmounts(p.actor, p.id, "BOOKING", EMPTY, 3582, 43382, true, over === null ? null : { ...replacing, ...over });
+  /** Hébergement compté sur les deux nuits : la fiche (40000) ou l'ajout (39800), jamais les deux. */
+  const expectCounted = async (p: P, who: "fiche" | "relevé") => {
+    expect(await counted(p)).toBe(who === "fiche" ? 40000 : 39800);
+    expect((await direct(p)).status).toBe(who === "fiche" ? "CONFIRMED" : "DUPLICATE");
+    expect(await stays(p)).toEqual(who === "fiche" ? [] : [ADDED]);
+  };
+
+  it("proposée avec la fiche nommée ; confirmée, la fiche sort des calculs et le séjour du relevé est compté une fois", async () => {
+    const p = await copied("rep1");
+    expect(await line(p, EMPTY)).toMatchObject({ offer: { kind: "ADD", replaces: { externalId: "3201", grossRoomCents: 40000, cleaningCents: null } } });
+    expect(await counted(p)).toBe(40000);
+    expect(await code(replace(p, null))).toMatch(/^CONFLICT/);
+    expect(await code(replace(p, { externalId: "9999" }))).toMatch(/^CONFLICT/);
+    expect(await code(replace(p, { amountCents: 39000 }))).toMatch(/^CONFLICT/);
+    expect(await code(replace(p, { sameStay: false }))).toMatch(/^INVALID: Cochez la case disant/);
+    await expectCounted(p, "fiche");
+    const history = await changes(p);
+    expect(await replace(p)).toEqual({ added: true, replaced: true });
+    await expectCounted(p, "relevé");
+    expect(await direct(p)).toMatchObject({ source: "SUPERHOTE", channel: "DIRECT", grossRoomCents: 40000 });
+    const v = await view(p);
+    expect(v.comparison.excluded).toContainEqual(expect.objectContaining({ reference: EMPTY, reason: "MONTANTS_REPRIS" }));
+    expect(v.confirmations.find((c) => c.reference === EMPTY)).toMatchObject({ kind: "ADDED", effect: "APPLIED", replaced: { externalId: "3201", amountCents: 40000, aside: true } });
+    expect((await events(p, "property.statement_amounts_confirmed"))[0].payload).toMatchObject({ added: true, replaced: { externalId: "3201", grossRoomCents: 40000 } });
+    expect(await changes(p)).toBe(history);
+  });
+
+  it("tient aux relectures, au webhook identique et à une recréation complète des réservations", async () => {
+    const p = await copied("rep2");
+    await replace(p);
+    for (const day of [2, 3]) expect(await read(p, dated([...without(), copy()], day))).toMatchObject({ created: 0, modified: 0, cancelled: 0, reactivated: 0 });
+    await expectCounted(p, "relevé");
+    await webhook(p, dated([copy()], 4)[0]);
+    await expectCounted(p, "relevé");
+    const rows = shReservations(map([...without(), copy()]), SOURCE_MODEL);
+    await withTenant(p.tenantId, (tx) => replaceReservations(tx, p.tenantId, p.id, rows, "SUPERHOTE"));
+    await expectCounted(p, "relevé");
+  });
+
+  it.each([["relecture", async (p: P, r: Raw) => void (await read(p, [...without(), r]))], ["webhook", async (p: P, r: Raw) => void (await webhook(p, r))]])(
+    "la fiche change à la source (%s) : elle reprend la main ; revenue telle quelle, le remplacement revient", async (name, apply) => {
+      const p = await copied(`rep3${name}`);
+      await replace(p);
+      await apply(p, dated([copy({ total_price: 450, host_payout: 450 })], 2)[0]);
+      expect([await counted(p), (await direct(p)).status, await stays(p)]).toEqual([45000, "CONFIRMED", []]);
+      expect((await view(p)).confirmations[0]).toMatchObject({ effect: "OVERLAP", replaced: { aside: false } });
+      // la ligne repropose le remplacement au nouveau montant
+      expect(await line(p, EMPTY)).toMatchObject({ offer: { replaces: { externalId: "3201", grossRoomCents: 45000 } } });
+      await apply(p, dated([copy()], 3)[0]);
+      await expectCounted(p, "relevé");
+    });
+
+  it("la fiche annulée à la source : le séjour du relevé reste compté, une seule fois", async () => {
+    const p = await copied("rep4");
+    await replace(p);
+    await webhook(p, dated([copy({ status_label: "CANCELLED" })], 2)[0]);
+    expect([await counted(p), (await direct(p)).status, await stays(p)]).toEqual([39800, "CANCELLED", [ADDED]]);
+    await removeConfirmation(p.actor, p.id, await idOf(p, EMPTY, "ADDED"));
+    expect([await counted(p), (await direct(p)).status]).toEqual([0, "CANCELLED"]);
+  });
+
+  it("la source transmet ensuite le vrai séjour : le sien est seul compté, la fiche reste écartée", async () => {
+    const p = await copied("rep5");
+    await replace(p);
+    await webhook(p, dated([real()], 2)[0]);
+    expect([await counted(p), (await direct(p)).status, await stays(p)]).toEqual([35300, "DUPLICATE", [["SUPERHOTE", "CONFIRMED", 35300]]]);
+  });
+
+  it("la source le transmet à 0 € : les montants passent sur sa réservation, la fiche reste écartée ; retirés, la fiche revient", async () => {
+    const p = await copied("rep6");
+    await replace(p);
+    await webhook(p, dated([empty()], 2)[0]);
+    expect([await counted(p), (await direct(p)).status, await stays(p)]).toEqual([39800, "DUPLICATE", [["SUPERHOTE", "CONFIRMED", 39800]]]);
+    expect((await view(p)).confirmations[0]).toMatchObject({ kind: "AMOUNTS", effect: "APPLIED", replaced: { aside: true } });
+    await removeConfirmation(p.actor, p.id, await idOf(p, EMPTY));
+    expect([await counted(p), (await direct(p)).status]).toEqual([40000, "CONFIRMED"]);
+  });
+
+  it("retiré à la demande, par une ligne qui change ou par le retrait du relevé : la fiche compte de nouveau", async () => {
+    const p = await copied("rep7");
+    await replace(p);
+    await removeConfirmation(p.actor, p.id, await idOf(p, EMPTY, "ADDED"));
+    await expectCounted(p, "fiche");
+    expect(await confirmed(p)).toEqual([]);
+    expect((await events(p, "property.statement_confirmation_removed"))[0].payload).toMatchObject({ replaced: { externalId: "3201" } });
+    await replace(p);
+    await importStatement(p.actor, p.id, doubleEncoded(BOOKING_CSV).replace("433.82", "443.82"), []);
+    await expectCounted(p, "fiche");
+    await importStatement(p.actor, p.id, doubleEncoded(BOOKING_CSV), []);
+    await replace(p);
+    await removeStatement(p.actor, p.id, "BOOKING");
+    await expectCounted(p, "fiche");
+  });
+
+  it("transmis en partie (taxe sans les nuits) puis retiré : la fiche compte de nouveau, seule", async () => {
+    const p = await copied("rep9");
+    await replace(p);
+    await webhook(p, dated([{ ...real(), price_details: [{ type: "city_tax", label: "Taxe de séjour", total: 35.82 }], total_price: 35.82, host_payout: 0, host_fees: [] }], 2)[0]);
+    expect([await counted(p), (await direct(p)).status]).toEqual([39800, "DUPLICATE"]);
+    await removeConfirmation(p.actor, p.id, await idOf(p, EMPTY));
+    expect([await counted(p), (await direct(p)).status]).toEqual([40000, "CONFIRMED"]);
+    expect((await db.select().from(schema.reservationNights).where(and(eq(schema.reservationNights.propertyId, p.id), inArray(schema.reservationNights.night, ["2026-06-25", "2026-06-26"])))).length).toBe(2);
+  });
+
+  it("une seconde fiche aux mêmes dates ne remplace pas la première : elle est comptée, rien n'est perdu", async () => {
+    const p = await copied("rep10");
+    await replace(p);
+    const second = copy({ id: "3202", external_id: "SH3202", total_price: 410, host_payout: 410 });
+    await webhook(p, dated([second], 2)[0]);
+    expect([await counted(p), (await direct(p)).status, await stays(p)]).toEqual([41000, "DUPLICATE", []]);
+    const offer = (await line(p, EMPTY))!.offer;
+    expect(offer).toMatchObject({ kind: "BLOCKED", reason: "CONFIRMATION" });
+    expect(offer!.kind === "BLOCKED" && offer!.blockers.map((b) => b.externalId).sort()).toEqual(["3201", "3202"]);
+    expect(await code(replace(p, { externalId: "3202", amountCents: 41000 }))).toMatch(/^CONFLICT/);
+    expect(await counted(p)).toBe(41000);
+    await removeConfirmation(p.actor, p.id, await idOf(p, EMPTY, "ADDED"));
+    expect([await counted(p), (await direct(p)).status]).toEqual([41000, "DUPLICATE"]);
+    expect((await events(p, "property.statement_confirmation_removed"))[0].summary).toContain("3201 ne compte pas");
+    expect(await line(p, EMPTY)).toMatchObject({ offer: { kind: "BLOCKED", reason: "OCCUPIED" } });
+    // la seconde annulée, la première revient
+    await webhook(p, dated([{ ...second, status_label: "CANCELLED" }], 3)[0]);
+    await expectCounted(p, "fiche");
+  });
+
+  const MOVED = { checkin: "2027-03-10", checkout: "2027-03-12" };
+  /** Hébergement compté de la fiche et du séjour du relevé, quelles que soient les dates. */
+  const everywhere = async (p: P) => sum((await db.select({ n: schema.reservationNights }).from(schema.reservationNights).innerJoin(schema.reservations, eq(schema.reservations.id, schema.reservationNights.reservationId))
+    .where(and(eq(schema.reservations.propertyId, p.id), inArray(schema.reservations.externalId, ["3201", "2012", `releve:BOOKING:${EMPTY}`])))).map((x) => x.n));
+
+  it.each<[string, (p: P, r: Raw) => Promise<unknown>]>([["relecture", (p, r) => read(p, [...without(), r])], ["webhook", (p, r) => webhook(p, r)]])(
+    "la fiche déplacée hors des nuits (%s) : elle seule compte pour ce séjour, jamais deux fois", async (name, apply) => {
+      const p = await copied(`rep11${name}`);
+      await replace(p);
+      await apply(p, dated([copy({ total_price: 450, host_payout: 450 })], 2)[0]);
+      await apply(p, dated([copy(MOVED)], 3)[0]);
+      expect([await everywhere(p), (await direct(p)).status, await stays(p)]).toEqual([40000, "CONFIRMED", []]);
+      expect(await line(p, EMPTY)).toMatchObject({ offer: { kind: "BLOCKED", reason: "CONFIRMATION", blockers: [{ externalId: "3201" }] } });
+      expect(await code(replace(p))).toMatch(/^CONFLICT/);
+      expect(await code(add(p))).toMatch(/^CONFLICT/);
+      expect(await everywhere(p)).toBe(40000);
+      await apply(p, dated([copy()], 4)[0]);
+      await expectCounted(p, "relevé");
+      expect(await everywhere(p)).toBe(39800);
+    });
+
+  it("montants passés sur la réservation à 0 € de la source, puis fiche déplacée : la reprise se suspend", async () => {
+    const p = await copied("rep12");
+    await replace(p);
+    await webhook(p, dated([empty()], 2)[0]);
+    expect(await everywhere(p)).toBe(39800);
+    await webhook(p, dated([copy(MOVED)], 3)[0]);
+    expect([await everywhere(p), await counted(p), (await direct(p)).status]).toEqual([40000, 0, "CONFIRMED"]);
+    expect(await line(p, EMPTY)).toMatchObject({ offer: null });
+    expect(await code(takeOver(p))).toMatch(/^CONFLICT/);
+    await webhook(p, dated([copy()], 4)[0]);
+    expect([await everywhere(p), await counted(p), (await direct(p)).status]).toEqual([39800, 39800, "DUPLICATE"]);
+  });
+
+  it("la fiche annulée puis rétablie telle quelle : son historique la dit doublon, comme elle est enregistrée", async () => {
+    const p = await copied("rep13");
+    await replace(p);
+    await webhook(p, dated([copy({ status_label: "CANCELLED" })], 2)[0]);
+    await webhook(p, dated([copy()], 3)[0]);
+    await expectCounted(p, "relevé");
+    const history = await db.select().from(schema.reservationChanges).where(and(eq(schema.reservationChanges.propertyId, p.id), eq(schema.reservationChanges.externalId, "3201"))).orderBy(schema.reservationChanges.occurredAt);
+    expect(history.map((h) => (h.after as { status: string }).status)).toEqual(["CONFIRMED", "CANCELLED", "DUPLICATE"]);
+  });
+
+  it("cloisonnement : un autre espace ne remplace rien", async () => {
+    const p = await copied("rep8"), stranger = await makeTenant("rep8b");
+    expect(await code(confirmStatementAmounts(stranger.actor, p.id, "BOOKING", EMPTY, 3582, 43382, true, replacing))).toMatch(/^NOT_FOUND/);
+    await expectCounted(p, "fiche");
   });
 });
