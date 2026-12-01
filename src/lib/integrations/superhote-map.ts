@@ -50,6 +50,8 @@ export type ShReservation = {
   id: string; externalId: string | null; rentalId: string; channel: ShChannel; platformName: string | null; checkIn: ISODate; checkOut: ISODate; nights: number; canceled: boolean; bookedAt: ISODate | null; /** `updated_at` SuperHote (ISO), null si absent : sert à ignorer un événement plus ancien que l'état connu. */ updatedAt: string | null;
   /** Montants (centimes), null = non transmis. `total_price` : payé par le voyageur ; `host_payout` : net versé à l'hôte. */
   totalCents: number | null; hostPayoutCents: number | null; cityTaxCents: number | null; cleaningCents: number | null;
+  /** Réduction accordée au voyageur et payée par Airbnb (centimes, positive) : absente de `total_price`, mais due à l'hôte. 0 = aucune reconnue. */
+  platformDiscountCents: number;
   /** Somme des lignes retenues à l'hôte (`host_fees`, en valeur absolue : frais de plateforme + TVA hôte) ; null = lignes absentes de la réponse. */
   hostFeesCents: number | null; feeLines: ShFeeLine[];
 };
@@ -69,6 +71,28 @@ const totalHostFees = (feeLines: ShFeeLine[]): number => {
   const total = feeLines.filter((l) => l.type === "host_platform_commission");
   return (total.length ? total : feeLines).reduce((a, l) => a + Math.abs(l.cents), 0);
 };
+/** Écart d'arrondi admis entre le versement et la ligne de réduction. */
+const PAYOUT_TOLERANCE_CENTS = 2;
+/**
+ * Réduction payée par Airbnb (« Réduction financée par Airbnb », constatée sur l'écran SuperHote et le relevé Airbnb d'une réservation réelle ;
+ * forme exacte dans l'API à confirmer) : la ligne négative de `price_details` diminue `total_price`, mais l'hôte est payé comme sans elle.
+ * La documentation ne lui donne pas de type : elle est reconnue par les montants, quand versement + frais hôte + taxe de séjour dépassent le total
+ * d'une ligne négative (ou de la somme de plusieurs). Une remise accordée par l'hôte baisse aussi son versement : elle ne remplit pas cette égalité.
+ * Rien n'est ajouté si un montant est inconnu (frais hôte absents, vides, nuls ou illisibles compris) ou si une taxe de séjour n'est pas notée
+ * reversée par Airbnb : elle pourrait être comprise dans le versement, et l'égalité ne prouverait plus rien.
+ */
+const platformDiscount = (details: any[], isCityTax: (l: any) => boolean, total: number | null, payout: number | null, hostFeeLines: unknown[], hostFeesCents: number | null, cityTax: number | null): number => {
+  if (total === null || payout === null || cityTax === null) return 0;
+  if (hostFeesCents === null || hostFeesCents <= 0 || hostFeeLines.some((l: any) => cents(l?.total) === null)) return 0;
+  if (details.some((l) => isCityTax(l) && !String(l?.type ?? "").includes("remitted_by_airbnb"))) return 0;
+  const excess = payout + hostFeesCents + cityTax - total;
+  // toutes les sommes possibles des lignes de remise (dix au plus) ; la plus proche de l'excédent est retenue
+  const sums = details.filter((l) => !isCityTax(l)).map((l) => cents(l?.total) ?? 0).filter((c) => c < 0).slice(0, 10).reduce<number[]>((acc, c) => acc.concat(acc.map((s) => s - c)), [0]);
+  const best = sums.reduce((a, s) => (Math.abs(s - excess) < Math.abs(a - excess) ? s : a), 0);
+  return best > PAYOUT_TOLERANCE_CENTS && Math.abs(best - excess) <= PAYOUT_TOLERANCE_CENTS ? best : 0;
+};
+/** Montant sur lequel porte la rémunération de l'hôte : payé par le voyageur, plus la réduction payée par Airbnb, hors taxe de séjour. */
+export const hostBaseCents = (r: Pick<ShReservation, "totalCents" | "platformDiscountCents" | "cityTaxCents">): number => (r.totalCents ?? 0) + r.platformDiscountCents - (r.cityTaxCents ?? 0);
 export function mapReservation(r: any): ShReservation | null {
   if (r?.id === undefined || r.id === null || !r.checkin || !r.checkout) return null;
   const label = String(r.status_label ?? "").toUpperCase();
@@ -80,22 +104,25 @@ export function mapReservation(r: any): ShReservation | null {
   const taxes = details.filter(isCityTax).map((l) => cents(l.total));
   const cityTax = details.length === 0 || taxes.includes(null) ? null : taxes.reduce<number>((a, c) => a + c!, 0);
   const feeLines: ShFeeLine[] = fees.map((l) => ({ type: String(l?.type ?? ""), label: String(l?.label ?? ""), cents: cents(l?.total) ?? 0, vatRate: Number.isFinite(Number(l?.vat_rate)) && l?.vat_rate !== null && l?.vat_rate !== undefined ? Number(l.vat_rate) : null }));
+  const channel = mapPlatform(r.platform_name), totalCents = cents(r.total_price), hostPayoutCents = cents(r.host_payout);
+  // SuperHote renvoie les lignes `host_fees` en montants POSITIFS (54.24 = frais retenus) ; la valeur absolue couvre aussi un éventuel signe négatif
+  const hostFeesCents = Array.isArray(r.host_fees) ? totalHostFees(feeLines) : null;
   return {
     id: String(r.id), externalId: r.external_id !== undefined && r.external_id !== null && r.external_id !== "" ? String(r.external_id) : null, rentalId: String(r.rental_id ?? ""),
-    channel: mapPlatform(r.platform_name), platformName: typeof r.platform_name === "string" ? r.platform_name : null,
+    channel, platformName: typeof r.platform_name === "string" ? r.platform_name : null,
     checkIn: String(r.checkin).slice(0, 10), checkOut: String(r.checkout).slice(0, 10), nights: Number(r.nights) || 0,
     canceled: !!r.canceled_at || label.startsWith("CANCEL") || label === "NO_SHOW", bookedAt: typeof (r.booked_at ?? r.created_at) === "string" ? String(r.booked_at ?? r.created_at).slice(0, 10) : null,
     updatedAt: typeof r.updated_at === "string" && !Number.isNaN(Date.parse(r.updated_at)) ? r.updated_at : null,
-    totalCents: cents(r.total_price), hostPayoutCents: cents(r.host_payout), cityTaxCents: cityTax, cleaningCents: sumOf((l) => l?.type === "cleaning_fee"),
-    // SuperHote renvoie les lignes `host_fees` en montants POSITIFS (54.24 = frais retenus) ; la valeur absolue couvre aussi un éventuel signe négatif
-    hostFeesCents: Array.isArray(r.host_fees) ? totalHostFees(feeLines) : null, feeLines,
+    totalCents, hostPayoutCents, cityTaxCents: cityTax, cleaningCents: sumOf((l) => l?.type === "cleaning_fee"),
+    platformDiscountCents: channel === "AIRBNB" ? platformDiscount(details, isCityTax, totalCents, hostPayoutCents, fees, hostFeesCents, cityTax) : 0,
+    hostFeesCents, feeLines,
   };
 }
 
 export type ObservedCommission = { pct: number; n: number; from: ISODate; to: ISODate; excluded: number };
 /**
  * Taux de commission réellement retenus par les plateformes, lus chez SuperHote (source de vérité des réservations).
- * Taux = total des lignes `host_fees` ÷ montant payé hors taxe de séjour (la commission ne porte pas sur la taxe de séjour).
+ * Taux = total des lignes `host_fees` ÷ montant payé hors taxe de séjour, réduction payée par Airbnb réintégrée (`hostBaseCents` ; la commission ne porte pas sur la taxe de séjour).
  * Les lignes `host_fees` sont explicites (frais de plateforme, TVA hôte) : le versement n'est PAS utilisé comme contrôle, car il retire aussi d'autres montants
  * (sur Booking, environ 1 % de plus que total − taxe − commission). Seul un taux supérieur à `maxPct` (40 %) est jugé invraisemblable : la réservation est écartée et comptée (`excluded`).
  */
@@ -103,8 +130,8 @@ export function observedCommission(rows: ShReservation[], maxPct = 40): Partial<
   const out: Partial<Record<"AIRBNB" | "BOOKING", ObservedCommission>> = {};
   for (const ch of ["AIRBNB", "BOOKING"] as const) {
     const live = rows.filter((r) => !r.canceled && r.channel === ch && (r.hostFeesCents ?? 0) > 0 && (r.totalCents ?? 0) > 0);
-    const ok = live.filter((r) => r.hostFeesCents! / (r.totalCents! - (r.cityTaxCents ?? 0)) <= maxPct / 100 && r.totalCents! - (r.cityTaxCents ?? 0) > 0);
-    const base = ok.reduce((a, r) => a + r.totalCents! - (r.cityTaxCents ?? 0), 0);
+    const ok = live.filter((r) => r.hostFeesCents! / hostBaseCents(r) <= maxPct / 100 && hostBaseCents(r) > 0);
+    const base = ok.reduce((a, r) => a + hostBaseCents(r), 0);
     if (ok.length === 0 || base <= 0) continue;
     const days = ok.map((r) => r.checkIn).sort();
     out[ch] = { pct: Math.round((ok.reduce((a, r) => a + r.hostFeesCents!, 0) / base) * 1000) / 10, n: ok.length, from: days[0], to: days[days.length - 1], excluded: live.length - ok.length };
@@ -120,7 +147,7 @@ export type ObservedPaymentFee = { pct: number; n: number; from: ISODate; to: IS
  */
 export function observedPaymentFee(rows: ShReservation[], maxPct = 5): ObservedPaymentFee | null {
   const ok = rows.filter((r) => !r.canceled && r.channel === "BOOKING" && (r.hostFeesCents ?? 0) > 0 && (r.totalCents ?? 0) > 0 && r.hostPayoutCents !== null).map((r) => {
-    const base = r.totalCents! - (r.cityTaxCents ?? 0);
+    const base = hostBaseCents(r);
     return { r, base, gap: base - r.hostFeesCents! - r.hostPayoutCents! };
   }).filter((x) => x.base > 0 && x.gap > 0 && x.gap / x.base <= maxPct / 100);
   if (ok.length === 0) return null;

@@ -24,7 +24,7 @@ US-001 · blueprint §8.1. SuperHote fait foi pour les réservations et leurs mo
 
 `reservation.gross_room` · reservations.gross_room_cents · type Resa / PlReservation
 
-Revenu d'hébergement après remise, avant commission et frais de paiement. SuperHote : total payé par le voyageur − taxe de séjour − ménage.
+Revenu d'hébergement après remise de l'hôte, avant commission et frais de paiement. SuperHote : total payé par le voyageur + réduction payée par Airbnb − taxe de séjour − ménage.
 
 Signe : Plancher à 0 si ménage + taxe dépassent le total.
 
@@ -55,7 +55,7 @@ Signe : Stockée en valeur positive et soustraite du brut.
 - Réserve : SuperHote renvoie ces lignes en positif sur l'API réelle (16/11/2026, superhote-map.ts) ; la page https://docs.superhote.com/api-v2 consultée le 19/11/2026 les dit « généralement négatives » : le code prend la valeur absolue.
 - Réserve : Une valeur estimée est marquée en base (`reservations.commission_estimated`, US-054) ; null sur une ligne pas encore relue : origine inconnue.
 - Réserve : Repli PriceLabs : `ota_commission` quand il est > 0 (souvent 0 chez PriceLabs, donc estimée).
-- Réserve : Base : le taux observé se calcule sur total − taxe de séjour (ménage compris), le taux déclaré s'applique au brut hors ménage.
+- Réserve : Base : le taux observé se calcule sur total − taxe de séjour (ménage compris, réduction payée par Airbnb réintégrée), le taux déclaré s'applique au brut hors ménage.
 
 ### Frais de paiement (réservation)
 
@@ -75,6 +75,8 @@ Booking.com : écart de versement (total − taxe de séjour − commission − 
 |---|---|---|---|---|---|---|---|---|---|---|
 | Total payé par le voyageur (`total_price`) | `totalCents` | SuperHote | lu | inclus | **inconnu** | inclus | inclus | inclus | ≥ 0 | à confirmer |
 | Versement net à l'hôte (`host_payout`) | `hostPayoutCents` | SuperHote | lu | **inconnu** | **inconnu** | **inconnu** | exclu | **inconnu** | ≥ 0 | à confirmer |
+| Réduction payée par Airbnb | `platformDiscountCents`, `PAYOUT_TOLERANCE_CENTS` | SuperHote | calculé | exclu | **inconnu** | **inconnu** | inclus | **inconnu** | ≥ 0 | à confirmer |
+| Base de rémunération de l'hôte | `hostBaseCents` | SuperHote | calculé | exclu | **inconnu** | inclus | inclus | inclus | signé | à confirmer |
 | Taxe de séjour (réservation) | `cityTaxCents`, `city_tax_cents` | SuperHote | lu | inclus | — | — | — | — | ≥ 0 | établi |
 | Retenues à l'hôte (`host_fees`) | `hostFeesCents` | SuperHote | lu | — | inclus | — | — | — | ≥ 0 | établi |
 | Prix de calendrier SuperHote (`price`) | `fetchPublishedPriceCents`, `DEFAULT_TOLERANCE_CENTS` | SuperHote | lu | **inconnu** | **inconnu** | **inconnu** | inclus | inclus | ≥ 0 | à confirmer |
@@ -100,6 +102,26 @@ Net versé à l'hôte, après retenues de la plateforme.
 
 - Réserve : Circularité : les frais de paiement sont DÉDUITS de l'écart entre ce versement et le total ; on ne peut donc pas s'en servir pour les établir. L'exclusion de la commission vient de la documentation SuperHote, pas d'une lecture.
 - Réserve : Sur Booking, retire environ 1 % de plus que total − taxe − commission : ce n'est pas un contrôle de la commission.
+
+### Réduction payée par Airbnb
+
+`superhote.platform_discount` · ShReservation.platformDiscountCents (non stocké ; ajouté à reservations.gross_room_cents)
+
+Réduction accordée au voyageur et payée par Airbnb : retirée de `total_price`, mais pas du versement de l'hôte. Reconnue quand versement + frais hôte + taxe de séjour dépassent le total du montant d'une ligne négative de `price_details` (ou de la somme de plusieurs), à `PAYOUT_TOLERANCE_CENTS` près. Une remise accordée par l'hôte n'est pas réintégrée.
+
+Signe : 0 = aucune réduction reconnue.
+
+- Réserve : Airbnb seulement : aucun cas Booking.com constaté.
+- Réserve : Versement, frais hôte (absents, vides, nuls ou illisibles), taxe de séjour ou total inconnus, ou taxe de séjour non notée reversée par Airbnb : rien n'est ajouté ; un écart de plus de 1 % reste alors visible au rapprochement.
+- Réserve : La documentation SuperHote ne donne pas de type à cette ligne ; elle n'est donc pas reconnue par son libellé.
+
+### Base de rémunération de l'hôte
+
+`superhote.host_base` · hostBaseCents (superhote-map.ts, non stocké)
+
+Total payé par le voyageur + réduction payée par Airbnb − taxe de séjour : base de l'hébergement (ménage retiré) et des taux de commission et de frais de paiement observés.
+
+Signe : Un total ou une taxe inconnus comptent 0 : les appelants écartent ces réservations ou plancher à 0.
 
 ### Taxe de séjour (réservation)
 
@@ -641,13 +663,15 @@ Signe : Positif = le montant de gauche dépasse celui de droite.
 
 ## À confirmer
 
-49 montants sur 55 ont au moins une inclusion non établie. Aucune valeur n'est supposée : tant qu'ils restent inconnus, toute décision qui en dépend devra demander une validation humaine (US-003, pas encore implémenté).
+51 montants sur 57 ont au moins une inclusion non établie. Aucune valeur n'est supposée : tant qu'ils restent inconnus, toute décision qui en dépend devra demander une validation humaine (US-003, pas encore implémenté).
 
 - TVA : SuperHote ne dit pas si `total_price` est TTC. Lire `vat_rate` des lignes `price_details` sur des réservations réelles. — `reservation.gross_room`
 - TVA sur le ménage : lire `vat_rate` de la ligne `cleaning_fee` sur des réservations réelles. — `reservation.cleaning`
 - TVA sur les frais de paiement : non établie. Un taux de frais de paiement Airbnb est aussi à confirmer, il est supposé nul. — `reservation.payment_fee`
 - TVA : non précisée par la documentation SuperHote. — `superhote.total_price`
 - Taxe de séjour, ménage, frais de paiement et TVA : non établis. Comparer Comparer `host_payout` à `total_price` sur une réservation sans commission ni taxe. — `superhote.host_payout`
+- Constaté sur une réservation réelle (01/12/2026) à partir de l'écran SuperHote et du relevé Airbnb ; confirmer à la relecture que l'API transmet la ligne et le versement sous cette forme. — `superhote.platform_discount`
+- Hérite des réserves de `superhote.total_price` et `superhote.platform_discount`. — `superhote.host_base`
 - Taxe, TVA, ménage : non précisés par SuperHote. Comparer à ce qu'affiche chaque canal pour la même nuit. — `superhote.calendar_price`
 - La documentation PriceLabs (Customer API) ne dit pas si les prix incluent taxe de séjour, TVA ou ménage. À lever par un cas concret : comparer le prix d'une nuit à ce que voit le voyageur sur le canal. — `price.engine`, `price.recommended`, `price.sent`, `price.published_estimate`, `price.shown_in_calendar`, `price.published_actual`, `price.night_in_action`, `strategy.base_price`, `strategy.min_price`, `strategy.max_price`, `price.display_euros`, `price.shown_night`, `sim.sold_nightly`, `kpi.avg_free_price`
 - Taxes, TVA et ménage non précisés par PriceLabs pour les données de voisinage. — `market.adr`

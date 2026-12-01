@@ -76,7 +76,7 @@ export const MONEY_DICTIONARY: MoneyField[] = [
   f({
     id: "reservation.gross_room", label: "Hébergement brut d'une réservation", names: ["grossRoomCents", "gross_room_cents"], group: "RESERVATION",
     location: "reservations.gross_room_cents · type Resa / PlReservation", sources: ["SUPERHOTE", "PRICELABS", "DEMO"], derivation: "DERIVED",
-    definition: "Revenu d'hébergement après remise, avant commission et frais de paiement. SuperHote : total payé par le voyageur − taxe de séjour − ménage.",
+    definition: "Revenu d'hébergement après remise de l'hôte, avant commission et frais de paiement. SuperHote : total payé par le voyageur + réduction payée par Airbnb − taxe de séjour − ménage.",
     taxes: { cityTax: EXC, vat: UNK }, fees: { cleaning: EXC, commission: INC, paymentFee: INC }, currency: "EUR", sign: "NON_NEGATIVE", signNote: "Plancher à 0 si ménage + taxe dépassent le total.", nullable: false,
     caveats: [
       "Taxe et ménage ne sont exclus que si SuperHote fournit la ligne `city_tax` / `cleaning_fee` : une ligne absente est comptée 0, et le brut les contient alors (superhote-reservations.ts, `?? 0`).",
@@ -102,7 +102,7 @@ export const MONEY_DICTIONARY: MoneyField[] = [
       "SuperHote renvoie ces lignes en positif sur l'API réelle (16/11/2026, superhote-map.ts) ; la page https://docs.superhote.com/api-v2 consultée le 19/11/2026 les dit « généralement négatives » : le code prend la valeur absolue.",
       "Une valeur estimée est marquée en base (`reservations.commission_estimated`, US-054) ; null sur une ligne pas encore relue : origine inconnue.",
       "Repli PriceLabs : `ota_commission` quand il est > 0 (souvent 0 chez PriceLabs, donc estimée).",
-      "Base : le taux observé se calcule sur total − taxe de séjour (ménage compris), le taux déclaré s'applique au brut hors ménage.",
+      "Base : le taux observé se calcule sur total − taxe de séjour (ménage compris, réduction payée par Airbnb réintégrée), le taux déclaré s'applique au brut hors ménage.",
     ],
   }),
   f({
@@ -129,6 +129,21 @@ export const MONEY_DICTIONARY: MoneyField[] = [
     taxes: { cityTax: UNK, vat: UNK }, fees: { cleaning: UNK, commission: EXC, paymentFee: UNK }, currency: "EUR", sign: "NON_NEGATIVE", nullable: true,
     caveats: ["Circularité : les frais de paiement sont DÉDUITS de l'écart entre ce versement et le total ; on ne peut donc pas s'en servir pour les établir. L'exclusion de la commission vient de la documentation SuperHote, pas d'une lecture.", "Sur Booking, retire environ 1 % de plus que total − taxe − commission : ce n'est pas un contrôle de la commission."],
     toVerify: "Taxe de séjour, ménage, frais de paiement et TVA : non établis. Comparer Comparer `host_payout` à `total_price` sur une réservation sans commission ni taxe.",
+  }),
+  f({
+    id: "superhote.platform_discount", label: "Réduction payée par Airbnb", names: ["platformDiscountCents", "PAYOUT_TOLERANCE_CENTS"], group: "SUPERHOTE_RAW",
+    location: "ShReservation.platformDiscountCents (non stocké ; ajouté à reservations.gross_room_cents)", sources: ["SUPERHOTE"], derivation: "DERIVED",
+    definition: "Réduction accordée au voyageur et payée par Airbnb : retirée de `total_price`, mais pas du versement de l'hôte. Reconnue quand versement + frais hôte + taxe de séjour dépassent le total du montant d'une ligne négative de `price_details` (ou de la somme de plusieurs), à `PAYOUT_TOLERANCE_CENTS` près. Une remise accordée par l'hôte n'est pas réintégrée.",
+    taxes: { cityTax: EXC, vat: UNK }, fees: { cleaning: UNK, commission: INC, paymentFee: UNK }, currency: "EUR", sign: "NON_NEGATIVE", signNote: "0 = aucune réduction reconnue.", nullable: false,
+    caveats: ["Airbnb seulement : aucun cas Booking.com constaté.", "Versement, frais hôte (absents, vides, nuls ou illisibles), taxe de séjour ou total inconnus, ou taxe de séjour non notée reversée par Airbnb : rien n'est ajouté ; un écart de plus de 1 % reste alors visible au rapprochement.", "La documentation SuperHote ne donne pas de type à cette ligne ; elle n'est donc pas reconnue par son libellé."],
+    toVerify: "Constaté sur une réservation réelle (01/12/2026) à partir de l'écran SuperHote et du relevé Airbnb ; confirmer à la relecture que l'API transmet la ligne et le versement sous cette forme.",
+  }),
+  f({
+    id: "superhote.host_base", label: "Base de rémunération de l'hôte", names: ["hostBaseCents"], group: "SUPERHOTE_RAW",
+    location: "hostBaseCents (superhote-map.ts, non stocké)", sources: ["SUPERHOTE"], derivation: "DERIVED",
+    definition: "Total payé par le voyageur + réduction payée par Airbnb − taxe de séjour : base de l'hébergement (ménage retiré) et des taux de commission et de frais de paiement observés.",
+    taxes: { cityTax: EXC, vat: UNK }, fees: { cleaning: INC, commission: INC, paymentFee: INC }, currency: "EUR", sign: "SIGNED", signNote: "Un total ou une taxe inconnus comptent 0 : les appelants écartent ces réservations ou plancher à 0.", nullable: false,
+    toVerify: "Hérite des réserves de `superhote.total_price` et `superhote.platform_discount`.",
   }),
   f({
     id: "superhote.city_tax", label: "Taxe de séjour (réservation)", names: ["cityTaxCents", "city_tax_cents"], group: "SUPERHOTE_RAW",

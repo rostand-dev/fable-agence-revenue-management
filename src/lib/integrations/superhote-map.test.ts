@@ -105,6 +105,53 @@ describe("montants d'une réservation", () => {
   });
 });
 
+describe("réduction payée par Airbnb", () => {
+  // valeurs inventées : 300 de nuits + 50 de ménage + 12,60 de taxe − 8,40 de réduction = 354,20 payés ; l'hôte reçoit 350 − 65,09 = 284,91
+  const promo = (label: string, total: number) => ({ type: "other", label, total });
+  const airbnbFunded = (o: any = {}) => money({ total_price: 354.2, price_details: [...money().price_details, promo("Réduction financée par Airbnb", -8.4)], ...o });
+  const money = (o: any = {}) => resa({ id: "70000011", total_price: 362.6, host_payout: 284.91, price_details: [{ type: "night", total: 300 }, { type: "cleaning_fee", total: 50 }, { type: "guest_exclusive_tax_remitted_by_airbnb", total: 12.6 }], host_fees: [{ type: "host_platform_commission", total: 65.09 }], ...o });
+  const discountOf = (o: any) => mapReservation(airbnbFunded(o))!.platformDiscountCents;
+  it("reconnue quand le versement est calculé comme sans elle, quel que soit son libellé", () => {
+    expect(discountOf({})).toBe(840);
+    expect(discountOf({ price_details: [...money().price_details, promo("autre libellé", -8.4)] })).toBe(840);
+    expect(discountOf({ host_payout: 284.93 })).toBe(840); // arrondi : 2 centimes admis…
+    expect(discountOf({ host_payout: 284.94 })).toBe(0); // … pas 3
+    expect(discountOf({ canceled_at: "2026-11-01T00:00:00Z", host_payout: 100 })).toBe(0);
+  });
+  it("une remise accordée par l'hôte (versement diminué) reste déduite", () => {
+    expect(discountOf({ host_payout: 276.51 })).toBe(0);
+  });
+  it("remise de l'hôte et réduction Airbnb sur la même réservation : seule la seconde est réintégrée", () => {
+    // 30 de remise hôte (versement 254,91) et 8,40 payés par Airbnb
+    expect(discountOf({ total_price: 324.2, host_payout: 254.91, price_details: [...money().price_details, promo("Remise semaine", -30), promo("Réduction financée par Airbnb", -8.4)] })).toBe(840);
+    // deux lignes de montants voisins : la plus proche de l'excédent
+    expect(discountOf({ total_price: 345.78, price_details: [...money().price_details, promo("a", -8.4), promo("b", -8.42)], host_payout: 276.49 })).toBe(840);
+    expect(discountOf({ total_price: 345.78, price_details: [...money().price_details, promo("a", -8.4), promo("b", -8.42)], host_payout: 276.51 })).toBe(842);
+    // deux lignes payées par Airbnb : leur somme
+    expect(discountOf({ total_price: 349.2, price_details: [...money().price_details, promo("a", -8.4), promo("b", -5)] })).toBe(1340);
+  });
+  it("rien n'est ajouté sans ligne négative du même montant, hors Airbnb, ou si un montant est inconnu", () => {
+    expect(discountOf({ price_details: money().price_details })).toBe(0);
+    expect(discountOf({ host_payout: 290 })).toBe(0);
+    expect(discountOf({ platform_name: "Booking.com" })).toBe(0);
+    for (const o of [{ host_payout: null }, { total_price: null }, { host_fees: undefined }]) expect(discountOf(o), JSON.stringify(o)).toBe(0);
+    expect(discountOf({ price_details: [{ type: "city_tax" }, promo("x", -8.4)] })).toBe(0);
+    // frais hôte vides, nuls ou illisibles : inconnus, jamais zéro
+    for (const host_fees of [[], [{ type: "host_platform_commission", total: 0 }], [{ type: "host_platform_commission", total: 65.09 }, { type: "x", total: "n/c" }]]) expect(discountOf({ host_fees, host_payout: 350 }), JSON.stringify(host_fees)).toBe(0);
+  });
+  it("taxe de séjour non notée reversée par Airbnb : rien n'est ajouté (elle peut être dans le versement)", () => {
+    // versement taxe comprise et remise de l'hôte égale à la taxe : l'égalité serait trompeuse
+    expect(discountOf({ total_price: 350, host_payout: 284.91, price_details: [{ type: "night", total: 300 }, { type: "cleaning_fee", total: 50 }, { type: "city_tax", total: 12.6 }, promo("Remise", -12.6)] })).toBe(0);
+    expect(discountOf({ price_details: [{ type: "night", total: 300 }, { type: "cleaning_fee", total: 50 }, { type: "city_tax", total: 12.6 }, promo("Réduction", -8.4)] })).toBe(0);
+    // sans aucune taxe : l'égalité suffit
+    expect(discountOf({ total_price: 341.6, price_details: [{ type: "night", total: 300 }, { type: "cleaning_fee", total: 50 }, promo("Réduction", -8.4)] })).toBe(840);
+    expect(mapReservation(money())!.platformDiscountCents).toBe(0);
+  });
+  it("le taux de commission porte sur le montant réintégré (18,6 %)", () => {
+    expect(observedCommission([mapReservation(airbnbFunded())!]).AIRBNB?.pct).toBe(18.6);
+  });
+});
+
 describe("taux de commission relevé chez SuperHote", () => {
   it("(54,24 + 10,85) ÷ (362,60 − 12,60) = 18,6 %, avec la période", () => {
     expect(observedCommission([mapReservation(money())!]).AIRBNB).toEqual({ pct: 18.6, n: 1, from: "2026-10-05", to: "2026-10-05", excluded: 0 });
