@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import pg from "pg";
 import { httpCredentials } from "./helpers/env";
+import { waitReportDraft } from "./helpers/rapports";
 import { expectNoHorizontalOverflow } from "./helpers/layout";
 import { createRoleUser, deleteUser, hasDatabase } from "./helpers/roles";
 import { VERSION_COMPLETE } from "./helpers/view";
@@ -49,7 +50,7 @@ test("Rapport mensuel : préparer, refuser un nombre inventé, certifier, figé,
   await expectNoHorizontalOverflow(page, "liste des rapports");
   await page.getByLabel("Mois à rapporter").selectOption(monthValue(slot()));
   await page.getByRole("button", { name: "Préparer ou actualiser le rapport" }).click();
-  await expect(page.getByText("Rapport préparé")).toBeVisible();
+  await waitReportDraft(page, monthValue(slot()));
   await expect(myRow(page, "DRAFT").first()).toBeVisible();
 
   await myRow(page, "DRAFT").first().getByRole("link").click();
@@ -90,7 +91,7 @@ test("Rapport mensuel : préparer, refuser un nombre inventé, certifier, figé,
 
   // corriger : nouvelle version, la certifiée reste lisible et intacte
   await page.getByRole("button", { name: "Ouvrir une nouvelle version" }).click();
-  await expect(page.getByText("Rapport préparé")).toBeVisible();
+  await expect(page.getByText("Rapport préparé")).toBeVisible({ timeout: 30_000 });
   await page.goto("/rapports");
   const lignes = page.getByTestId("rapport-ligne");
   await expect(myRow(page, "CERTIFIED")).toHaveCount(1);
@@ -104,7 +105,7 @@ test("Rapport mensuel : un analyste lit sans pouvoir préparer ni certifier ; le
   await page.goto("/rapports");
   await page.getByLabel("Mois à rapporter").selectOption(monthValue(slot()));
   await page.getByRole("button", { name: "Préparer ou actualiser le rapport" }).click();
-  await expect(page.getByText("Rapport préparé")).toBeVisible();
+  await waitReportDraft(page, monthValue(slot()));
   const u = await createRoleUser("ANALYST", `rapport${info.project.name.replace(/\W/g, "")}${Date.now().toString(36)}`);
   try {
     await page.context().clearCookies();
@@ -134,7 +135,7 @@ test("Exports PDF et CSV d'un rapport certifié, historique filtré et exporté 
   await page.goto("/rapports");
   await page.getByLabel("Mois à rapporter").selectOption(monthValue(slot()));
   await page.getByRole("button", { name: "Préparer ou actualiser le rapport" }).click();
-  await expect(page.getByText("Rapport préparé")).toBeVisible();
+  await waitReportDraft(page, monthValue(slot()));
   await myRow(page, "DRAFT").first().getByRole("link").click();
   await page.waitForURL(/\/rapports\/rpt_/);
   const id = page.url().split("/rapports/")[1];

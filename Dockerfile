@@ -14,6 +14,11 @@ RUN npm run build && npm prune --omit=dev
 FROM node:22-slim AS run
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
+# Tâches en arrière-plan (revue, lectures SuperHote et PriceLabs, rapport, import de relevé), surchargeables par l'environnement du déploiement (Coolify) :
+# JOBS_POLL_INTERVAL_MS : intervalle (ms) de relecture de l'avancement par l'écran (250 à 60000) ;
+# JOBS_MAX_CONCURRENCY : tâches exécutées en même temps sur tout le serveur (1 à 20) ;
+# JOBS_TIMEOUT_SECONDS : secondes sans changement d'étape avant qu'une tâche soit déclarée en échec (10 à 86400).
+ENV JOBS_POLL_INTERVAL_MS=2000 JOBS_MAX_CONCURRENCY=2 JOBS_TIMEOUT_SECONDS=300
 RUN useradd -r -u 1001 app
 COPY --from=build --chown=app /app/node_modules ./node_modules
 COPY --from=build --chown=app /app/.next ./.next

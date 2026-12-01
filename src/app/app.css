@@ -755,3 +755,23 @@ html[data-splash="on"] .splash { display: block; }
 @keyframes write-slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
 @keyframes write-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .write-bar span { width: 100%; animation: write-pulse 1.8s ease-in-out infinite !important; animation-duration: 1.8s !important; } }
+
+/* Tâches en arrière-plan : bandeau de progression en tête de la page, collé sous les en-têtes quand on défile. Il prend sa place dans la page : il ne recouvre ni bouton ni barre d'action. */
+.jobs-panel { position: sticky; top: calc(var(--topbar-h, 0px) + var(--nav-h, 0px) + var(--crumbs-h, 0px)); z-index: 15; display: flex; flex-direction: column; gap: 8px; padding: 10px 16px; background: rgb(11 14 26 / 97%); border-bottom: 1px solid var(--line); }
+.job-card { padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 12px; background: rgb(18 22 38); }
+.job-title { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 14px; }
+.job-bar { height: 6px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.job-bar span { display: block; height: 100%; border-radius: 99px; background: var(--accent, currentColor); transition: width .4s ease; }
+.job-bar-wait { animation: job-pulse 1.4s ease-in-out infinite; }
+@keyframes job-pulse { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .job-bar-wait { animation: none; } .job-bar span { transition: none; } }
+.job-steps { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 4px; font-size: 13px; color: var(--quiet); }
+.job-steps li { display: flex; align-items: baseline; gap: 6px; }
+.job-steps li::before { content: "○"; flex: none; }
+.job-steps li[data-state="done"] { color: var(--ink); }
+.job-steps li[data-state="done"]::before { content: "✓"; }
+.job-steps li[data-state="current"] { color: var(--ink); font-weight: 600; }
+.job-steps li[data-state="current"]::before { content: "●"; }
+.job-help { margin: 8px 0 0; font-size: 12px; color: var(--quiet); }
+@media (max-width: 767px) { .jobs-panel { padding: 8px 12px; } }
+.job-queued { margin-left: auto; font-size: 12px; color: var(--quiet); }

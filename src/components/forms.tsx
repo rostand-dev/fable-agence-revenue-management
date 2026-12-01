@@ -3,6 +3,7 @@ import { startTransition, useActionState, useContext, useEffect, useId, useMemo,
 import { createPortal, requestFormReset, useFormStatus } from "react-dom";
 import { rememberSurroundings } from "@/lib/focus-after";
 import { navActive } from "@/lib/nav-progress";
+import { pokeJobs } from "./Jobs";
 import { isUnreachable, OFFLINE_CHECK_ERROR, OFFLINE_CHECK_TOAST, OFFLINE_ERROR, OFFLINE_TOAST, OFFLINE_WRITE_ERROR, OFFLINE_WRITE_TOAST } from "@/lib/network";
 import { isSubmitter, PENDING_DELAY_MS, SLOW_AFTER_MS, SLOW_LABEL, submitState } from "@/lib/pending";
 import type { Permission } from "@/lib/rbac";
@@ -18,7 +19,7 @@ import { useShowIntent, type Intent } from "./optimistic";
  * `note` : information à garder sous les yeux après une réussite ; elle reste dans le formulaire jusqu'à l'envoi suivant.
  * `undoable` : le geste réussi peut encore être annulé ; la notification le propose alors (si le formulaire porte `undo`).
  */
-export type FormState = { error?: string; ok?: string; note?: string; reauth?: boolean; field?: string; offline?: boolean; undoable?: boolean; proof?: string } | null;
+export type FormState = { error?: string; ok?: string; note?: string; reauth?: boolean; field?: string; offline?: boolean; undoable?: boolean; proof?: string; /** Une tâche en arrière-plan vient d'être lancée : l'écran en suit l'avancement. */ job?: boolean } | null;
 type ServerAction = (prev: FormState, fd: FormData) => Promise<FormState>;
 
 /** Sujet d'un geste annulable : le dossier ou l'alerte que désigne le formulaire. */
@@ -105,6 +106,7 @@ export function ActionForm({ action, children, hidden, style, className, id, res
       const key = subjectOf(hidden) ?? undefined;
       toast(undo && r.undoable ? { text: r.ok, key, action: { label: "Annuler", run: () => runUndo(undo, withProof(fd, r.proof), key) } } : { text: r.ok });
       refocus.current?.();
+      if (r.job) pokeJobs();
     }
     // formulaire disparu, rangé dans un menu refermé, ou page en train de changer (React applique alors le refus en même temps qu'il retire le formulaire) : le refus s'annonce
     else if (r?.error && (navActive() || !ref.current?.isConnected || ref.current.closest("details:not([open])"))) toast({ kind: "error", text: r.error });

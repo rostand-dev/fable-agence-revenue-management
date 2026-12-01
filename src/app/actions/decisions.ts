@@ -8,6 +8,7 @@ import * as D from "@/lib/services/decisions";
 import { runDailyReview } from "@/lib/services/review";
 import { seedDemo } from "@/lib/services/seed";
 import { askAgent } from "@/lib/services/chat";
+import { launch } from "@/lib/jobs/launch";
 
 /** `done` : message de réussite, ou ce que le formulaire doit savoir, composé à partir du résultat. */
 async function run<R>(fn: (actor: { id: string; name: string; tenantId: string; role: Role }) => Promise<R>, done?: string | ((result: R) => FormState)): Promise<FormState> {
@@ -38,7 +39,8 @@ export async function acknowledgeAlertAction(_: FormState, fd: FormData) { retur
 export async function unacknowledgeAlertAction(_: FormState, fd: FormData) { return refreshOnRefusal(await run((a) => D.unacknowledge(a, s(fd, "alertId")), "Alerte de nouveau à traiter.")); }
 export async function interruptStuckAction(_: FormState, fd: FormData) { return run((a) => D.interruptStuck(a, s(fd, "actionId")), "Action marquée comme interrompue."); }
 export async function reviewAction(_: FormState, __: FormData) {
-  return run(async (a) => { await D.requireDecide(a); const r = await runDailyReview(a.tenantId, "MANUAL"); return r; }, "Revue terminée.");
+  // la revue de tous les logements tourne en arrière-plan (components/Jobs) : le droit est vérifié ici, avant la mise en file
+  return run(async (a) => { await D.requireDecide(a); return launch({ tenantId: a.tenantId, userId: a.id, propertyId: null, type: "REVIEW" }); }, (r) => r);
 }
 export async function resetDemoAction(_: FormState, __: FormData) {
   const no = await refused(await requireUser(), "workspace.manage"); if (no) return no;

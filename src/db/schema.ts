@@ -789,6 +789,54 @@ export const executionAlerts = pgTable("execution_alerts", {
   uniqueIndex("execution_alerts_open_dedupe").on(t.tenantId, t.dedupeKey).where(sql`status <> 'RESOLVED'`),
 ]);
 
+/**
+ * Tâches en arrière-plan (retours visuels, PR 5) : revue, lectures SuperHote et PriceLabs, rapport, import de relevé.
+ * Le bouton enregistre la tâche et répond ; le processus Node la reprend, et la reprend après un redémarrage.
+ */
+export const backgroundJobs = pgTable("background_jobs", {
+  id: id(),
+  tenantId: text("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  /** Logement visé ; vide pour une revue de tous les logements. */
+  propertyId: text("property_id").references(() => properties.id, { onDelete: "cascade" }),
+  /** Personne qui a lancé la tâche : elle seule voit la progression et la notification de fin. */
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  /** REVIEW | SUPERHOTE_SYNC | PRICELABS_SYNC | REPORT | STATEMENT_IMPORT */
+  type: text("type").notNull(),
+  /** Ce qui distingue deux tâches du même type sur un même logement (le mois d'un rapport) ; vide sinon. */
+  scope: text("scope").notNull().default(""),
+  /** Libellé lisible, fixé au lancement (« Lecture PriceLabs · Châtillon »). */
+  label: text("label").notNull(),
+  /** QUEUED | RUNNING | SUCCEEDED | FAILED */
+  status: text("status").notNull().default("QUEUED"),
+  /** Étapes annoncées par le type de tâche, dans l'ordre. */
+  steps: jsonb("steps").$type<string[]>().notNull().default([]),
+  /** Étape en cours (indice dans `steps`) ; -1 tant que rien n'a démarré. */
+  stepIndex: integer("step_index").notNull().default(-1),
+  /** Paramètres propres au type (mois du rapport…). Pour un relevé : le texte du fichier, effacé à la fin. */
+  input: jsonb("input").$type<Record<string, unknown> | null>(),
+  /** Message de réussite ou de refus, tel qu'affiché. Jamais de donnée de voyageur ni de clé. */
+  message: text("message"),
+  isError: boolean("is_error").notNull().default(false),
+  /** Nombre de démarrages : une tâche interrompue est reprise, mais pas indéfiniment. */
+  attempts: integer("attempts").notNull().default(0),
+  /** Processus qui exécute la tâche (identifiant propre à chaque démarrage du serveur). */
+  workerId: text("worker_id"),
+  /** Dernier signe de vie du processus qui exécute la tâche. */
+  heartbeatAt: ts("heartbeat_at"),
+  /** Dernier changement d'étape : au-delà de JOBS_TIMEOUT_SECONDS sans changement, la tâche est déclarée en échec. */
+  stepAt: ts("step_at"),
+  /** Notification de fin déjà montrée à la personne. */
+  seenAt: ts("seen_at"),
+  createdAt: created(),
+  startedAt: ts("started_at"),
+  finishedAt: ts("finished_at"),
+}, (t) => [
+  index("background_jobs_tenant_user").on(t.tenantId, t.userId, t.status),
+  index("background_jobs_status").on(t.status, t.createdAt),
+  /** Une seule tâche active par type, par logement et par périmètre (revue sans logement : une par propriétaire ; rapport : une par mois). */
+  uniqueIndex("background_jobs_active_unique").on(t.tenantId, t.type, sql`coalesce(property_id, '')`, t.scope).where(sql`status in ('QUEUED', 'RUNNING')`),
+]);
+
 /** US-102 : étapes cochées du guide pas-à-pas d'une action appliquée à la main. Une ligne = une étape faite (qui, quand) ; décocher supprime la ligne, l'audit garde la trace. */
 export const runbookSteps = pgTable("runbook_steps", {
   id: id(),

@@ -1,5 +1,6 @@
 import { ensureMigrated } from "@/db";
 import { runDue } from "@/lib/services/scheduler";
+import { startJobs } from "@/lib/services/jobs";
 import { ensureDemoAccount } from "@/lib/services/demo-account";
 import { installLogMasking } from "@/lib/privacy/pii";
 import { runLlmSyncIfDue, runObservedSuspension } from "@/lib/llm-registry/job";
@@ -12,6 +13,8 @@ export async function start() {
   try { await ensureMigrated(); } catch (e) { console.error("[démarrage] migrations en échec", e); return; }
   // Preview uniquement (DEMO_ACCOUNT_ENABLED + domaine autorisé) ; un échec ne doit jamais empêcher le démarrage.
   try { await ensureDemoAccount(); } catch (e) { console.error("[compte démo] échec", e); }
+  // tâches en arrière-plan lancées depuis l'écran : reprise de celles qu'un arrêt du serveur a interrompues, puis entretien régulier
+  startJobs();
   const tick = () => runDue().catch((e) => console.error("[planificateur]", e));
   setTimeout(tick, 20_000);
   setInterval(tick, 15 * 60_000);

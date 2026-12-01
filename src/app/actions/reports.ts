@@ -2,6 +2,8 @@
 import { revalidatePath } from "next/cache";
 import type { FormState } from "@/components/forms";
 import { requireUser } from "@/lib/auth";
+import { launch } from "@/lib/jobs/launch";
+import { refused } from "@/lib/rights";
 import { certifyReport, draftReport, ReportError, saveReport, type ReportActor } from "@/lib/services/reports";
 
 async function run(fn: (u: ReportActor) => Promise<unknown>, ok: string): Promise<FormState> {
@@ -19,7 +21,10 @@ const str = (fd: FormData, k: string) => { const v = fd.get(k); return typeof v 
 
 /** Prépare (ou régénère) le brouillon du rapport d'un mois terminé ; ouvre une nouvelle version si la précédente est certifiée (US-112). */
 export async function draftReportAction(_: FormState, fd: FormData): Promise<FormState> {
-  return run((u) => draftReport(u, str(fd, "propertyId"), str(fd, "month"), { replaceEdits: str(fd, "replaceEdits") === "1" }), "Rapport préparé : relisez-le puis certifiez-le.");
+  // la relecture des chiffres du mois tourne en arrière-plan (components/Jobs) ; les refus de fond (mois non ouvert, texte retouché) arrivent par notification
+  const u = await requireUser();
+  const no = await refused(u, "report.certify", fd.get("propertyId")); if (no) return no;
+  return launch({ tenantId: u.tenantId, userId: u.id, propertyId: str(fd, "propertyId"), type: "REPORT", input: { month: str(fd, "month"), replaceEdits: str(fd, "replaceEdits") === "1" } });
 }
 /**
  * Enregistre le texte retouché d'un brouillon, ou le certifie (`intent=certify`, avec la case de relecture cochée) : un seul formulaire,
