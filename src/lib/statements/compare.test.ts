@@ -152,3 +152,38 @@ describe("reprise proposée", () => {
     expect(offerWith(other)).toBeNull();
   });
 });
+
+describe("ajout proposé pour un séjour absent", () => {
+  const booking: StatementLine = { ...line(20000), channel: "BOOKING", reference: "9000000001" };
+  // une réservation sans rapport, plus ancienne : le logement lit SuperHote et l'historique commence avant la ligne
+  const earlier = resa({ id: "r0", externalId: "x0", channel: "BOOKING", platformRef: "9000000099", checkIn: "2026-01-05", checkOut: "2026-01-07", source: "SUPERHOTE" });
+  const offerOf = (over: Partial<StatementLine> = {}, others: ReturnType<typeof resa>[] = [], first = earlier) =>
+    compareStatements({ reservations: [first, ...others], statements: [{ ...statement({ ...booking, ...over }), channel: "BOOKING" }], bookingCollection: "PLATFORM" }).rows.find((r) => r.reference === booking.reference)?.offer ?? null;
+  const near = (over: object) => resa({ id: "r2", externalId: "x2", channel: "DIRECT", platformRef: null, source: "SUPERHOTE", ...over });
+
+  it("sur une ligne complète que rien ne couvre", () => {
+    expect(offerOf()).toEqual({ kind: "ADD", amountCents: 24000, commissionCents: 4000, paymentFeeCents: 0, withheldTaxCents: null });
+    // des séjours qui se touchent ne se chevauchent pas, une annulation sans rapport ne dit rien
+    expect(offerOf({}, [near({ checkIn: "2026-03-05", checkOut: "2026-03-08" }), near({ id: "r3", externalId: "x3", status: "CANCELLED" })])).toMatchObject({ kind: "ADD" });
+  });
+
+  it.each<[string, Partial<StatementLine>]>([
+    ["annulée", { cancelled: true }], ["en anomalie", { issues: ["montant illisible"] }], ["régularisée", { adjustments: [{ label: "Régularisation", cents: -100 }] }],
+    ["sans montant", { amountCents: null }], ["à 0", { amountCents: 0 }], ["sans commission", { commissionCents: null }], ["sans frais", { paymentFeeCents: null }],
+    ["tout en taxe", { taxWithheldCents: 24000 }], ["sans nuit", { checkOut: "2026-03-02" }], ["antérieure à l'historique", { checkIn: "2025-12-02", checkOut: "2025-12-05" }],
+  ])("jamais sur une ligne %s", (_name, over) => expect(offerOf(over)).toBeNull());
+
+  it.each<[string, object]>([
+    ["des nuits occupées", { checkIn: "2026-03-04", checkOut: "2026-03-08" }],
+    ["un doublon avec hébergement", { status: "DUPLICATE" }],
+    ["la même référence ailleurs, même annulée", { channel: "BOOKING", platformRef: "9000000001", status: "CANCELLED", checkIn: "2026-07-01", checkOut: "2026-07-03" }],
+    ["une réservation déjà ajoutée sur ces nuits", { source: "STATEMENT", channel: "BOOKING", platformRef: "9000000050", checkIn: "2026-03-04", checkOut: "2026-03-06" }],
+  ])("jamais avec %s", (_name, over) => expect(offerOf({}, [near(over)])).toBeNull());
+
+  it("jamais sans lecture SuperHote", () => expect(offerOf({}, [], { ...earlier, source: "PRICELABS" })).toBeNull());
+
+  it("une réservation ajoutée ne fait pas remonter l'historique", () => {
+    const added = near({ source: "STATEMENT", channel: "BOOKING", platformRef: "9000000050", checkIn: "2025-11-01", checkOut: "2025-11-03" });
+    expect(offerOf({ checkIn: "2025-12-02", checkOut: "2025-12-05" }, [added])).toBeNull();
+  });
+});

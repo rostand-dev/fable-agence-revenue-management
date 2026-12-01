@@ -71,6 +71,8 @@ export type Promo = {
 export type Resa = {
   channel: string; checkIn: ISODate; checkOut: ISODate; nights: number; grossRoomCents: number;
   commissionCents: number | null; paymentFeeCents: number | null; bookedAt: ISODate; status: string;
+  /** Date de réservation inconnue (séjour ajouté d'après un relevé) : `bookedAt` ne sert à aucun délai ni rythme de prise. */
+  bookedAtUnknown?: boolean;
   /** Remboursement au voyageur confirmé, à déduire de l'hébergement (US-054). */
   refundCents?: number | null;
 };
