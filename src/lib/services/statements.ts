@@ -139,8 +139,8 @@ async function record(tx: IngestTx, u: PortfolioActor, propertyId: string) {
 
 export type ImportResult = { channel: StatementChannel; lines: number; otherListings: number; /** Confirmations retirées parce que leur ligne a changé. */ confirmationsRemoved: number };
 
-/** Lit un relevé et remplace celui du même canal. Un fichier couvrant plusieurs annonces exige de choisir celles du logement. */
-export async function importStatement(u: PortfolioActor, propertyId: string, text: string, listings: string[]): Promise<ImportResult> {
+/** Lecture et contrôles d'un relevé, sans rien écrire : refus de fond (fichier illisible, annonces à choisir, trop de lignes). L'écran les affiche aussitôt, avant de confier l'enregistrement à une tâche. */
+export function prepareStatement(text: string, listings: string[]) {
   if (!text.trim()) throw new PortfolioError("INVALID", "Choisissez le fichier CSV du relevé.");
   if (text.includes("\u0000")) throw new PortfolioError("INVALID", "Fichier illisible : exportez le relevé au format CSV.");
   if (Buffer.byteLength(text) > MAX_STATEMENT_BYTES) throw new PortfolioError("INVALID", STATEMENT_TOO_LARGE);
@@ -159,6 +159,12 @@ export async function importStatement(u: PortfolioActor, propertyId: string, tex
   }
   if (lines.length === 0) throw new PortfolioError("INVALID", "Aucune réservation dans ce fichier.");
   if (lines.length > MAX_STATEMENT_LINES) throw new PortfolioError("INVALID", `Plus de ${MAX_STATEMENT_LINES} réservations : exportez une période plus courte.`);
+  return { parsed, lines, ignored };
+}
+
+/** Lit un relevé et remplace celui du même canal. Un fichier couvrant plusieurs annonces exige de choisir celles du logement. */
+export async function importStatement(u: PortfolioActor, propertyId: string, text: string, listings: string[]): Promise<ImportResult> {
+  const { parsed, lines, ignored } = prepareStatement(text, listings);
   const label = STATEMENT_CHANNEL_LABEL[parsed.channel];
   const removed = await db.transaction(async (tx) => {
     const p = await owned(tx, u, propertyId);

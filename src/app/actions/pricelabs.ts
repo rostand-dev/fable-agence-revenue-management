@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import type { FormState } from "@/components/forms";
 import { requireUser } from "@/lib/auth";
 import { refused } from "@/lib/rights";
+import { launch } from "@/lib/jobs/launch";
 import { confirmPasswordIfNeeded } from "@/lib/reauth";
 import { connectPriceLabs, detachListing, disconnectPriceLabs, selectListing, setChannelOverrides, SyncError, syncPriceLabs, testPriceLabsConnection } from "@/lib/services/pricelabs-sync";
 import { runDailyReview } from "@/lib/services/review";
@@ -32,7 +33,10 @@ export async function detachListingAction(_: FormState, fd: FormData) {
   return run(async (u) => { await detachListing(u.tenantId, s(fd, "propertyId"), "user:" + u.id); return "Annonce détachée. Choisissez celle de ce logement."; }, fd);
 }
 export async function syncPriceLabsAction(_: FormState, fd: FormData) {
-  return run(async (u) => { const r = await syncPriceLabs(u.tenantId, s(fd, "propertyId")); await runDailyReview(u.tenantId, "MANUAL"); return `Lecture terminée : ${r.days} jours de grille, ${r.reservations} réservations. Revue relancée.`; }, fd);
+  // la lecture suivie de la revue tourne en arrière-plan (components/Jobs) : le droit est vérifié ici, avant la mise en file
+  const u = await requireUser();
+  const no = await refused(u, "property.manage", fd.get("propertyId")); if (no) return no;
+  return launch({ tenantId: u.tenantId, userId: u.id, propertyId: s(fd, "propertyId"), type: "PRICELABS_SYNC" });
 }
 export async function disconnectPriceLabsAction(_: FormState, fd: FormData) {
   return run(async (u) => { await disconnectPriceLabs(u.tenantId, s(fd, "propertyId"), "user:" + u.id); return "Clé supprimée."; }, fd, true);

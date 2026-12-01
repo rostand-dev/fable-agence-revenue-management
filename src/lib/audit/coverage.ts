@@ -117,6 +117,7 @@ export const ACTION_COVERAGE: Record<string, Coverage> = {
 
 /** Routes d'API qui acceptent autre chose qu'une lecture. */
 export const ROUTE_COVERAGE: Record<string, Coverage> = {
+  "api/jobs": { exempt: "Avancement des tâches de la personne et accusé d'annonce de leur fin ; aucune donnée métier (la tâche elle-même consigne ses effets)." },
   "api/chat": { exempt: "Conversation avec un agent (flux) : aucune décision ni réglage n'est modifié." },
   "api/webhooks/superhote/[endpointId]": { exempt: "Réception d'un événement signé de SuperHote : la trace est la boîte de réception (webhook_deliveries) et l'historique des changements de réservation (reservation_changes), tous deux en base et isolés par propriétaire." },
   "api/session/touch": { exempt: "Repousse l'échéance d'inactivité de la session ; aucune donnée métier." },

@@ -1,0 +1,94 @@
+"use client";
+import { useRouter } from "next/navigation";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { isActive, type JobView } from "@/lib/jobs/types";
+import { toast } from "@/lib/toasts";
+import { Icon } from "./Icon";
+
+/** Événement qui dit à l'écran qu'une tâche vient d'être lancée : il relit l'avancement sans attendre. */
+const POKE = "ns:jobs";
+export const pokeJobs = () => { if (typeof window !== "undefined") window.dispatchEvent(new Event(POKE)); };
+
+const JobsContext = createContext<JobView[]>([]);
+export const useJobs = () => useContext(JobsContext);
+
+/**
+ * Suit les tâches lancées par la personne, sur n'importe quelle page : tant qu'une tâche est active, l'avancement est relu à intervalle régulier
+ * (JOBS_POLL_INTERVAL_MS, sans connexion permanente) ; la fin de chaque tâche s'annonce une fois par notification, puis la page est rafraîchie.
+ * Au chargement, une fin non encore annoncée (tâche terminée pendant l'absence) s'annonce aussitôt.
+ */
+export function JobsProvider({ initial, pollMs, children }: { initial: JobView[]; pollMs: number; children: React.ReactNode }) {
+  const router = useRouter();
+  const [jobs, setJobs] = useState<JobView[]>(initial);
+  const announced = useRef(new Set<string>()), active = useRef(new Set(initial.filter((j) => isActive(j.status)).map((j) => j.id)));
+  const apply = useCallback((next: JobView[]) => {
+    const ended = next.filter((j) => !isActive(j.status) && !announced.current.has(j.id));
+    for (const j of ended) {
+      announced.current.add(j.id);
+      active.current.delete(j.id);
+      toast(j.isError ? { kind: "error", text: j.message ?? "La tâche a échoué." } : { text: j.message ?? "Tâche terminée." });
+    }
+    // une tâche suivie qui n'apparaît plus : sa fin a été annoncée ailleurs (autre appareil) ; la page doit tout de même montrer son résultat
+    const nowActive = new Set(next.filter((j) => isActive(j.status)).map((j) => j.id));
+    const vanished = [...active.current].filter((id) => !nowActive.has(id) && !next.some((j) => j.id === id));
+    vanished.forEach((id) => active.current.delete(id));
+    nowActive.forEach((id) => active.current.add(id));
+    setJobs(next.filter((j) => isActive(j.status)));
+    if (ended.length) {
+      // l'annonce est faite : plus jamais redite, ni ici ni sur un autre appareil
+      void fetch("/api/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: ended.map((j) => j.id) }) }).catch(() => {});
+    }
+    if (ended.length || vanished.length) router.refresh();
+  }, [router]);
+  const load = useCallback(async () => {
+    try {
+      const r = await fetch("/api/jobs", { cache: "no-store" });
+      if (r.ok) apply(((await r.json()) as { jobs: JobView[] }).jobs);
+    } catch { /* réseau coupé : on réessaie au prochain passage */ }
+  }, [apply]);
+  // fins déjà connues au chargement de la page
+  useEffect(() => { apply(initial); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const busy = jobs.length > 0;
+  useEffect(() => {
+    const poke = () => { void load(); };
+    window.addEventListener(POKE, poke);
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") poke(); });
+    return () => window.removeEventListener(POKE, poke);
+  }, [load]);
+  useEffect(() => {
+    if (!busy) return;
+    const t = setInterval(() => { if (document.visibilityState === "visible") void load(); }, pollMs);
+    return () => clearInterval(t);
+  }, [busy, pollMs, load]);
+  return <JobsContext.Provider value={jobs}>{children}</JobsContext.Provider>;
+}
+
+/** Panneau de progression : une carte par tâche active, avec ses étapes. On peut quitter la page, la fin est annoncée où que l'on soit. */
+export function JobsPanel() {
+  const jobs = useJobs();
+  if (jobs.length === 0) return null;
+  return (
+    <aside className="jobs-panel" aria-label="Tâches en arrière-plan" data-testid="taches-panneau">
+      {jobs.map((j) => <JobCard key={j.id} job={j} />)}
+    </aside>
+  );
+}
+
+function JobCard({ job }: { job: JobView }) {
+  const queued = job.status === "QUEUED";
+  const total = Math.max(1, job.steps.length);
+  const done = queued ? 0 : Math.max(0, job.stepIndex);
+  return (
+    <section className="job-card" data-testid="tache" data-status={job.status} data-step={job.stepIndex} aria-busy="true">
+      <p className="job-title"><Icon name="spin" spinning /><strong>{job.label}</strong>{queued && <span className="job-queued">En attente de démarrage…</span>}</p>
+      {/* barre par étapes : les étapes finies sont acquises, celle en cours pulse (le serveur ne dit pas où il en est à l'intérieur) */}
+      <div className="job-bar" role="progressbar" aria-label={`${job.label} : étape ${done + 1} sur ${total}`} aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>
+        <span style={{ width: `${Math.round(((done + 0.5) / total) * 100)}%` }} className="job-bar-wait" />
+      </div>
+      <ol className="job-steps">
+        {job.steps.map((s, i) => <li key={s} data-state={i < done ? "done" : i === done && !queued ? "current" : "todo"} aria-current={i === done && !queued ? "step" : undefined}>{s}</li>)}
+      </ol>
+      <p className="job-help">Vous pouvez quitter cette page : la fin vous sera annoncée où que vous soyez.</p>
+    </section>
+  );
+}

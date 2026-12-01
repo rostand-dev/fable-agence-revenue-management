@@ -33,12 +33,16 @@ export async function startFakePriceLabsServer(opts: { port?: number; host?: str
   const readBody = async (req: http.IncomingMessage): Promise<any> => { const chunks: Buffer[] = []; for await (const c of req) chunks.push(c as Buffer); return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}"); };
   const json = (res: http.ServerResponse, status: number, body: unknown) => { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
 
+  /** Latence ajoutée à chaque réponse (banc d'essai) : `/__delay?ms=1500` pour qu'une lecture dure assez longtemps pour suivre son avancement ; `ms=0` la retire. */
+  let delayMs = 0;
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://fake.local");
     const method = req.method ?? "GET", path = url.pathname.replace(/^\/v1(?=\/)/, "");
     // sondes du banc d'essai : ne comptent pas comme des appels à PriceLabs
     if (path === "/__health") return json(res, 200, { ok: true });
     if (path === "/__calls") { if (method === "DELETE") calls.length = 0; return json(res, 200, calls); }
+    if (path === "/__delay") { delayMs = Math.min(10_000, Math.max(0, Number(url.searchParams.get("ms") ?? 0) || 0)); return json(res, 200, { delayMs }); }
+    if (delayMs) await new Promise((r) => setTimeout(r, delayMs));
 
     const key = String(req.headers["x-api-key"] ?? ""), parsed = parseKey(key), name = parsed?.name ?? null;
     const record = (status: number, write = false) => calls.push({ method, path, scenario: name, status, write });

@@ -56,6 +56,7 @@ export const ACTION_RIGHTS: Record<string, Right> = {
 /** Routes d'API qui acceptent autre chose qu'une lecture, par « MÉTHODE chemin ». */
 export const ROUTE_RIGHTS: Record<string, Right> = {
   "POST api/chat": { open: "Question posée à un agent : consultation, aucune décision ni réglage n'est modifié." },
+  "POST api/jobs": { open: "Marque comme annoncée la fin d'une tâche de la personne connectée : aucune donnée métier, seules ses propres tâches sont touchées." },
   "POST api/session/end": own,
   "POST api/session/touch": own,
   "POST api/webhooks/superhote/[endpointId]": { open: "Sans session : l'authenticité vient de la signature HMAC de SuperHote." },
@@ -88,6 +89,7 @@ export const ROUTE_RIGHTS: Record<string, Right> = {
  */
 export const GET_ROUTES: Record<string, "lecture" | { ecrit: string }> = {
   "api/audit-events": "lecture",
+  "api/jobs": "lecture",
   "api/health": "lecture",
   "api/rapports/[id]/export": { ecrit: "Consigne l'export au journal d'audit." },
   "api/rapports/historique": { ecrit: "Consigne l'export au journal d'audit." },

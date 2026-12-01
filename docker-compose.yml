@@ -32,6 +32,12 @@ services:
       - LLM_PRICES_URL=${LLM_PRICES_URL:-https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json}
       # Facultatif : surcharges de prix, JSON {"modèle": {"input": 1, "output": 5}} en USD par million de jetons (modèle absent du fichier LiteLLM, ou prix à forcer). vide = aucune.
       - LLM_PRICE_OVERRIDES=${LLM_PRICE_OVERRIDES:-}
+      # Facultatif : intervalle (ms) de relecture de l'avancement des tâches en arrière-plan par l'écran (défaut 2000, de 250 à 60000).
+      - JOBS_POLL_INTERVAL_MS=${JOBS_POLL_INTERVAL_MS:-2000}
+      # Facultatif : nombre maximal de tâches en arrière-plan exécutées en même temps sur tout le serveur (défaut 2, de 1 à 20).
+      - JOBS_MAX_CONCURRENCY=${JOBS_MAX_CONCURRENCY:-2}
+      # Facultatif : secondes sans changement d'étape au-delà desquelles une tâche en arrière-plan est déclarée en échec (défaut 300, de 10 à 86400).
+      - JOBS_TIMEOUT_SECONDS=${JOBS_TIMEOUT_SECONDS:-300}
       # Facultatif : fréquence du job de mise à jour des prix et de la disponibilité des modèles, en heures (défaut 24, de 1 à 168 ; 0 désactive le job).
       - LLM_SYNC_INTERVAL_HOURS=${LLM_SYNC_INTERVAL_HOURS:-24}
       # Facultatif : taux fixe dollar → euro pour exprimer le coût des modèles et le plafond mensuel en euros (défaut 0.92 ; à ajuster à la main).

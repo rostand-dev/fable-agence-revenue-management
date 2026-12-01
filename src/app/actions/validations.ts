@@ -2,9 +2,10 @@
 import { revalidatePath } from "next/cache";
 import type { FormState } from "@/components/forms";
 import { requireUser } from "@/lib/auth";
+import { launch } from "@/lib/jobs/launch";
 import { refused } from "@/lib/rights";
 import { PortfolioError } from "@/lib/services/portfolio";
-import { confirmRefund, confirmStatementAmounts, confirmTax, importStatement, removeConfirmation, removeRefund, removeStatement } from "@/lib/services/statements";
+import { confirmRefund, prepareStatement, confirmStatementAmounts, confirmTax, importStatement, removeConfirmation, removeRefund, removeStatement } from "@/lib/services/statements";
 import { setBookingCollection, validateFloors } from "@/lib/services/validations";
 import { MAX_STATEMENT_BYTES, STATEMENT_CHANNEL_LABEL, STATEMENT_TOO_LARGE } from "@/lib/statements/labels";
 import { parseAmountCents } from "@/lib/statements/input";
@@ -40,18 +41,14 @@ export async function setBookingCollectionAction(_: FormState, fd: FormData): Pr
 export async function importStatementAction(_: FormState, fd: FormData): Promise<FormState> {
   const u = await requireUser();
   const no = await refused(u, "property.manage", fd.get("propertyId")); if (no) return no;
-  return run(async () => {
-    const file = fd.get("file");
-    if (!(file instanceof File) || file.size === 0) throw new PortfolioError("INVALID", "Choisissez le fichier CSV du relevé.");
-    if (file.size > MAX_STATEMENT_BYTES) throw new PortfolioError("INVALID", STATEMENT_TOO_LARGE);
-    const r = await importStatement(u, txt(fd, "propertyId"), await file.text(), fd.getAll("listing").map(String));
-    const n = r.confirmationsRemoved;
-    return {
-      ok: `Relevé ${STATEMENT_CHANNEL_LABEL[r.channel]} importé : ${r.lines} réservation${r.lines > 1 ? "s" : ""} lue${r.lines > 1 ? "s" : ""}.`,
-      // pèse sur le revenu et n'est dit nulle part ailleurs sur la page : reste dans le formulaire
-      note: n ? `${n} confirmation${n > 1 ? "s" : ""} retirée${n > 1 ? "s" : ""} : ${n > 1 ? "leurs lignes ont" : "sa ligne a"} changé.` : undefined,
-    };
-  }, "Relevé importé.");
+  const file = fd.get("file");
+  if (!(file instanceof File) || file.size === 0) return { error: "Choisissez le fichier CSV du relevé.", field: "file" };
+  if (file.size > MAX_STATEMENT_BYTES) return { error: STATEMENT_TOO_LARGE, field: "file" };
+  // les refus de fond (relevé non reconnu, annonce à cocher) s'affichent aussitôt sous le formulaire ; l'enregistrement et le rapprochement tournent en arrière-plan (components/Jobs)
+  // le fichier est confié à la tâche, qui l'efface en se terminant
+  const text = await file.text(), listings = fd.getAll("listing").map(String);
+  try { prepareStatement(text, listings); } catch (e) { if (e instanceof PortfolioError) return { error: e.message }; throw e; }
+  return launch({ tenantId: u.tenantId, userId: u.id, propertyId: txt(fd, "propertyId"), type: "STATEMENT_IMPORT", input: { text, listings } });
 }
 
 export async function removeStatementAction(_: FormState, fd: FormData): Promise<FormState> {

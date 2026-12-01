@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import type { FormState } from "@/components/forms";
 import { requireUser } from "@/lib/auth";
 import { refused } from "@/lib/rights";
+import { launch } from "@/lib/jobs/launch";
 import { confirmPasswordIfNeeded } from "@/lib/reauth";
 import { SyncError } from "@/lib/services/pricelabs-sync";
 import { runDailyReview } from "@/lib/services/review";
@@ -31,7 +32,10 @@ export async function detachRentalAction(_: FormState, fd: FormData) {
   return run(async (u) => { await detachRental(u.tenantId, s(fd, "propertyId"), "user:" + u.id); return "Logement détaché. Choisissez celui de ce logement."; }, fd);
 }
 export async function syncSuperhoteAction(_: FormState, fd: FormData) {
-  return run(async (u) => { const r = await syncSuperhote(u.tenantId, s(fd, "propertyId")); await runDailyReview(u.tenantId, "MANUAL"); return `Lecture terminée : ${r.reservations} réservations et ${r.nights} nuits de calendrier lues. Revue relancée.`; }, fd);
+  // la lecture suivie de la revue tourne en arrière-plan (components/Jobs) : le droit est vérifié ici, avant la mise en file
+  const u = await requireUser();
+  const no = await refused(u, "property.manage", fd.get("propertyId")); if (no) return no;
+  return launch({ tenantId: u.tenantId, userId: u.id, propertyId: s(fd, "propertyId"), type: "SUPERHOTE_SYNC" });
 }
 export async function disconnectSuperhoteAction(_: FormState, fd: FormData) {
   return run(async (u) => { await disconnectSuperhote(u.tenantId, s(fd, "propertyId"), "user:" + u.id); return "Jeton supprimé."; }, fd, true);
