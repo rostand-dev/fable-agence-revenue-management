@@ -1,3 +1,4 @@
+import { ActionScope } from "@/components/pending";
 import Link from "next/link";
 import { benchModelAction, decidePriceAction } from "@/app/actions/llm";
 import { CapBanner } from "@/components/CapBanner";
@@ -26,7 +27,7 @@ const price = (p: PriceEntry) => `${usd(p.inputPerMtok)} entrée · ${usd(p.outp
 function ModelCard({ r, admin }: { r: ModelRow; admin: boolean }) {
   const m = r.model, bench = r.benchEstimateUsd;
   return (
-    <article className="stratum" data-testid={`model-${m.modelId}`} data-state={r.state}>
+    <ActionScope as="article" className="stratum" data-testid={`model-${m.modelId}`} data-state={r.state}>
       <header>
         <h3>{m.label}</h3><span className="metric-source">{PROVIDER_LABEL[m.provider]} · {TIER[m.tier]}</span>
         <span style={{ marginLeft: "auto" }}><State role={ROLE[r.state]}>{MODEL_STATE_LABEL[r.state]}</State></span>
@@ -65,7 +66,7 @@ function ModelCard({ r, admin }: { r: ModelRow; admin: boolean }) {
           </ActionForm>
         )}
       </div>
-    </article>
+    </ActionScope>
   );
 }
 

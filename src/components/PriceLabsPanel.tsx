@@ -1,3 +1,4 @@
+import { ActionScope } from "./pending";
 import { channelOverridesAction, connectPriceLabsAction, detachListingAction, disconnectPriceLabsAction, selectListingAction, syncPriceLabsAction, testPriceLabsAction } from "@/app/actions/pricelabs";
 import { fmtDate, fmtDateTime, fmtDay } from "@/lib/dates";
 import { euro } from "@/lib/format";
@@ -117,7 +118,7 @@ export function PriceLabsPanel({ propertyId, propertyName, propertyCity, isDemo,
   if (isDemo) return <Banner role="tech" title="Logement de démonstration">Ses données sont simulées : il ne se connecte pas à PriceLabs. Ajoutez votre propre logement pour brancher votre clé.</Banner>;
   const ls = pl?.lastSync, cands: any[] = pl?.candidates ?? [];
   return (
-    <section className="stack">
+    <ActionScope as="section" className="stack">
       {error && <Banner role="attention" title="La connexion à PriceLabs a échoué">{error} Le dossier du logement est créé ; vous pouvez ressaisir la clé ci-dessous.</Banner>}
       {!pl?.apiKeyEnc ? (
         <>
@@ -231,14 +232,14 @@ export function PriceLabsPanel({ propertyId, propertyName, propertyCity, isDemo,
           {pl.lastCheck && <ConnectionCheckResult check={pl.lastCheck} />}
           <div className="row-wrap">
             <ActionForm need="property.manage" action={testPriceLabsAction} hidden={{ propertyId }} className="inline"><Submit className="btn btn-ghost btn-sm" icon="check" pendingLabel="Test en cours…">Tester la connexion</Submit></ActionForm>
-            {pl.listingId && <ActionForm need="property.manage" action={syncPriceLabsAction} hidden={{ propertyId }} className="inline"><Submit icon="spin" pendingLabel="Lecture en cours…">Relire PriceLabs maintenant</Submit></ActionForm>}
-            {pl.listingId && <ActionForm need="property.manage" action={detachListingAction} hidden={{ propertyId }} className="inline"><Submit className="btn btn-ghost btn-sm" icon="undo">Changer d'annonce</Submit></ActionForm>}
-            <ActionForm need="property.manage" action={disconnectPriceLabsAction} hidden={{ propertyId }} className="inline"><Submit className="btn btn-danger btn-sm" icon="cross">Supprimer la clé</Submit></ActionForm>
+            {pl.listingId && <ActionForm need="property.manage" action={syncPriceLabsAction} hidden={{ propertyId }} className="inline"><Submit icon="history" pendingLabel="Synchronisation PriceLabs…">Relire PriceLabs maintenant</Submit></ActionForm>}
+            {pl.listingId && <ActionForm need="property.manage" action={detachListingAction} hidden={{ propertyId }} className="inline"><Submit className="btn btn-ghost btn-sm" icon="undo" pendingLabel="Détachement…">Changer d'annonce</Submit></ActionForm>}
+            <ActionForm need="property.manage" action={disconnectPriceLabsAction} hidden={{ propertyId }} className="inline"><Submit className="btn btn-danger btn-sm" icon="cross" pendingLabel="Suppression de la clé…">Supprimer la clé</Submit></ActionForm>
           </div>
           <p className="muted" style={{ margin: 0 }}>Lecture seule. PriceLabs est relu une à deux fois par jour, selon le rythme de suivi de ce logement ; ses prix sont recalculés par PriceLabs toutes les 24 heures.</p>
           <PriceLabsGuide />
         </>
       )}
-    </section>
+    </ActionScope>
   );
 }

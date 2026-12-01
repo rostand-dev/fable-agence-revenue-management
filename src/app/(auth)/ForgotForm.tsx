@@ -1,15 +1,12 @@
 "use client";
 import Link from "next/link";
 import { useActionState } from "react";
-import { useFormStatus } from "react-dom";
 import type { AuthState } from "@/app/actions/auth";
 import { requestPasswordResetAction } from "@/app/actions/auth";
+import { Submit } from "@/components/forms";
 import { Icon } from "@/components/Icon";
+import { PendingFields } from "@/components/pending";
 
-function Go() {
-  const s = useFormStatus();
-  return <button type="submit" className="btn btn-primary" disabled={s.pending} style={{ width: "100%", minHeight: 48 }}>{s.pending ? "Envoi…" : "Recevoir le lien"}</button>;
-}
 export function ForgotForm() {
   const [state, formAction] = useActionState<AuthState, FormData>(requestPasswordResetAction, {});
   return (
@@ -23,9 +20,11 @@ export function ForgotForm() {
         </div>
       ) : (
         <form action={formAction} className="stack" style={{ ["--gap" as any]: "16px" }} noValidate>
+          <PendingFields>
           <div className="field"><label htmlFor="email">Adresse e-mail</label><input id="email" name="email" type="email" autoComplete="email" inputMode="email" maxLength={254} required defaultValue={state.values?.email} /></div>
           {state.error && <div className="banner banner-attention" role="alert"><Icon name="alert" /><div><p className="banner-title">{state.error}</p></div></div>}
-          <Go />
+          <Submit style={{ width: "100%", minHeight: 48 }} pendingLabel="Envoi…">Recevoir le lien</Submit>
+          </PendingFields>
         </form>
       )}
       {!state.ok && <p className="muted" style={{ margin: "16px 0 0" }}><Link href="/connexion">Retour à la connexion</Link></p>}

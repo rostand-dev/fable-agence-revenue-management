@@ -42,9 +42,10 @@ const PATHS: Record<string, string> = {
   plug: "M9 3v5M15 3v5M6.5 8h11v3.5a5.5 5.5 0 0 1-11 0zM12 17v4",
 };
 export type IconName = keyof typeof PATHS | string;
-export function Icon({ name, size, style }: { name: IconName; size?: number; style?: React.CSSProperties }) {
+/** `spinning` : icône animée d'un traitement en cours (voir app.css ; pulsation si l'animation est réduite). */
+export function Icon({ name, size, style, spinning }: { name: IconName; size?: number; style?: React.CSSProperties; spinning?: boolean }) {
   return (
-    <svg className="od-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
+    <svg className={spinning ? "od-icon od-icon-spin" : "od-icon"} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
       style={{ ...(size ? ({ ["--od-icon-size" as any]: size + "px" }) : {}), ...style }}>
       <path d={PATHS[name] ?? PATHS.dot} />
     </svg>

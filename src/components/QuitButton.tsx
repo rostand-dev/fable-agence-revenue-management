@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { Icon } from "./Icon";
+import { useDelayed } from "./pending";
 
 /**
  * « Enregistrer et quitter » de l'en-tête du parcours : soumet le formulaire `funnel-form` de l'étape avec intent=quit.
@@ -9,6 +10,11 @@ import { Icon } from "./Icon";
  */
 export function QuitButton() {
   const [busy, setBusy] = useState(false);
+  // seul le bouton cliqué passe « en cours » : pendant un autre envoi de l'étape, celui-ci est simplement indisponible
+  const [asked, setAsked] = useState(false);
+  const shown = useDelayed(busy);
+  const mine = busy && asked;
+  useEffect(() => { if (!busy) setAsked(false); }, [busy]);
   useEffect(() => {
     // le formulaire change à chaque étape : on suit toujours celui qui est affiché
     const sync = () => setBusy(!!document.getElementById("funnel-form")?.hasAttribute("data-pending"));
@@ -28,12 +34,13 @@ export function QuitButton() {
     const noValidate = form.noValidate;
     form.noValidate = true; // enregistrer pour plus tard n'exige aucun champ
     form.appendChild(intent);
+    setAsked(true);
     try { form.requestSubmit(); } finally { intent.remove(); form.noValidate = noValidate; }
   };
 
   return (
-    <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={quit}>
-      <Icon name={busy ? "spin" : "clock"} />{busy ? "Enregistrement…" : "Enregistrer et quitter"}
+    <button type="button" className="btn btn-ghost btn-sm" disabled={busy} aria-busy={mine || undefined} data-pending={mine ? "" : undefined} data-hold={busy && !mine && !shown ? "" : undefined} onClick={quit}>
+      <Icon name={mine && shown ? "spin" : "clock"} spinning={mine && shown} />{mine && shown ? "Enregistrement…" : "Enregistrer et quitter"}
     </button>
   );
 }

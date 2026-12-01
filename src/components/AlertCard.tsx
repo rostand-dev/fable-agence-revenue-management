@@ -1,3 +1,4 @@
+import { ActionScope } from "@/components/pending";
 import Link from "next/link";
 import { ActionForm, Submit } from "@/components/forms";
 import { State } from "@/components/ui";
@@ -10,7 +11,7 @@ export function AlertCard({ alert, property, code, canAct, emailOn }: { alert: A
   const label = isAlertKind(alert.kind) ? ALERT_KINDS[alert.kind].label : alert.kind;
   const resolved = alert.status === "RESOLVED", ack = alert.status === "ACKNOWLEDGED";
   return (
-    <article className="card alert-card" data-testid="alert-card" data-kind={alert.kind} data-status={alert.status} aria-labelledby={`al-${alert.id}`}>
+    <ActionScope as="article" className="card alert-card" data-testid="alert-card" data-kind={alert.kind} data-status={alert.status} aria-labelledby={`al-${alert.id}`}>
       <header className="alert-head">
         <State role={resolved ? "sain" : alert.severity === "CRITICAL" ? "veto" : "attention"}>{resolved ? "Résolue" : alert.severity === "CRITICAL" ? "Critique" : "À surveiller"}</State>
         <span className="muted">{label}</span>
@@ -26,10 +27,10 @@ export function AlertCard({ alert, property, code, canAct, emailOn }: { alert: A
       {!resolved && (
         <div className="alert-actions">
           {code && <Link className="btn btn-ghost btn-sm" href={`/dossier/${code}`}>Ouvrir le dossier</Link>}
-          {canAct && alert.status === "OPEN" && <ActionForm action={acknowledgeAlertAction} hidden={{ alertId: alert.id }}><Submit className="btn btn-sm" icon="check">Prendre en compte</Submit></ActionForm>}
-          {canAct && alert.kind === "STUCK" && alert.actionId && !alert.writeId && <ActionForm action={interruptStuckAction} hidden={{ actionId: alert.actionId }}><Submit className="btn btn-danger btn-sm" icon="undo">Marquer comme interrompue</Submit></ActionForm>}
+          {canAct && alert.status === "OPEN" && <ActionForm action={acknowledgeAlertAction} hidden={{ alertId: alert.id }}><Submit className="btn btn-sm" icon="check" pendingLabel="Prise en compte…">Prendre en compte</Submit></ActionForm>}
+          {canAct && alert.kind === "STUCK" && alert.actionId && !alert.writeId && <ActionForm action={interruptStuckAction} hidden={{ actionId: alert.actionId }}><Submit className="btn btn-danger btn-sm" icon="undo" pendingLabel="Interruption…">Marquer comme interrompue</Submit></ActionForm>}
         </div>
       )}
-    </article>
+    </ActionScope>
   );
 }

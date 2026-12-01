@@ -1,3 +1,4 @@
+import { ActionScope } from "@/components/pending";
 import { killSwitchAction } from "@/app/actions/settings";
 import { ActionForm, Submit } from "@/components/forms";
 import { LegacyAnchor } from "@/components/LegacyAnchor";
@@ -26,7 +27,7 @@ export default async function Integrations() {
     const on = facts[k].killSwitch;
     return (
       <ActionForm need="property.manage" action={killSwitchAction} hidden={{ provider: k, on: on ? "0" : "1" }}>
-        <Submit className={on ? "btn btn-ghost btn-sm" : "btn btn-danger btn-sm"} icon={on ? "check" : "ban"}>{on ? "Lever le coupe-circuit" : "Activer le coupe-circuit"}</Submit>
+        <Submit className={on ? "btn btn-ghost btn-sm" : "btn btn-danger btn-sm"} icon={on ? "check" : "ban"} pendingLabel={on ? "Levée du coupe-circuit…" : "Activation du coupe-circuit…"}>{on ? "Lever le coupe-circuit" : "Activer le coupe-circuit"}</Submit>
         <span className="metric-source" style={{ marginLeft: 10 }}>Bloque l'écriture automatique par API vers {PROVIDER_INFO[k].name}, immédiatement. Les procédures manuelles restent possibles.</span>
       </ActionForm>
     );
@@ -37,10 +38,10 @@ export default async function Integrations() {
       <h1 id="pk-kill-title">Coupe-circuit des écritures</h1>
       <RightsNotice need="property.manage" />
       {KILL_SWITCH_PROVIDERS.map((k) => (
-        <article className="pk-card" key={k}>
+        <ActionScope as="article" className="pk-card" key={k}>
           <header><h2>{PROVIDER_INFO[k].name}</h2><State role={facts[k].killSwitch ? "attention" : "sain"}>{facts[k].killSwitch ? "Coupe-circuit actif" : "Coupe-circuit levé"}</State></header>
           {killSwitch(k)}
-        </article>
+        </ActionScope>
       ))}
     </section>
   );
@@ -59,7 +60,7 @@ export default async function Integrations() {
           const caps = resolveProvider(k, f), hasWrite = capabilitiesOf(k).some((c) => c.kind === "write");
           const linkable = k === "superhote" || k === "pricelabs";
           return (
-            <article className="stratum" key={k}>
+            <ActionScope as="article" className="stratum" key={k}>
               <header><h3>{info.name}</h3><span className="metric-source">{info.role}</span><span style={{ marginLeft: "auto" }}><State role={f.killSwitch ? "attention" : role}>{f.killSwitch ? "Coupe-circuit actif" : label}</State></span></header>
               <div className="stratum-body stack">
                 <Recap rows={[
@@ -87,7 +88,7 @@ export default async function Integrations() {
                 )}
                 {KILL_SWITCH_PROVIDERS.includes(k) && killSwitch(k)}
               </div>
-            </article>
+            </ActionScope>
           );
         })}
       </div>

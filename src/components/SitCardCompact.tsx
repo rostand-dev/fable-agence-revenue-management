@@ -1,10 +1,11 @@
+import { ActionScope } from "./pending";
 import Link from "next/link";
 import { approveAction, deferAction, reviewAction } from "@/app/actions/decisions";
 import { fmtDay } from "@/lib/dates";
 import type { Candidate } from "@/lib/engine/types";
 import { signedEuro } from "@/lib/format";
 import type { OppWithAction } from "@/lib/queries";
-import { approveLabel, quickApprovable, situationRole } from "@/lib/situation";
+import { approveLabel, approvePendingLabel, quickApprovable, situationRole } from "@/lib/situation";
 import { CardMenu } from "./CardMenu";
 import { ActionForm, Submit } from "./forms";
 import { Icon } from "./Icon";
@@ -22,7 +23,7 @@ export function SitCardCompact({ o, rank, propertyName, provisional, canDecide }
   const conf = confidenceScale(o.confidence).label.toLowerCase(), risk = riskScale(o.risk).label.toLowerCase();
   const dossier = `/dossier/${o.code}`;
   return (
-    <article className={`pk-sit${o.veto ? " is-veto" : ""}${open ? "" : " is-settled"}`} aria-labelledby={`t-${o.id}`} data-testid="situation">
+    <ActionScope as="article" className={`pk-sit${o.veto ? " is-veto" : ""}${open ? "" : " is-settled"}`} aria-labelledby={`t-${o.id}`} data-testid="situation">
       <div className="pk-sit-top">
         <State role={role}>{label}</State>
         <span className="pk-sit-ref">{rank !== null ? `#${rank} · ` : ""}{o.code}</span>
@@ -40,13 +41,13 @@ export function SitCardCompact({ o, rank, propertyName, provisional, canDecide }
       <div className="pk-sit-actions">
         {open && canDecide && (
           <CardMenu label={`Autres actions pour ${o.code}`}>
-            {!o.veto && <ActionForm action={deferAction} hidden={{ opportunityId: o.id }}><Submit className="btn btn-ghost" icon="clock">Différer de 3 jours</Submit></ActionForm>}
-            <ActionForm action={reviewAction}><Submit className="btn btn-ghost" icon="spin" pendingLabel="Revue en cours…">Relancer la revue</Submit></ActionForm>
+            {!o.veto && <ActionForm action={deferAction} hidden={{ opportunityId: o.id }}><Submit className="btn btn-ghost" icon="clock" pendingLabel="Report…">Différer de 3 jours</Submit></ActionForm>}
+            <ActionForm action={reviewAction}><Submit className="btn btn-ghost" icon="history" pendingLabel="Revue en cours…">Relancer la revue</Submit></ActionForm>
           </CardMenu>
         )}
         {quick ? (
           <ActionForm action={approveAction} hidden={{ opportunityId: o.id, candidate: o.selected, comment: "" }} className="pk-sit-main">
-            <Submit icon={c.type === "NO_ACTION" ? "pause" : "check"}>{approveLabel(c)}</Submit>
+            <Submit icon={c.type === "NO_ACTION" ? "pause" : "check"} pendingLabel={approvePendingLabel(c)}>{approveLabel(c)}</Submit>
           </ActionForm>
         ) : open && canDecide ? (
           <div className="pk-sit-main"><Link className="btn btn-primary" href={`${dossier}#decision`}><Icon name="folder" />Arbitrer</Link></div>
@@ -54,6 +55,6 @@ export function SitCardCompact({ o, rank, propertyName, provisional, canDecide }
           <div className="pk-sit-main"><Link className="btn btn-ghost" href={dossier}><Icon name="folder" />{open ? "Ouvrir le dossier" : "Voir le dossier"}</Link></div>
         )}
       </div>
-    </article>
+    </ActionScope>
   );
 }

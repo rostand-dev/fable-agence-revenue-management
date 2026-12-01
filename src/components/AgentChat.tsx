@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "./Icon";
+import { useDelayed } from "./pending";
 import { fmtDateTime } from "@/lib/dates";
 
 export type ChatTurn = { id: string; role: "user" | "agent"; content: string; mode: string | null; createdAt: string };
@@ -67,6 +68,7 @@ export function AgentChat({ agentId, opportunityId, agentLabel, initial, shortcu
 
   const mark = (m: ChatTurn) => <span className="talk-mark">{markPrefix}{m.mode === "LLM" ? "modèle de langage" : "composée par règles"} · {fmtDateTime(new Date(m.createdAt))}</span>;
   const sending = pending !== null;
+  const shown = useDelayed(sending);
   return (
     <>
       <div className="talk-log" role="log" aria-live="polite" aria-busy={sending} ref={logRef} onScroll={onScroll} tabIndex={0} aria-label={`Conversation avec ${agentLabel}`}>
@@ -106,7 +108,7 @@ export function AgentChat({ agentId, opportunityId, agentLabel, initial, shortcu
             <textarea id={inputId} ref={areaRef} rows={1} maxLength={600} value={draft} placeholder={placeholder} enterKeyHint="send" disabled={false}
               onChange={(e) => { setDraft(e.target.value); grow(); }}
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(draft); } }} />
-            <button type="submit" className="btn btn-primary" disabled={sending || draft.trim().length < 2} aria-disabled={sending}><Icon name={sending ? "spin" : "send"} />{sending ? "Envoi…" : "Envoyer"}</button>
+            <button type="submit" className="btn btn-primary" disabled={sending || draft.trim().length < 2} aria-disabled={sending} aria-busy={sending || undefined} data-pending={sending ? "" : undefined}><Icon name={shown ? "spin" : "send"} spinning={shown} />{shown ? "Envoi…" : "Envoyer"}</button>
           </div>
         </form>
       </div>

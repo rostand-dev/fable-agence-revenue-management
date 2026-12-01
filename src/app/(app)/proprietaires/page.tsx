@@ -1,3 +1,4 @@
+import { ActionScope } from "@/components/pending";
 import Link from "next/link";
 import { createOwnerAction, deleteOwnerAction, updateOwnerAction } from "@/app/actions/portfolio";
 import { ActionForm, Submit } from "@/components/forms";
@@ -32,7 +33,7 @@ export default async function Proprietaires() {
       <RightsNotice need="property.manage" />
       <div className="stack" data-testid="owners-list">
         {owners.map((o) => (
-          <details className="fold" key={o.id} data-testid="owner-card">
+          <ActionScope as="details" className="fold" key={o.id} data-testid="owner-card">
             <summary>
               <span>{o.name}</span>
               {o.isDefault && <State role="neutre">par défaut</State>}
@@ -51,7 +52,7 @@ export default async function Proprietaires() {
                 <ActionForm need="property.manage" action={deleteOwnerAction} hidden={{ ownerId: o.id }} style={{ marginTop: 14 }}><Submit className="btn btn-danger btn-sm" icon="cross" pendingLabel="Suppression…">Supprimer ce propriétaire</Submit></ActionForm>
               )}
             </div>
-          </details>
+          </ActionScope>
         ))}
       </div>
       <section className="section">

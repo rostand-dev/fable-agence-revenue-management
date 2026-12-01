@@ -313,7 +313,8 @@ a { color: var(--blue); }
   .btn-veto:hover { background: rgb(251 113 133 / 20%); color: var(--attention-ink); }
 }
 .btn-sm { min-height: 36px; padding: 0 12px; font-size: 13.5px; }
-.btn:disabled, .btn[aria-disabled="true"] {
+/* « en cours » (data-pending) ou attente de moins de 300 ms (data-hold) : ce n'est pas un refus, l'aspect du bouton est conservé */
+.btn:disabled:not([data-pending], [data-hold], .form-lock[data-hold] :not([disabled])), .btn[aria-disabled="true"]:not([data-pending], [data-hold]) {
   opacity: .5;
   cursor: not-allowed;
   background: rgb(255 255 255 / 4%);

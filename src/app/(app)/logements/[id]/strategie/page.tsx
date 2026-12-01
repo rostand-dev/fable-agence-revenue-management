@@ -1,3 +1,4 @@
+import { ActionScope } from "@/components/pending";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { discardStrategyDraftAction, publishStrategyAction, rollbackStrategyAction, saveStrategyDraftAction } from "@/app/actions/strategy";
@@ -54,7 +55,7 @@ export default async function StrategyBuilder({ params }: { params: Promise<{ id
         Base {euro(s.current.basePriceCents ?? null)} · minimum {euro(s.current.minPriceCents ?? null)} · maximum {euro(s.current.maxPriceCents ?? null)}. Ils suivent PriceLabs et les actions que vous approuvez ; le Builder règle le reste.
       </Banner>
       {!editable ? <Banner role="tech" title="Réglages non modifiables ici">{s.isDemo ? "Un logement de démonstration ne se modifie pas." : "Ce logement est en cours de création : la stratégie se règle dans le parcours guidé."}</Banner> : (
-        <section aria-labelledby="sb-draft">
+        <ActionScope as="section" aria-labelledby="sb-draft">
           <h2 id="sb-draft">Brouillon</h2>
           <ActionForm need="property.manage" action={saveStrategyDraftAction} hidden={{ propertyId: p.id, baseVersion: s.version }}>
             <div className="form-grid">
@@ -84,7 +85,7 @@ export default async function StrategyBuilder({ params }: { params: Promise<{ id
               </div>
             </div>
           )}
-        </section>
+        </ActionScope>
       )}
       <section aria-labelledby="sb-history" style={{ marginTop: 28 }}>
         <h2 id="sb-history">Historique des versions</h2>

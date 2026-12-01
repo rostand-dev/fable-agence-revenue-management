@@ -1,3 +1,5 @@
+import { Submit } from "@/components/forms";
+import { GetForm } from "@/components/GetForm";
 import Link from "next/link";
 import { Term } from "@/components/Term";
 import { Icon } from "@/components/Icon";
@@ -90,7 +92,7 @@ export default async function Historique({ searchParams }: { searchParams: Promi
           <Link className="chip" href={href()} aria-current={!cat ? "true" : undefined} scroll={false}>Tout</Link>
           {AUDIT_CATEGORY_ORDER.map((c) => <Link key={c} className="chip" href={href(c)} aria-current={cat === c ? "true" : undefined} scroll={false} title={AUDIT_CATEGORIES[c].hint}>{AUDIT_CATEGORIES[c].label}</Link>)}
         </div>
-        <form method="get" action="/historique#journal" className="inbox-filters" data-testid="journal-filtres" aria-label="Affiner le journal">
+        <GetForm action="/historique#journal" className="inbox-filters" data-testid="journal-filtres" aria-label="Affiner le journal">
           {cat && <input type="hidden" name="cat" value={cat} />}
           <label>Du<input type="date" name="de" defaultValue={de ?? ""} max={au} /></label>
           <label>Au<input type="date" name="au" defaultValue={au ?? ""} min={de} /></label>
@@ -98,10 +100,10 @@ export default async function Historique({ searchParams }: { searchParams: Promi
             <select name="qui" defaultValue={qui ?? ""}><option value="">Tous</option>{Object.entries(ACTOR_KINDS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
           </label>
           <div className="inbox-filters-actions">
-            <button type="submit" className="btn btn-primary btn-sm">Appliquer</button>
+            <Submit className="btn btn-primary btn-sm" pendingLabel="Application…">Appliquer</Submit>
             {nbFiltres > 0 && <Link className="btn btn-ghost btn-sm" href={cat ? `/historique?cat=${cat}#journal` : "/historique#journal"} data-testid="journal-reinit">Réinitialiser</Link>}
           </div>
-        </form>
+        </GetForm>
         {events.length === 0 ? <div className="empty" style={{ marginTop: 14 }}><h3>Aucun événement</h3><p>{nbFiltres > 0 || cat ? "Aucun événement ne correspond à ces filtres. Ce n'est pas une confirmation que rien ne s'est passé : élargissez la période, la famille ou l'auteur." : "Les événements apparaîtront ici dès la première action."}</p></div> : (
           <ul className="timeline" style={{ marginTop: 14 }}>{events.map((e) => (
             <li key={e.id}><span className={`tl-dot ${e.type.includes("fail") || e.type.includes("rolled") ? "is-attention" : e.type.startsWith("action") ? "is-sain" : "is-tech"}`}><Icon name={e.type.startsWith("action") ? "check" : "dot"} /></span>

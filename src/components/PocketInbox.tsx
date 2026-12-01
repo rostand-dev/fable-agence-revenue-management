@@ -37,7 +37,7 @@ export function PocketInbox({ q, all, shown, ranks, properties, playbooks, provi
         <div className="mode-strip pk-demo" data-testid="bandeau-demo">
           <State role="tech">Démo</State>
           <span>Données synthétiques</span>
-          {demo.canReset && <ActionForm need="workspace.manage" action={resetDemoAction} className="inline"><Submit className="btn btn-ghost" pendingLabel="…" ariaLabel="Réancrer à aujourd'hui">Réancrer</Submit></ActionForm>}
+          {demo.canReset && <ActionForm need="workspace.manage" action={resetDemoAction} className="inline"><Submit className="btn btn-ghost" pendingLabel="Réancrage…" ariaLabel="Réancrer à aujourd'hui">Réancrer</Submit></ActionForm>}
         </div>
       )}
       <div className="pk-head">
@@ -47,7 +47,7 @@ export function PocketInbox({ q, all, shown, ranks, properties, playbooks, provi
       {blocked > 0 && <p className="pk-alert" role="status">{blocked} logement{blocked > 1 ? "s" : ""} hors revue faute de données. <Link href="/logements">Voir</Link></p>}
       {!canDecide && <div data-testid="lecture-seule"><Banner role="tech" title="Lecture seule">{denyMessage(role, "decision.decide")}</Banner></div>}
       {/* sans carte ouverte, le menu « … » n'existe pas : la revue (qui rouvre aussi les dossiers différés) se lance d'ici */}
-      {open.length === 0 && canDecide && <ActionForm action={reviewAction} className="pk-review"><Submit className="btn btn-ghost" icon="spin" pendingLabel="Revue en cours…">Relancer la revue</Submit></ActionForm>}
+      {open.length === 0 && canDecide && <ActionForm action={reviewAction} className="pk-review"><Submit className="btn btn-ghost" icon="history" pendingLabel="Revue en cours…">Relancer la revue</Submit></ActionForm>}
       <div className="pk-chips">
         <div className="pk-chips-list" role="group" aria-label="Raccourcis">
           {chips.map((c) => <Link key={c.key} className="chip" href={inboxHref(q, { f: "a-traiter", u: c.u })} aria-current={q.f === "a-traiter" && q.u === c.u ? "true" : undefined} scroll={false}>{c.label} · {c.count}</Link>)}

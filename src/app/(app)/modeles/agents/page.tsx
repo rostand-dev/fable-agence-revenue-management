@@ -37,7 +37,7 @@ export default async function Agents() {
               </div>
             ))}
           </div>
-          <div style={{ marginTop: 16 }}><Submit icon="check">Enregistrer les prénoms</Submit></div>
+          <div style={{ marginTop: 16 }}><Submit icon="check" pendingLabel="Enregistrement…">Enregistrer les prénoms</Submit></div>
         </ActionForm>
       </section>
       <section className="section" id="modeles-agents">

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Icon, Logo } from "./Icon";
 import { TabletNav } from "./Shell";
 import { logoutAction } from "@/app/actions/auth";
+import { Submit } from "./forms";
 import { getUser } from "@/lib/auth";
 import { demoReadonly, demoSignupUrl } from "@/lib/demo-mode";
 import { DemoGuard } from "./DemoGuard";
@@ -69,7 +70,7 @@ export async function Page({ title, sub, crumbs, right, children, after, essenti
             <a className="btn btn-ghost btn-sm logout-form" href={signup ?? "/demo"} aria-label="Quitter la démo" title="Quitter la démo"><Icon name="logout" /></a>
           ) : (
             <form action={logoutAction} className="inline logout-form">
-              <button type="submit" className="btn btn-ghost btn-sm" aria-label="Se déconnecter"><Icon name="logout" /></button>
+              <Submit className="btn btn-ghost btn-sm" icon="logout" ariaLabel="Se déconnecter" pendingLabel="">{null}</Submit>
             </form>
           )}
         </div>

@@ -104,7 +104,7 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<Re
           {review ? <>Dernière revue de l'équipe : <strong style={{ color: "var(--ink)" }}>{fmtDateTime(review.startedAt)}</strong>. {llmOn ? "Synthèses rédigées avec le modèle de langage." : "Synthèses en mode déterministe (aucune clé API renseignée)."}</> : "L'équipe n'a pas encore passé vos logements en revue."}
           {" "}<Link href="/equipe">Voir l'équipe</Link>
         </p>
-        {canDecide && <ActionForm action={reviewAction} className="inline"><Submit className="btn btn-ghost btn-sm" icon="spin" pendingLabel="Revue en cours…">Relancer la revue</Submit></ActionForm>}
+        {canDecide && <ActionForm action={reviewAction} className="inline"><Submit className="btn btn-ghost btn-sm" icon="history" pendingLabel="Revue en cours…">Relancer la revue</Submit></ActionForm>}
       </div>
       {blocked > 0 && <Banner role="attention" title={`${blocked} logement${blocked > 1 ? "s" : ""} hors revue faute de données`} style={{ marginBottom: 14 }}>Aucune opportunité n'est ouverte tant que le calendrier ou le modèle économique est inconnu. <Link href="/logements">Compléter les logements</Link></Banner>}
 

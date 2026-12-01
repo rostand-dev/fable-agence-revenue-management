@@ -1,3 +1,5 @@
+import { Submit } from "@/components/forms";
+import { GetForm } from "@/components/GetForm";
 import Link from "next/link";
 import { Page } from "@/components/Page";
 import { ReportStart } from "@/components/ReportStart";
@@ -51,7 +53,7 @@ export default async function Rapports({ searchParams }: { searchParams: Promise
       </section>
       <section className="section" data-testid="rapports-liste">
         <h2>Historique des rapports</h2>
-        <form method="get" action="/rapports" className="inbox-filters" data-testid="rapports-filtres" aria-label="Affiner l'historique">
+        <GetForm action="/rapports" className="inbox-filters" data-testid="rapports-filtres" aria-label="Affiner l'historique">
           <input type="hidden" name="logement" value={p.id} />
           <div className="field"><label htmlFor="f-etat">Rapports : état</label>
             <select id="f-etat" name="etat" defaultValue={f.etat ?? ""}><option value="">Tous</option><option value="CERTIFIED">Certifiés</option><option value="DRAFT">Brouillons</option></select></div>
@@ -59,8 +61,8 @@ export default async function Rapports({ searchParams }: { searchParams: Promise
             <select id="f-annee" name="annee" defaultValue={f.annee ?? ""}><option value="">Toutes</option>{years.map((y) => <option key={y} value={y}>{y}</option>)}</select></div>
           <div className="field"><label htmlFor="f-res">Mesures : résultat</label>
             <select id="f-res" name="resultat" defaultValue={f.resultat ?? ""}><option value="">Tous</option>{OUTCOMES.map((o) => <option key={o} value={o}>{OUTCOME_LABEL[o]}</option>)}</select></div>
-          <div className="btn-row"><button type="submit" className="btn btn-secondary btn-sm">Filtrer</button>{nf > 0 && <Link className="btn btn-ghost btn-sm" href={`/rapports?logement=${p.id}`} data-testid="rapports-reinit">Réinitialiser</Link>}</div>
-        </form>
+          <div className="btn-row"><Submit className="btn btn-secondary btn-sm" pendingLabel="Filtrage…">Filtrer</Submit>{nf > 0 && <Link className="btn btn-ghost btn-sm" href={`/rapports?logement=${p.id}`} data-testid="rapports-reinit">Réinitialiser</Link>}</div>
+        </GetForm>
         <p className="muted" data-testid="rapports-compteur" style={{ margin: "8px 0" }}>{rows.length} rapport{rows.length > 1 ? "s" : ""} sur {all.length}{f.etat || f.annee ? " (filtres actifs)" : ""}.</p>
         {rows.length === 0 ? <p className="muted" data-testid="rapports-vide">{all.length === 0 ? (view.mode === "poche" ? "Aucun rapport pour ce logement." : "Aucun rapport pour ce logement : choisissez un mois ci-dessus.") : "Aucun rapport ne correspond à ces filtres."}</p> : (
           <div className="table-wrap"><table className="econ"><thead><tr><th scope="col">Mois</th><th scope="col">Version</th><th scope="col">État</th><th scope="col">Certifié</th></tr></thead>

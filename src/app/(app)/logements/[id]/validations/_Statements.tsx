@@ -1,3 +1,4 @@
+import { ActionScope } from "@/components/pending";
 import { confirmRefundAction, confirmStatementAmountsAction, confirmTaxAction, importStatementAction, removeConfirmationAction, removeRefundAction, removeStatementAction } from "@/app/actions/validations";
 import { FeedbackForm, FeedbackRegion } from "@/components/Feedback";
 import { ActionForm, Submit } from "@/components/forms";
@@ -111,7 +112,7 @@ function Confirmations({ list, propertyId, canEdit }: { list: StatementsView["co
       <p className="section-note" style={{ marginTop: 0 }}>Elles restent d'une relecture des réservations à l'autre, et tombent si leur relevé est retiré ou si un nouvel import montre leur ligne changée (dates, montants, annulation).</p>
       <ul role="list" style={listStyle}>
         {list.map((c) => (
-          <li key={c.id} className="card" style={{ padding: 14 }} data-testid="confirmation" data-kind={c.kind} data-effect={c.effect}>
+          <ActionScope as="li" key={c.id} className="card" style={{ padding: 14 }} data-testid="confirmation" data-kind={c.kind} data-effect={c.effect}>
             <p style={{ margin: 0, ...wrap }}>
               {c.kind === "TAX" ? <>Taxe de séjour de <strong>{euro(c.taxCents, true)}</strong></> : <>Montants repris du relevé (<strong>{euro(c.lineAmountCents - c.taxCents, true)}</strong> d'hébergement, <strong>{euro(c.taxCents, true)}</strong> de taxe de séjour)</>}
               {" "}sur {channelName(c.channel)} {c.reference}. Confirmation de {c.confirmedByName} le {stamp(c.createdAt)}.
@@ -122,7 +123,7 @@ function Confirmations({ list, propertyId, canEdit }: { list: StatementsView["co
                 <Submit className="btn btn-ghost btn-sm" pendingLabel="Retrait…">Retirer cette confirmation</Submit>
               </FeedbackForm>
             )}
-          </li>
+          </ActionScope>
         ))}
       </ul>
     </div>
@@ -132,7 +133,7 @@ function Confirmations({ list, propertyId, canEdit }: { list: StatementsView["co
 function Line({ row, propertyId, canEdit }: { row: ComparedRow; propertyId: string; canEdit: boolean }) {
   const g = row.gap;
   return (
-    <li className="card" style={{ padding: 14, minWidth: 0 }} data-testid="statement-line" data-status={g.status} data-reference={row.reference}>
+    <ActionScope as="li" className="card" style={{ padding: 14, minWidth: 0 }} data-testid="statement-line" data-status={g.status} data-reference={row.reference}>
       <p style={{ margin: 0, display: "flex", flexWrap: "wrap", gap: "4px 10px", alignItems: "center" }}>
         <State role={g.status === "OK" ? "sain" : g.status === "GAP" ? "violation" : "attention"}>{g.status === "OK" ? "conforme" : g.status === "GAP" ? "en écart" : "non comparable"}</State>
         <strong style={wrap}>{channelName(row.channel)} {row.reference}</strong>
@@ -149,7 +150,7 @@ function Line({ row, propertyId, canEdit }: { row: ComparedRow; propertyId: stri
       {row.refund?.kind === "TO_CONFIRM" && <RefundOffer row={row} refund={row.refund} propertyId={propertyId} canEdit={canEdit} />}
       {row.offer?.kind === "TAX" && <TaxOffer row={row} offer={row.offer} propertyId={propertyId} canEdit={canEdit} />}
       {row.offer?.kind === "AMOUNTS" && <AmountsOffer row={row} offer={row.offer} propertyId={propertyId} canEdit={canEdit} />}
-    </li>
+    </ActionScope>
   );
 }
 
@@ -254,7 +255,7 @@ export function Statements({ propertyId, view, canEdit }: { propertyId: string; 
           <h3 style={{ margin: "0 0 8px" }}>Remboursements enregistrés</h3>
           <ul role="list" style={listStyle}>
             {refunds.map((r) => (
-              <li key={r.externalId} className="card" style={{ padding: 14 }}>
+              <ActionScope as="li" key={r.externalId} className="card" style={{ padding: 14 }}>
                 <p style={{ margin: 0, ...wrap }}><strong>{euro(r.amountCents, true)}</strong> sur {channelName(r.channel)} {r.reference}, confirmé par {r.confirmedByName} le {stamp(r.createdAt)}.</p>
                 <p className="section-note" style={{ margin: "4px 0 0" }}>{refundEffect(r)}</p>
                 {canEdit && (
@@ -262,7 +263,7 @@ export function Statements({ propertyId, view, canEdit }: { propertyId: string; 
                     <Submit className="btn btn-ghost btn-sm" pendingLabel="Retrait…">Retirer ce remboursement</Submit>
                   </FeedbackForm>
                 )}
-              </li>
+              </ActionScope>
             ))}
           </ul>
         </div>

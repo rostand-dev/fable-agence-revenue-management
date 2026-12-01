@@ -48,7 +48,7 @@ export default async function Priorisation() {
           <div className="btn-row" style={{ marginTop: 16 }}>
             <Submit icon="check" pendingLabel="Enregistrement…">Enregistrer la priorisation</Submit>
             {/* surtout pas name="reset" : un champ de ce nom masque form.reset(), que React appelle après l'action (erreur et messages dupliqués) */}
-            <button type="submit" name="retablir" value="1" className="btn" formNoValidate>Rétablir les valeurs par défaut</button>
+            <Submit name="retablir" value="1" className="btn" formNoValidate pendingLabel="Rétablissement…">Rétablir les valeurs par défaut</Submit>
           </div>
         </ActionForm>
       </section>

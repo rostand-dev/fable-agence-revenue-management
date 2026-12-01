@@ -1,3 +1,4 @@
+import { ActionScope } from "./pending";
 import Link from "next/link";
 import { declarePromotionAction, endPromotionAction, updatePromotionAction, verifyPromotionAction } from "@/app/actions/promotions";
 import { ActionForm, Submit } from "@/components/forms";
@@ -53,7 +54,7 @@ function Card({ p, listings, canManage, canVerify }: { p: PromotionListItem; lis
   const s = STATE[p.view.state], def = promoKind(p.channel, p.kind), live = p.view.state === "ACTIVE" || p.view.state === "PLANNED";
   const listing = p.listingId ? listings.find((l) => l.id === p.listingId) : null;
   return (
-    <article className="card promo-card" data-testid="promo-card" data-state={p.view.state} data-kind={p.kind} aria-labelledby={`pr-${p.id}`}>
+    <ActionScope as="article" className="card promo-card" data-testid="promo-card" data-state={p.view.state} data-kind={p.kind} aria-labelledby={`pr-${p.id}`}>
       <header className="alert-head">
         <State role={s.role}>{s.label}</State>
         <span className="muted">{CHANNEL_LABEL[p.channel as Channel] ?? p.channel} · {def?.label ?? p.kind}</span>
@@ -82,24 +83,24 @@ function Card({ p, listings, canManage, canVerify }: { p: PromotionListItem; lis
       })()}
       {(live || p.view.state === "EXPIRED") && (canManage || canVerify) && (
         <div className="promo-actions">
-          {canVerify && p.view.state === "ACTIVE" && <ActionForm action={verifyPromotionAction} hidden={{ promotionId: p.id }}><Submit className="btn btn-sm" icon="check">Marquer vérifiée</Submit></ActionForm>}
+          {canVerify && p.view.state === "ACTIVE" && <ActionForm action={verifyPromotionAction} hidden={{ promotionId: p.id }}><Submit className="btn btn-sm" icon="check" pendingLabel="Vérification…">Marquer vérifiée</Submit></ActionForm>}
           {canManage && live && (
             <details className="fold promo-fold"><summary>Modifier<span className="sr-only"> « {p.label} »</span></summary>
               <div className="fold-body"><ActionForm action={updatePromotionAction} hidden={{ promotionId: p.id }}><Fields idp={`u-${p.id}`} v={p} listings={listings} withType={false} />
                 <p className="help">Une modification remet la promotion à « jamais vérifiée » : relisez-la ensuite dans l'extranet.</p>
-                <div className="row-wrap" style={{ marginTop: 12 }}><Submit className="btn btn-primary btn-sm" icon="check">Enregistrer</Submit></div></ActionForm></div>
+                <div className="row-wrap" style={{ marginTop: 12 }}><Submit className="btn btn-primary btn-sm" icon="check" pendingLabel="Enregistrement…">Enregistrer</Submit></div></ActionForm></div>
             </details>
           )}
           {canManage && (
             <details className="fold promo-fold"><summary>Terminer<span className="sr-only"> « {p.label} »</span></summary>
               <div className="fold-body"><ActionForm action={endPromotionAction} hidden={{ promotionId: p.id }}>
                 <div className="field"><label htmlFor={`e-${p.id}`}>Motif (facultatif)</label><input id={`e-${p.id}`} name="reason" type="text" maxLength={200} placeholder="Arrêtée dans l'extranet, arrivée à son terme…" /></div>
-                <div className="row-wrap" style={{ marginTop: 12 }}><Submit className="btn btn-danger btn-sm" icon="cross">Terminer la promotion</Submit></div></ActionForm></div>
+                <div className="row-wrap" style={{ marginTop: 12 }}><Submit className="btn btn-danger btn-sm" icon="cross" pendingLabel="Arrêt de la promotion…">Terminer la promotion</Submit></div></ActionForm></div>
             </details>
           )}
         </div>
       )}
-    </article>
+    </ActionScope>
   );
 }
 
@@ -117,7 +118,7 @@ export function PromotionRegistry({ propertyId, promotions, listings, canManage,
             <ActionForm action={declarePromotionAction} hidden={{ propertyId }} resetOnOk>
               <Fields idp="new" listings={listings} withType />
               <p className="help">La promotion est inscrite comme vérifiée à l'instant : vous venez de la lire dans l'extranet. Rien n'est écrit chez le canal.</p>
-              <div className="row-wrap" style={{ marginTop: 12 }}><Submit className="btn btn-primary" icon="check">Ajouter au registre</Submit></div>
+              <div className="row-wrap" style={{ marginTop: 12 }}><Submit className="btn btn-primary" icon="check" pendingLabel="Ajout au registre…">Ajouter au registre</Submit></div>
             </ActionForm>
           </div>
         </details>
