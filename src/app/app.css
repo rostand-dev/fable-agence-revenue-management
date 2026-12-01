@@ -694,3 +694,27 @@ html[data-splash="on"] .splash { display: block; }
 @media (max-height: 520px) { .splash-tagline { bottom: calc(14px + env(safe-area-inset-bottom, 0px)); } }
 @keyframes splash-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes splash-out { to { opacity: 0; visibility: hidden; } }
+
+/* chargement d'une page : barre en haut de l'écran (sous la barre d'état d'une application installée) */
+.nav-progress { position: fixed; top: env(safe-area-inset-top, 0px); left: 0; right: 0; height: 3px; z-index: 1000; overflow: hidden; pointer-events: none; }
+.nav-progress i { display: block; height: 100%; background: var(--blue-core, #3b6ef5); transform-origin: left center; animation: nav-grow 8s cubic-bezier(.1, .7, .2, 1) forwards; }
+@keyframes nav-grow { from { transform: scaleX(.08); } to { transform: scaleX(.95); } }
+@media (prefers-reduced-motion: reduce) { .nav-progress i { transform: none; animation: od-pulse 1.6s ease-in-out infinite !important; } }
+
+/* squelettes (loading.tsx) */
+.sk { display: block; max-width: 100%; border-radius: 8px; background: rgb(255 255 255 / 7%); animation: od-pulse 1.6s ease-in-out infinite; }
+.sk-card { width: 100%; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); }
+.sk-stack { display: flex; flex-direction: column; gap: 14px; }
+.sk-gap { margin-bottom: 24px; }
+.page-head > .sk + .sk { margin-top: 12px; }
+.topbar-title > .sk, .topbar-sub > .sk, .crumbs .sk { display: inline-block; vertical-align: middle; }
+.sk-hidden { visibility: hidden; }
+/* enveloppe de l'écran courant (NavScreen) : sans effet sur la mise en page */
+.nav-page { display: contents; }
+/* silhouette : recouvre la zone de l'écran, sous la barre basse et à droite du menu, au-dessus des barres propres à une page */
+.nav-skeleton { position: fixed; inset: 0 0 0 248px; z-index: 35; display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain; background-color: var(--space-900); background-image: var(--ciel); background-attachment: fixed; }
+@media (max-width: 1023px) { .nav-skeleton { left: 0; } }
+/* texte de gabarit : il donne sa longueur au bloc neutre, sans se lire */
+.sk.sk-text, .sk-text .sk { display: inline; color: transparent; -webkit-box-decoration-break: clone; box-decoration-break: clone; user-select: none; }
+.topbar-title > .sk-text, .topbar-sub > .sk-text { display: inline; }
+@media (prefers-reduced-motion: reduce) { .sk { animation-duration: 1.6s !important; } }

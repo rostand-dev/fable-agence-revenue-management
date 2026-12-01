@@ -10,7 +10,7 @@ import { userActor } from "@/lib/audit/types";
 import { todayISO } from "@/lib/dates";
 import { euro } from "@/lib/format";
 import type { Snap } from "@/lib/reservations/nights";
-import { coveredByOther, lineBasis, lineStillHolds, sourceBasis, sourceStillEmpty, sourceValues, STATEMENT_SOURCE, statementExternalId, taxStillValid, type Confirmation, type ConfirmationEffect, type ConfirmationKind } from "@/lib/statements/confirmations";
+import { coveredByOther, lineBasis, lineStillHolds, sourceBasis, sourceStillEmpty, sourceValues, taxStillValid, type Confirmation, type ConfirmationEffect, type ConfirmationKind } from "@/lib/statements/confirmations";
 import { compareStatements, computedState, RECONCILIATION_SOURCE, type Comparison, type StoredStatement } from "@/lib/statements/compare";
 import { listingsOf, MAX_STATEMENT_BYTES, STATEMENT_CHANNEL_LABEL, STATEMENT_TOO_LARGE } from "@/lib/statements/labels";
 import { isBookingCollection } from "@/lib/statements/match";
@@ -63,7 +63,7 @@ export async function getStatements(tenantId: string, propertyId: string): Promi
     confirmationsOf(db, tenantId, propertyId),
   ]);
   const byExt = new Map(applied.map((a) => [a.externalId, a]));
-  const confirmations = confirmed.map((c) => { const k = c as Confirmation; const lineAbsent = !loaded.statements.find((x) => x.channel === c.channel)?.lines.some((l) => l.reference === c.reference); return { id: c.id, channel: c.channel, reference: c.reference, kind: k.kind, taxCents: c.taxCents, lineAmountCents: c.lineAmountCents, confirmedByName: c.confirmedByName, createdAt: c.createdAt.toISOString(), effect: k.kind === "ADDED" ? addedEffect(byExt.get(c.externalId)) : effectOf(k, byExt.get(c.externalId)), lineAbsent }; });
+  const confirmations = confirmed.map((c) => { const k = c as Confirmation; const lineAbsent = !loaded.statements.find((x) => x.channel === c.channel)?.lines.some((l) => l.reference === c.reference); return { id: c.id, channel: c.channel, reference: c.reference, kind: k.kind, taxCents: c.taxCents, lineAmountCents: c.lineAmountCents, confirmedByName: c.confirmedByName, createdAt: c.createdAt.toISOString(), effect: effectOf(k, byExt.get(c.externalId)), lineAbsent }; });
   return { ...loaded, confirmations, refunds: refunds.map((r) => { const a = byExt.get(r.externalId); return { externalId: r.externalId, channel: r.channel, reference: r.reference, amountCents: r.amountCents, appliedCents: a?.refundCents ?? null, reservationStatus: a?.status ?? null, grossRoomCents: a?.grossRoomCents ?? null, confirmedByName: r.confirmedByName, createdAt: r.createdAt.toISOString() }; }) };
 }
 
@@ -74,15 +74,12 @@ function effectOf(c: Confirmation, r: typeof reservations.$inferSelect | undefin
   if (r.amountsFromStatement) return "APPLIED";
   return sourceStillEmpty(c, r) ? "OVERLAP" : "SOURCE_CHANGED";
 }
-/** Un ajout n'a de réservation que tant que la source ne dit rien du séjour. */
-const addedEffect = (r: typeof reservations.$inferSelect | undefined): ConfirmationEffect => (r ? "APPLIED" : "OVERLAP");
 
-/** Retire des confirmations : une réservation reprise retrouve les montants de la source, une réservation ajoutée disparaît. */
+/** Retire des confirmations ; une réservation reprise retrouve d'abord les montants de la source. */
 async function dropConfirmations(tx: IngestTx, tenantId: string, propertyId: string, gone: (typeof statementConfirmations.$inferSelect)[]) {
   for (const c of gone) {
     await tx.delete(statementConfirmations).where(eq(statementConfirmations.id, c.id));
     const [r] = await tx.select().from(reservations).where(and(eq(reservations.tenantId, tenantId), eq(reservations.propertyId, propertyId), eq(reservations.externalId, c.externalId)));
-    if (r && c.kind === "ADDED" && r.source === STATEMENT_SOURCE) await tx.delete(reservations).where(eq(reservations.id, r.id));
     if (!r || c.kind !== "AMOUNTS") continue;
     let back: Partial<typeof reservations.$inferInsert>;
     if (r.amountsFromStatement) back = sourceValues(c as Confirmation);
@@ -96,8 +93,6 @@ async function dropConfirmations(tx: IngestTx, tenantId: string, propertyId: str
     await tx.update(reservations).set(back).where(eq(reservations.id, r.id));
     await rewrite(tx, tenantId, propertyId, r.externalId);
   }
-  // des nuits peuvent s'être libérées
-  if (gone.length > 0) await settleTakeovers(tx, tenantId, propertyId);
 }
 
 /**
@@ -222,23 +217,20 @@ async function offered(tx: IngestTx, tenantId: string, propertyId: string, chann
   const row = comparison.rows.find((r) => r.channel === channel && r.reference === reference);
   const line = statements.find((x) => x.channel === channel)?.lines.find((l) => l.reference === reference);
   if (!row?.offer || !line) return null;
-  // aucune réservation pour un séjour à ajouter
   const [r] = await tx.select().from(reservations).where(and(eq(reservations.id, row.id), eq(reservations.tenantId, tenantId), eq(reservations.propertyId, propertyId)));
   return { offer: row.offer, line, r };
 }
 
-/** Ce que la source dit d'un séjour qu'elle ne transmet pas. */
-const NOT_TRANSMITTED = { sourceStatus: "ABSENT", sourceGrossRoomCents: 0, sourceCleaningCents: null, sourceCommissionCents: null, sourcePaymentFeeCents: null, sourceCityTaxCents: null };
 const STALE = "Les chiffres ont changé depuis l'affichage : rechargez la page avant de confirmer.";
 const UNCHECKED = "Cochez la case après avoir vérifié la réservation sur la plateforme.";
 
 /** Enregistre (ou remplace, à nature égale) la confirmation d'une réservation, avec la ligne et les montants de la source tels qu'ils ont été vus. */
-async function saveConfirmation(tx: IngestTx, u: PortfolioActor, propertyId: string, kind: ConfirmationKind, taxCents: number, line: StatementLine, r: typeof reservations.$inferSelect | undefined) {
+async function saveConfirmation(tx: IngestTx, u: PortfolioActor, propertyId: string, kind: ConfirmationKind, taxCents: number, line: StatementLine, r: typeof reservations.$inferSelect) {
   const values = {
-    kind, taxCents, ...lineBasis({ ...line, checkIn: line.checkIn!, checkOut: line.checkOut!, amountCents: line.amountCents! }), ...(r ? sourceBasis(r) : NOT_TRANSMITTED),
+    kind, taxCents, ...lineBasis({ ...line, checkIn: line.checkIn!, checkOut: line.checkOut!, amountCents: line.amountCents! }), ...sourceBasis(r),
     confirmedBy: u.id, confirmedByName: u.name, createdAt: new Date(),
   };
-  await tx.insert(statementConfirmations).values({ id: newId("cnf"), tenantId: u.tenantId, propertyId, externalId: r ? r.externalId : statementExternalId(line.channel, line.reference), ...values })
+  await tx.insert(statementConfirmations).values({ id: newId("cnf"), tenantId: u.tenantId, propertyId, externalId: r.externalId, ...values })
     .onConflictDoUpdate({ target: [statementConfirmations.propertyId, statementConfirmations.externalId, statementConfirmations.kind], set: values });
 }
 
@@ -250,7 +242,7 @@ export async function confirmTax(u: PortfolioActor, propertyId: string, channel:
   await db.transaction(async (tx) => {
     const p = await owned(tx, u, propertyId);
     const found = await offered(tx, u.tenantId, p.id, channel, reference);
-    if (!found?.r || found.offer.kind !== "TAX" || found.offer.taxCents !== seenTaxCents) throw new PortfolioError("CONFLICT", STALE);
+    if (!found || found.offer.kind !== "TAX" || found.offer.taxCents !== seenTaxCents) throw new PortfolioError("CONFLICT", STALE);
     if (!checked) throw new PortfolioError("INVALID", UNCHECKED);
     await saveConfirmation(tx, u, p.id, "TAX", seenTaxCents, found.line, found.r);
     const state = await record(tx, u, p.id);
@@ -259,24 +251,22 @@ export async function confirmTax(u: PortfolioActor, propertyId: string, channel:
 }
 
 /**
- * Reprend du relevé les montants d'une réservation que la source donne à 0 €, ou ajoute celle qu'elle ne transmet pas du tout : la personne
- * saisit la taxe de séjour (imposée si le relevé la détaille), le reste du montant devient l'hébergement, la commission et les frais sont ceux
- * du relevé. La réservation sort de l'échantillon.
+ * Reprend du relevé les montants d'une réservation que la source donne à 0 € : la personne saisit la taxe de séjour (imposée si le relevé la
+ * détaille), le reste du montant devient l'hébergement, la commission et les frais sont ceux du relevé. La réservation sort de l'échantillon.
  */
-export async function confirmStatementAmounts(u: PortfolioActor, propertyId: string, channel: string, reference: string, taxCents: number, seenAmountCents: number, checked: boolean): Promise<{ added: boolean }> {
-  return db.transaction(async (tx) => {
+export async function confirmStatementAmounts(u: PortfolioActor, propertyId: string, channel: string, reference: string, taxCents: number, seenAmountCents: number, checked: boolean): Promise<void> {
+  await db.transaction(async (tx) => {
     const p = await owned(tx, u, propertyId);
     const found = await offered(tx, u.tenantId, p.id, channel, reference);
-    if (!found || found.offer.kind === "TAX" || found.offer.amountCents !== seenAmountCents || (found.offer.kind === "AMOUNTS" && !found.r)) throw new PortfolioError("CONFLICT", STALE);
-    const { offer } = found, added = offer.kind === "ADD";
+    if (!found || found.offer.kind !== "AMOUNTS" || found.offer.amountCents !== seenAmountCents) throw new PortfolioError("CONFLICT", STALE);
+    const { offer } = found;
     if (!Number.isSafeInteger(taxCents) || taxCents < 0 || taxCents >= offer.amountCents) throw new PortfolioError("INVALID", `Saisissez la taxe de séjour : un montant de 0 à moins de ${euro(offer.amountCents, true)}.`);
     if (offer.withheldTaxCents !== null && taxCents !== offer.withheldTaxCents) throw new PortfolioError("CONFLICT", STALE);
     if (!checked) throw new PortfolioError("INVALID", UNCHECKED);
-    await saveConfirmation(tx, u, p.id, added ? "ADDED" : "AMOUNTS", taxCents, found.line, added ? undefined : found.r);
+    await saveConfirmation(tx, u, p.id, "AMOUNTS", taxCents, found.line, found.r);
     await settleTakeovers(tx, u.tenantId, p.id);
     const state = await record(tx, u, p.id);
-    await recordAudit(tx, { tenantId: u.tenantId, actor: userActor(u.id), type: "property.statement_amounts_confirmed", entity: "Property", entityId: p.id, summary: `${u.name} ${added ? "ajoute d'après le relevé la réservation" : "reprend du relevé les montants de la réservation"} ${reference} de ${p.name} : ${euro(offer.amountCents - taxCents, true)} d'hébergement et ${euro(taxCents, true)} de taxe de séjour.`, payload: { channel, reference, ...(added ? { added } : {}), amountCents: offer.amountCents, taxCents, commissionCents: offer.commissionCents, paymentFeeCents: offer.paymentFeeCents, reconciliation: state } });
-    return { added };
+    await recordAudit(tx, { tenantId: u.tenantId, actor: userActor(u.id), type: "property.statement_amounts_confirmed", entity: "Property", entityId: p.id, summary: `${u.name} reprend du relevé les montants de la réservation ${reference} de ${p.name} : ${euro(offer.amountCents - taxCents, true)} d'hébergement et ${euro(taxCents, true)} de taxe de séjour.`, payload: { channel, reference, amountCents: offer.amountCents, taxCents, commissionCents: offer.commissionCents, paymentFeeCents: offer.paymentFeeCents, reconciliation: state } });
   });
 }
 

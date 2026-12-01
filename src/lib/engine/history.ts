@@ -14,8 +14,7 @@ export type Cancellation = { channel: string; checkIn: ISODate; checkOut: ISODat
 export type CancellationTracking = { since: ISODate };
 
 const inWin = (d: ISODate, from: ISODate, to: ISODate) => d >= from && d < to; // [from, to[
-/** Réservations confirmées dont la date de prise est connue : tout ce module compte par jour de réservation. */
-const confirmed = (resas: Resa[]) => resas.filter((r) => r.status === "CONFIRMED" && !r.bookedAtUnknown);
+const confirmed = (resas: Resa[]) => resas.filter((r) => r.status === "CONFIRMED");
 
 export type CancellationStats = {
   windowDays: number; from: ISODate; to: ISODate;

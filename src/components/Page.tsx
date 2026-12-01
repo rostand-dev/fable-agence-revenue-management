@@ -6,7 +6,7 @@ import { Submit } from "./forms";
 import { getUser } from "@/lib/auth";
 import { demoReadonly, demoSignupUrl } from "@/lib/demo-mode";
 import { DemoGuard } from "./DemoGuard";
-import { State } from "./ui";
+import { DemoStrip } from "./DemoStrip";
 import { DeskOnly } from "./DeskOnly";
 import { PocketSwitch } from "./PocketSwitch";
 import { viewHref } from "@/lib/nav";
@@ -25,14 +25,7 @@ export async function Page({ title, sub, crumbs, right, children, after, essenti
   const all: Crumb[] = [{ label: "Cockpit", href: "/" }, ...crumbs];
   const demo = demoReadonly(), signup = demoSignupUrl();
   const poche = view.mode === "poche";
-  const demoStrip = demo && (
-    <div className={`mode-strip${poche ? " pk-demo" : ""}`} style={poche ? undefined : { marginBottom: 20 }} data-testid="bandeau-demo-lecture">
-      {/* mode poche : une seule ligne, y compris à 360 px */}
-      <State role="tech">{poche ? "Démo · lecture seule" : "Démo en lecture seule"}</State>
-      {!poche && <span>Vous explorez des <strong>données synthétiques</strong> : rien ne peut être modifié.</span>}
-      {signup && <a className="btn btn-primary btn-sm" href={signup}>Créer mon compte</a>}
-    </div>
-  );
+  const demoStrip = demo && <DemoStrip signup={signup} poche={poche} />;
   const blocked = view.blocked;
   if (blocked) return (
     <>

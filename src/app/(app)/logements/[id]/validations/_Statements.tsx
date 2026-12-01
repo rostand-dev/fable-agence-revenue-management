@@ -76,14 +76,13 @@ function TaxOffer({ row, offer, propertyId, canEdit }: { row: ComparedRow; offer
   );
 }
 
-function AmountsOffer({ row, offer, propertyId, canEdit }: { row: ComparedRow; offer: Extract<StatementOffer, { kind: "AMOUNTS" | "ADD" }>; propertyId: string; canEdit: boolean }) {
-  const add = offer.kind === "ADD";
+function AmountsOffer({ row, offer, propertyId, canEdit }: { row: ComparedRow; offer: Extract<StatementOffer, { kind: "AMOUNTS" }>; propertyId: string; canEdit: boolean }) {
   const field = `tax-${row.reference}`;
   return (
-    <div style={{ marginTop: 10 }} data-testid={add ? "add-offer" : "amounts-offer"}>
-      <p style={{ margin: "0 0 8px" }}>{offer.kind === "ADD" ? "La source des réservations ne transmet pas ce séjour." : offer.blocked ? "La source des réservations donne ce séjour à 0 € : il est compté comme un blocage." : "La source des réservations ne donne aucun montant d'hébergement pour ce séjour."} Le relevé annonce <strong>{euro(offer.amountCents, true)}</strong>, une commission de <strong>{euro(offer.commissionCents, true)}</strong>{offer.paymentFeeCents !== null && <> et <strong>{euro(offer.paymentFeeCents, true)}</strong> de frais de paiement</>}.</p>
-      <p className="section-note" style={{ margin: "0 0 8px" }}>{add ? "L'ajouter" : "Reprendre ces montants"} : le montant moins la taxe de séjour devient l'hébergement (ménage compris, le relevé ne le détaille pas), les nuits comptent comme vendues. La réservation sort alors de la comparaison.{add && " Elle s'efface dès que la source transmet ce séjour ou occupe ses nuits. Sa date de réservation, inconnue, n'entre dans aucun délai de réservation."}</p>
-      {offer.kind === "AMOUNTS" && offer.matchedBy === "DATES" && <p style={{ margin: "0 0 8px", color: "var(--amber-ink)" }}>Réservation retrouvée par ses seules dates : vérifiez qu'il s'agit bien de ce séjour, et non d'un blocage de votre part.</p>}
+    <div style={{ marginTop: 10 }} data-testid="amounts-offer">
+      <p style={{ margin: "0 0 8px" }}>{offer.blocked ? "La source des réservations donne ce séjour à 0 € : il est compté comme un blocage." : "La source des réservations ne donne aucun montant d'hébergement pour ce séjour."} Le relevé annonce <strong>{euro(offer.amountCents, true)}</strong>, une commission de <strong>{euro(offer.commissionCents, true)}</strong>{offer.paymentFeeCents !== null && <> et <strong>{euro(offer.paymentFeeCents, true)}</strong> de frais de paiement</>}.</p>
+      <p className="section-note" style={{ margin: "0 0 8px" }}>Reprendre ces montants : le montant moins la taxe de séjour devient l'hébergement (ménage compris, le relevé ne le détaille pas), les nuits comptent comme vendues. La réservation sort alors de la comparaison.</p>
+      {offer.matchedBy === "DATES" && <p style={{ margin: "0 0 8px", color: "var(--amber-ink)" }}>Réservation retrouvée par ses seules dates : vérifiez qu'il s'agit bien de ce séjour, et non d'un blocage de votre part.</p>}
       {canEdit && (
         <FeedbackForm need="property.manage" action={confirmStatementAmountsAction} hidden={{ propertyId, channel: row.channel, reference: row.reference, amountCents: offer.amountCents }}>
           <div className="field" style={{ marginBottom: 10 }}>
@@ -92,7 +91,7 @@ function AmountsOffer({ row, offer, propertyId, canEdit }: { row: ComparedRow; o
             <p id={field + "-h"} className="section-note" style={{ margin: "4px 0 0" }}>{offer.withheldTaxCents === null ? "Lisez-la sur la fiche de la réservation chez la plateforme ; saisissez 0 s'il n'y en a pas." : "Détaillée par le relevé."}</p>
           </div>
           <Checked>J'ai vérifié sur la fiche {channelName(row.channel)} que ce séjour a eu lieu et le montant de sa taxe de séjour.</Checked>
-          <Submit icon="check" pendingLabel="Enregistrement…">{add ? "Ajouter la réservation" : "Reprendre les montants du relevé"}</Submit>
+          <Submit icon="check" pendingLabel="Enregistrement…">Reprendre les montants du relevé</Submit>
         </FeedbackForm>
       )}
     </div>
@@ -100,10 +99,10 @@ function AmountsOffer({ row, offer, propertyId, canEdit }: { row: ComparedRow; o
 }
 
 const EFFECT: Record<ConfirmationEffect, Record<ConfirmationKind, string>> = {
-  APPLIED: { TAX: "Retirée du montant du relevé pour la comparaison ; le revenu est inchangé.", AMOUNTS: "Montants repris du relevé : comptés dans le revenu, hors comparaison.", ADDED: "Comptée dans le revenu, hors comparaison ; elle s'efface dès que la source transmet ce séjour ou occupe ses nuits." },
-  SOURCE_CHANGED: { TAX: "Sans effet : la source des réservations a changé depuis, ses chiffres font foi.", AMOUNTS: "Sans effet : la source des réservations a changé depuis, ses chiffres font foi.", ADDED: "Sans effet : la source des réservations a changé depuis, ses chiffres font foi." },
-  OVERLAP: { TAX: "Sans effet.", AMOUNTS: "Sans effet : une autre réservation occupe ces nuits, ou la source annonce ce séjour annulé.", ADDED: "Sans effet : la source des réservations parle désormais de ce séjour, ou ses nuits sont occupées par une autre réservation." },
-  NO_RESERVATION: { TAX: "Sans effet : réservation absente de NuitSignal.", AMOUNTS: "Sans effet : réservation absente de NuitSignal.", ADDED: "Sans effet : réservation absente de NuitSignal." },
+  APPLIED: { TAX: "Retirée du montant du relevé pour la comparaison ; le revenu est inchangé.", AMOUNTS: "Montants repris du relevé : comptés dans le revenu, hors comparaison." },
+  SOURCE_CHANGED: { TAX: "Sans effet : la source des réservations a changé depuis, ses chiffres font foi.", AMOUNTS: "Sans effet : la source des réservations a changé depuis, ses chiffres font foi." },
+  OVERLAP: { TAX: "Sans effet.", AMOUNTS: "Sans effet : une autre réservation occupe ces nuits." },
+  NO_RESERVATION: { TAX: "Sans effet : réservation absente de NuitSignal.", AMOUNTS: "Sans effet : réservation absente de NuitSignal." },
 };
 
 function Confirmations({ list, propertyId, canEdit }: { list: StatementsView["confirmations"]; propertyId: string; canEdit: boolean }) {
@@ -115,7 +114,7 @@ function Confirmations({ list, propertyId, canEdit }: { list: StatementsView["co
         {list.map((c) => (
           <ActionScope as="li" key={c.id} className="card" style={{ padding: 14 }} data-testid="confirmation" data-kind={c.kind} data-effect={c.effect}>
             <p style={{ margin: 0, ...wrap }}>
-              {c.kind === "TAX" ? <>Taxe de séjour de <strong>{euro(c.taxCents, true)}</strong></> : <>{c.kind === "ADDED" ? "Réservation ajoutée d'après le relevé" : "Montants repris du relevé"} (<strong>{euro(c.lineAmountCents - c.taxCents, true)}</strong> d'hébergement, <strong>{euro(c.taxCents, true)}</strong> de taxe de séjour)</>}
+              {c.kind === "TAX" ? <>Taxe de séjour de <strong>{euro(c.taxCents, true)}</strong></> : <>Montants repris du relevé (<strong>{euro(c.lineAmountCents - c.taxCents, true)}</strong> d'hébergement, <strong>{euro(c.taxCents, true)}</strong> de taxe de séjour)</>}
               {" "}sur {channelName(c.channel)} {c.reference}. Confirmation de {c.confirmedByName} le {stamp(c.createdAt)}.
             </p>
             <p className="section-note" style={{ margin: "4px 0 0" }}>{EFFECT[c.effect][c.kind]}{c.lineAbsent ? " Sa ligne ne figure pas dans le relevé importé actuellement." : ""}</p>
@@ -150,7 +149,7 @@ function Line({ row, propertyId, canEdit }: { row: ComparedRow; propertyId: stri
       {row.refund?.kind === "CONFIRMED" && <p style={{ margin: "8px 0 0", fontSize: 13.5 }} data-testid="refund-applied">{row.refund.appliedCents > 0 ? `Remboursement confirmé : ${euro(row.refund.appliedCents, true)} déduits.` : "Remboursement confirmé : désormais retiré par la source des réservations, rien de plus n'est déduit."}{row.refund.appliedCents > 0 && g.status === "GAP" && (g.signedGapCents ?? 0) < 0 ? " NuitSignal est sous le relevé : si la source a pris ce remboursement en compte autrement, retirez-le ci-dessous." : ""}</p>}
       {row.refund?.kind === "TO_CONFIRM" && <RefundOffer row={row} refund={row.refund} propertyId={propertyId} canEdit={canEdit} />}
       {row.offer?.kind === "TAX" && <TaxOffer row={row} offer={row.offer} propertyId={propertyId} canEdit={canEdit} />}
-      {(row.offer?.kind === "AMOUNTS" || row.offer?.kind === "ADD") && <AmountsOffer row={row} offer={row.offer} propertyId={propertyId} canEdit={canEdit} />}
+      {row.offer?.kind === "AMOUNTS" && <AmountsOffer row={row} offer={row.offer} propertyId={propertyId} canEdit={canEdit} />}
     </ActionScope>
   );
 }

@@ -2,12 +2,10 @@ import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import { db, newId, schema } from "@/db";
 import { dedupeConfirmed, type PlReservation } from "../integrations/pricelabs-map";
 import { appliedRefundCents, nightsOf, type Snap } from "../reservations/nights";
-import { addedOverlap, cancelledUnderReference, coveredByOther, covering, inherits, normRef, sourceBasis, sourceStillEmpty, sourceValues, STATEMENT_SOURCE, takenOverValues, type Confirmation } from "../statements/confirmations";
-import { diffDays } from "../dates";
+import { coveredByOther, sourceBasis, sourceStillEmpty, sourceValues, takenOverValues, type Confirmation } from "../statements/confirmations";
 
 const { reservations, reservationNights, guestRefunds, statementConfirmations } = schema;
-/** STATEMENT : réservation ajoutée d'après un relevé (US-054), qu'aucune lecture de la source ne remplace. */
-export type ReservationSource = "SUPERHOTE" | "PRICELABS" | "DEMO" | "STATEMENT";
+export type ReservationSource = "SUPERHOTE" | "PRICELABS" | "DEMO";
 type Tx = Pick<typeof db, "delete" | "insert" | "select" | "update">;
 
 export const snapOf = (r: Pick<Snap, keyof Snap>): Snap => ({ status: r.status, channel: r.channel, checkIn: r.checkIn, checkOut: r.checkOut, grossRoomCents: r.grossRoomCents, cleaningCents: r.cleaningCents, commissionCents: r.commissionCents, paymentFeeCents: r.paymentFeeCents });
@@ -44,9 +42,8 @@ export async function insertReservations(tx: Tx, tenantId: string, propertyId: s
   await settleTakeovers(tx, tenantId, propertyId);
 }
 
-/** Confirmations qui portent sur des montants (reprises et ajouts), par ancienneté. */
-export const takeoversOf = async (tx: Tx, tenantId: string, propertyId: string) =>
-  tx.select().from(statementConfirmations).where(and(eq(statementConfirmations.tenantId, tenantId), eq(statementConfirmations.propertyId, propertyId), inArray(statementConfirmations.kind, ["AMOUNTS", "ADDED"]))).orderBy(statementConfirmations.createdAt);
+const takeoversOf = async (tx: Tx, tenantId: string, propertyId: string) =>
+  tx.select().from(statementConfirmations).where(and(eq(statementConfirmations.tenantId, tenantId), eq(statementConfirmations.propertyId, propertyId), eq(statementConfirmations.kind, "AMOUNTS"))).orderBy(statementConfirmations.createdAt);
 
 /** Une réservation sans hébergement qui attend une reprise ne départage aucun chevauchement : les autres sont départagées sans elle. */
 async function yieldingToOthers(tx: Tx, tenantId: string, propertyId: string, rows: PlReservation[]): Promise<PlReservation[]> {
@@ -59,46 +56,20 @@ async function yieldingToOthers(tx: Tx, tenantId: string, propertyId: string, ro
 }
 
 /**
- * Met les réservations d'accord avec les montants confirmés d'après un relevé (US-054). À rejouer après toute écriture de réservations. La
- * source passe toujours d'abord, rien n'est compté deux fois :
- * 1. un séjour ajouté dont la source ne dit rien d'autre qu'une réservation sans hébergement aux mêmes dates devient une reprise sur elle ;
- * 2. une reprise s'applique tant que la source ne donne aucun hébergement aux mêmes dates et qu'aucune autre réservation de la source n'occupe
- *    ces nuits ni ne porte la même référence ; ce que la source dit au moment d'appliquer est mémorisé : c'est à lui que la relecture suivante se
- *    compare, et lui qui revient au retrait ;
- * 3. un séjour ajouté existe tant que la source ne dit rien de lui (`covering`).
+ * Met les réservations sans hébergement d'accord avec les reprises confirmées d'après un relevé (US-054). À rejouer après toute écriture de
+ * réservations : une reprise s'applique tant que la source ne donne aucun hébergement aux mêmes dates et qu'aucune autre réservation
+ * n'occupe ces nuits ni ne porte la même référence ; sinon elle cède la place (rien n'est compté deux fois). Ce que la source dit au moment
+ * d'appliquer est mémorisé : c'est à lui que la relecture suivante se compare, et lui qui revient au retrait.
  */
 export async function settleTakeovers(tx: Tx, tenantId: string, propertyId: string): Promise<void> {
-  const confirmed = await takeoversOf(tx, tenantId, propertyId);
-  if (confirmed.length === 0) return;
+  const taken = await takeoversOf(tx, tenantId, propertyId);
+  if (taken.length === 0) return;
   const rows = await tx.select().from(reservations).where(and(eq(reservations.tenantId, tenantId), eq(reservations.propertyId, propertyId)));
-  const withdraw = async (externalId: string) => {
-    const i = rows.findIndex((x) => x.externalId === externalId && x.source === STATEMENT_SOURCE);
-    if (i < 0) return;
-    await tx.delete(reservations).where(eq(reservations.id, rows[i].id)); // ses nuits suivent (cascade)
-    rows.splice(i, 1);
-  };
-  const takeovers = confirmed.filter((c) => c.kind === "AMOUNTS"), added: typeof confirmed = [];
-  for (const row of confirmed.filter((c) => c.kind === "ADDED")) {
-    const c = row as Confirmation;
-    // tout ce que la source dit du séjour doit attendre ses montants : une annulation ou une réservation chiffrée l'emportent
-    const cover = covering(c, rows);
-    const heir = cover.length > 0 && cover.every((r) => inherits(c, r)) ? cover.find((r) => r.platformRef !== null && normRef(r.platformRef) === normRef(c.reference)) ?? cover[0] : undefined;
-    if (!heir) { added.push(row); continue; }
-    await withdraw(c.externalId);
-    if (takeovers.some((t) => t.externalId === heir.externalId)) await tx.delete(statementConfirmations).where(eq(statementConfirmations.id, row.id));
-    else {
-      const next = { kind: "AMOUNTS", externalId: heir.externalId, ...sourceBasis(heir) };
-      await tx.update(statementConfirmations).set(next).where(eq(statementConfirmations.id, row.id));
-      takeovers.push({ ...row, ...next });
-    }
-  }
-  for (const row of takeovers) {
+  for (const row of taken) {
     let c = row as Confirmation;
     const r = rows.find((x) => x.externalId === c.externalId);
     if (!r) continue;
-    // reçue sans référence, la réservation répond à celle de la ligne : le même séjour transmis à d'autres dates ne compte pas deux fois, et
-    // son annulation sous cette référence ne laisse rien à compter
-    const covered = coveredByOther({ ...r, platformRef: r.platformRef ?? c.reference }, rows.filter((x) => x.source !== STATEMENT_SOURCE)) || cancelledUnderReference(c, r, rows);
+    const covered = coveredByOther(r, rows);
     let values;
     if (r.amountsFromStatement) {
       if (!covered) continue;
@@ -120,18 +91,6 @@ export async function settleTakeovers(tx: Tx, tenantId: string, propertyId: stri
     Object.assign(r, values);
     await writeNights(tx, tenantId, propertyId, r.id, snapOf({ ...r, status: values.status }));
   }
-  for (const row of added) {
-    const c = row as Confirmation;
-    if (covering(c, rows).length > 0) { await withdraw(c.externalId); continue; }
-    if (rows.some((r) => r.externalId === c.externalId) || addedOverlap(c, rows)) continue;
-    const values = {
-      ...takenOverValues(c), id: newId("res"), tenantId, propertyId, externalId: c.externalId, channel: c.channel, checkIn: c.checkIn, checkOut: c.checkOut,
-      nights: diffDays(c.checkOut, c.checkIn), platformRef: c.reference, bookedAt: c.checkIn, source: STATEMENT_SOURCE, // date de réservation inconnue : celle de l'arrivée
-    };
-    const [r] = await tx.insert(reservations).values(values).returning();
-    rows.push(r);
-    await writeNights(tx, tenantId, propertyId, r.id, snapOf({ ...r, status: "CONFIRMED" }));
-  }
 }
 
 /**
@@ -139,7 +98,7 @@ export async function settleTakeovers(tx: Tx, tenantId: string, propertyId: stri
  * Une réservation vient d'une seule source à la fois : SuperHote dès qu'il est rattaché, PriceLabs sinon.
  * Les nuits suivent : supprimer une réservation supprime ses nuits (cascade), insérer en recrée.
  */
-export async function replaceReservations(tx: Tx, tenantId: string, propertyId: string, rows: PlReservation[], source: Exclude<ReservationSource, "DEMO" | "STATEMENT">): Promise<void> {
+export async function replaceReservations(tx: Tx, tenantId: string, propertyId: string, rows: PlReservation[], source: Exclude<ReservationSource, "DEMO">): Promise<void> {
   await tx.delete(reservations).where(and(eq(reservations.propertyId, propertyId), inArray(reservations.source, ["PRICELABS", "SUPERHOTE"])));
   await insertReservations(tx, tenantId, propertyId, rows, source);
 }

@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { addDays, type ISODate } from "../dates";
 import { cancelledFromChanges } from "../reservations/cancellations";
 import { cancellationStats, lagRunStart, paceComparison, type Cancellation } from "./history";
-import { leadTimes } from "./metrics";
 import type { Resa } from "./types";
 
 const TODAY = "2026-11-12";
@@ -132,18 +131,5 @@ describe("lagRunStart · début du retard lu sur l'historique daté", () => {
   it("entrées non triées, deux lignes du même jour (écart inconnu et connu), tolérance exactement égale", () => {
     const obs = [lag(addDays(T, -14)), { day: T, windowKey: "D15_30", gap: null }, lag(T), lag(addDays(T, -7))];
     expect(lagRunStart(obs, T, -0.2, 14).start).toBe(addDays(T, -14));
-  });
-});
-
-describe("date de réservation inconnue (séjour ajouté d'après un relevé)", () => {
-  const known = Array.from({ length: 8 }, () => resa("BOOKING", 5));
-  const unknown = Array.from({ length: 8 }, () => ({ ...resa("BOOKING", 5), checkIn: addDays(TODAY, -5), bookedAt: addDays(TODAY, -5), bookedAtUnknown: true }));
-
-  it("n'entre ni dans les délais ni dans les prises", () => {
-    expect(leadTimes([...known, ...unknown])).toEqual(leadTimes(known));
-    expect(leadTimes(unknown)).toBeNull();
-    const first = addDays(TODAY, -90);
-    expect(paceComparison([...known, ...unknown], TODAY, 14, 28, first)).toEqual(paceComparison(known, TODAY, 14, 28, first));
-    expect(cancellationStats([], { since: addDays(TODAY, -60) }, [...known, ...unknown], TODAY, 30)!.booked).toBe(8);
   });
 });

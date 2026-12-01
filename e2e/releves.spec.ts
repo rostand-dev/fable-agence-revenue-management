@@ -2,7 +2,7 @@ import { Client } from "pg";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { expectNoHorizontalOverflow } from "./helpers/layout";
 import { useCreated } from "./helpers/properties";
-import { superhoteGappedRaw, superhoteRaw } from "../src/test/statements-sample";
+import { superhoteGappedRaw } from "../src/test/statements-sample";
 import { AIRBNB_TWO_LISTINGS_REFUND, airbnbFile, bookingFile, csvFile, insertSourceReservations } from "./helpers/statements";
 import { VERSION_COMPLETE } from "./helpers/view";
 
@@ -199,51 +199,6 @@ test.describe("version complète", () => {
     await expect(removal).toContainText("les confirmations tirées de ce relevé sont retirées");
     await removal.getByRole("button", { name: "Confirmer le retrait" }).click();
     await expect(page.getByTestId("confirmations")).toHaveCount(0);
-    expect(errors).toEqual([]);
-  });
-
-  test("Relevés : séjour absent de la source ajouté d'après le relevé, puis retiré", async ({ page }, info) => {
-    test.skip(!process.env.DATABASE_URL, "Réservations de la source enregistrées en base : DATABASE_URL requis.");
-    const errors: string[] = []; page.on("pageerror", (e) => errors.push(e.message));
-    const id = await property(page, info, superhoteRaw().filter((r) => r.external_id !== "9000000012"));
-    await page.goto(`/logements/${id}/validations`);
-    const state = page.getByTestId("validation-reconciliation"), form = page.getByTestId("statement-import"), feedback = page.getByTestId("section-feedback"), summary = page.getByTestId("statement-summary");
-    const booking = page.getByTestId("booking-collection");
-    await booking.getByLabel("Booking.com me verse (virement ou carte virtuelle)").check();
-    await booking.getByRole("button", { name: "Enregistrer l'encaissement" }).click();
-    for (const [f, ref] of [[airbnbFile(), "AIRBNB"], [bookingFile(), "BOOKING"]] as const) {
-      await form.getByLabel("Fichier CSV du relevé").setInputFiles(f);
-      await form.getByRole("button", { name: "Importer le relevé" }).click();
-      await expect(page.getByTestId(`statement-${ref}`)).toContainText("réservations lues");
-    }
-    await expect(summary).toContainText("0 en écart. 1 non comparable");
-    const row = page.locator('[data-testid="statement-line"][data-reference="9000000012"]');
-    await expect(row).toContainText("absente de NuitSignal");
-    const offer = row.getByTestId("add-offer");
-    await expect(offer).toContainText("ne transmet pas ce séjour"); await expect(offer).toContainText("433,82 €"); await expect(offer).toContainText("s'efface dès que la source");
-    const field = offer.getByLabel("Taxe de séjour comprise dans ce montant (en euros)");
-    // la case est obligatoire
-    await field.fill("35,82");
-    await offer.getByRole("button", { name: "Ajouter la réservation" }).click();
-    await expect(page.getByTestId("confirmation")).toHaveCount(0);
-    await expectNoHorizontalOverflow(page, "/validations ajout proposé");
-    await offer.getByRole("checkbox").check();
-    await offer.getByRole("button", { name: "Ajouter la réservation" }).click();
-    await expect(feedback).toContainText("Réservation ajoutée d'après le relevé");
-    await expect(feedback).toBeFocused();
-    await expect(summary).toContainText("23 réservations comparées : 23 conformes, 0 en écart. 0 non comparable, 2 hors échantillon.");
-    await expect(state).toContainText("attesté");
-    const confirmation = page.getByTestId("confirmation");
-    await expect(confirmation).toContainText("Réservation ajoutée d'après le relevé"); await expect(confirmation).toContainText("398,00 €");
-    await expect(confirmation).toHaveAttribute("data-effect", "APPLIED");
-    await expectNoHorizontalOverflow(page, "/validations ajout confirmé");
-    await page.reload();
-    await expect(state).toContainText("attesté");
-    await confirmation.getByRole("button", { name: "Retirer cette confirmation" }).click();
-    await expect(feedback).toContainText("Confirmation retirée.");
-    await expect(confirmation).toHaveCount(0);
-    await expect(offer).toBeVisible();
-    await expect(state).toContainText("insuffisant");
     expect(errors).toEqual([]);
   });
 });

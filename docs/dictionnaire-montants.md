@@ -17,8 +17,8 @@ US-001 · blueprint §8.1. SuperHote fait foi pour les réservations et leurs mo
 |---|---|---|---|---|---|---|---|---|---|---|
 | Hébergement brut d'une réservation | `grossRoomCents`, `gross_room_cents` | SuperHote / PriceLabs / Démo / Relevé de plateforme | calculé | exclu | **inconnu** | exclu | inclus | inclus | ≥ 0 | à confirmer |
 | Frais de ménage facturés au voyageur (réservation) | `cleaningCents`, `cleaning_cents` | SuperHote / PriceLabs | lu | exclu | **inconnu** | inclus | — | — | ≥ 0 | à confirmer |
-| Commission de plateforme (réservation) | `commissionCents`, `commission_cents` | SuperHote / PriceLabs / Propriétaire / Démo / Relevé de plateforme | lu, sinon estimé | — | inclus | — | — | — | ≥ 0 | établi |
-| Frais de paiement (réservation) | `paymentFeeCents`, `payment_fee_cents` | SuperHote / Propriétaire / Démo / Relevé de plateforme | lu, sinon estimé | — | **inconnu** | — | — | — | ≥ 0 | à confirmer |
+| Commission de plateforme (réservation) | `commissionCents`, `commission_cents` | SuperHote / PriceLabs / Propriétaire / Démo | lu, sinon estimé | — | inclus | — | — | — | ≥ 0 | établi |
+| Frais de paiement (réservation) | `paymentFeeCents`, `payment_fee_cents` | SuperHote / Propriétaire / Démo | lu, sinon estimé | — | **inconnu** | — | — | — | ≥ 0 | à confirmer |
 
 ### Hébergement brut d'une réservation
 
@@ -28,7 +28,7 @@ Revenu d'hébergement après remise de l'hôte, avant commission et frais de pai
 
 Signe : Plancher à 0 si ménage + taxe dépassent le total.
 
-- Réserve : Réservation reprise d'un relevé Booking.com, ou ajoutée d'après lui quand la source ne la transmet pas (origine `STATEMENT`), après confirmation (`amounts_from_statement`) : montant du relevé − taxe de séjour confirmée, ménage COMPRIS (le relevé ne le détaille pas) ; commission, frais de paiement et taxe de séjour sont alors ceux du relevé ou saisis.
+- Réserve : Réservation reprise d'un relevé Booking.com après confirmation (`amounts_from_statement`) : montant du relevé − taxe de séjour confirmée, ménage COMPRIS (le relevé ne le détaille pas) ; commission et frais de paiement sont alors ceux du relevé.
 - Réserve : Taxe et ménage ne sont exclus que si SuperHote fournit la ligne `city_tax` / `cleaning_fee` : une ligne absente est comptée 0, et le brut les contient alors (superhote-reservations.ts, `?? 0`).
 - Réserve : Chemin de repli PriceLabs : `rental_revenue` sinon `total_cost`, dont la taxe de séjour n'est retirée que si le propriétaire a déclaré une part (`touristTaxPct`, entre 0 et 50 % exclus) ; le ménage n'y est pas retiré, et PriceLabs arrondit à l'euro.
 - Réserve : L'écran du logement affiche « hors ménage et taxes de séjour » pour la démo mais « montant total des réservations, net de commissions » pour les données réelles : le second libellé ne correspond pas à la définition ci-dessus.
@@ -78,7 +78,7 @@ Booking.com : écart de versement (total − taxe de séjour − commission − 
 | Versement net à l'hôte (`host_payout`) | `hostPayoutCents` | SuperHote | lu | **inconnu** | **inconnu** | **inconnu** | exclu | **inconnu** | ≥ 0 | à confirmer |
 | Réduction payée par Airbnb | `platformDiscountCents`, `PAYOUT_TOLERANCE_CENTS` | SuperHote | calculé | exclu | **inconnu** | **inconnu** | inclus | **inconnu** | ≥ 0 | à confirmer |
 | Base de rémunération de l'hôte | `hostBaseCents` | SuperHote | calculé | exclu | **inconnu** | inclus | inclus | inclus | signé | à confirmer |
-| Taxe de séjour (réservation) | `cityTaxCents`, `city_tax_cents` | SuperHote / Relevé de plateforme | lu | inclus | — | — | — | — | ≥ 0 | établi |
+| Taxe de séjour (réservation) | `cityTaxCents`, `city_tax_cents` | SuperHote | lu | inclus | — | — | — | — | ≥ 0 | établi |
 | Retenues à l'hôte (`host_fees`) | `hostFeesCents` | SuperHote | lu | — | inclus | — | — | — | ≥ 0 | établi |
 | Prix de calendrier SuperHote (`price`) | `fetchPublishedPriceCents`, `DEFAULT_TOLERANCE_CENTS` | SuperHote | lu | **inconnu** | **inconnu** | **inconnu** | inclus | inclus | ≥ 0 | à confirmer |
 | Ligne de retenue à l'hôte | `ShFeeLine.cents` | SuperHote | lu | — | **inconnu** | — | — | — | signé | à confirmer |
@@ -649,7 +649,7 @@ Taxe de séjour qu'une personne confirme quand la source des réservations ne la
 
 `statement.confirmed_line` · statement_confirmations
 
-Copie, au moment de la confirmation, du montant, de la commission, des frais de paiement, de la taxe retenue et du versement de la ligne du relevé : si l'un change au réimport, la confirmation est retirée. Pour une réservation reprise ou ajoutée, ils fournissent la commission et les frais enregistrés.
+Copie, au moment de la confirmation, du montant, de la commission, des frais de paiement, de la taxe retenue et du versement de la ligne du relevé : si l'un change au réimport, la confirmation est retirée. Pour une réservation reprise, ils fournissent la commission et les frais enregistrés.
 
 Signe : Un versement peut être négatif.
 
@@ -666,7 +666,6 @@ Hébergement, ménage, commission, frais de paiement et taxe de séjour de la r�
 `null` = inconnu.
 
 - Réserve : Une réservation reprise a par définition un hébergement nul à la source.
-- Réserve : Réservation ajoutée d'après un relevé : la source ne la transmet pas, l'hébergement mémorisé est 0 et les autres montants sont inconnus.
 
 ### Remboursement au voyageur confirmé
 

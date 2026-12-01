@@ -83,8 +83,7 @@ export async function confirmStatementAmountsAction(_: FormState, fd: FormData):
   return run(async () => {
     const tax = parseAmountCents(txt(fd, "tax"));
     if (tax === null) throw new PortfolioError("INVALID", "Saisissez la taxe de séjour en euros, avec 2 décimales au plus (0 s'il n'y en a pas).");
-    const { added } = await confirmStatementAmounts(u, txt(fd, "propertyId"), txt(fd, "channel"), txt(fd, "reference"), tax, Number(txt(fd, "amountCents")), fd.get("checked") === "oui");
-    if (added) return "Réservation ajoutée d'après le relevé : le revenu et les nuits sont à jour.";
+    await confirmStatementAmounts(u, txt(fd, "propertyId"), txt(fd, "channel"), txt(fd, "reference"), tax, Number(txt(fd, "amountCents")), fd.get("checked") === "oui");
   }, "Montants repris du relevé : le revenu et les nuits sont à jour.");
 }
 

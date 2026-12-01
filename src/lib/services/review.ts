@@ -1,5 +1,4 @@
 import { and, eq, gte, inArray, lt, lte, sql } from "drizzle-orm";
-import { STATEMENT_SOURCE } from "../statements/confirmations";
 import { db, newId, schema } from "@/db";
 import { recordAudit } from "../audit/log";
 import { addDays, diffDays, todayISO, type ISODate } from "../dates";
@@ -86,7 +85,7 @@ export async function loadEngineInput(tenantId: string, propertyId: string, toda
   } catch { /* historique indisponible */ }
   // un retard que l'historique montre résolu (dernier jour connu normal) n'est pas prolongé par un vieux dossier encore dans la tolérance
   const lagSince = hist.resolved ? null : [lagFromDossiers, hist.start].filter((x): x is string => !!x).sort()[0] ?? null;
-  const firstBooking = resas.filter((r) => r.status === "CONFIRMED" && r.source !== STATEMENT_SOURCE).map((r) => r.bookedAt).sort()[0] ?? null;
+  const firstBooking = resas.filter((r) => r.status === "CONFIRMED").map((r) => r.bookedAt).sort()[0] ?? null;
   const m = new Map(mkt.map((x) => [x.date, x]));
   const days: Day[] = cal.sort((a, b) => a.date.localeCompare(b.date)).map((c) => {
     // Blueprint §7.4 : un marché lu depuis plus de 48 h n'est plus une preuve. Il devient « inconnu » pour le moteur (aucune opportunité fondée dessus),
@@ -106,7 +105,7 @@ export async function loadEngineInput(tenantId: string, propertyId: string, toda
     today, now, property: { id: p.id, name: p.name, isDemo: p.isDemo }, model: p.economics as EconomicModel, strategy: p.strategy as Strategy, days,
     markups: p.isDemo ? undefined : channelMarkupsOf(p.channelMarkups),
     priceSource: p.pricelabs?.lastSync?.priceSource === "SUPERHOTE" ? "SUPERHOTE" : "PRICELABS",
-    resas: resas.map((r) => ({ channel: r.channel, checkIn: r.checkIn, checkOut: r.checkOut, nights: r.nights, grossRoomCents: r.grossRoomCents, commissionCents: r.commissionCents, paymentFeeCents: r.paymentFeeCents, bookedAt: r.bookedAt, bookedAtUnknown: r.source === STATEMENT_SOURCE, status: r.status, refundCents: r.refundCents }) satisfies Resa),
+    resas: resas.map((r) => ({ channel: r.channel, checkIn: r.checkIn, checkOut: r.checkOut, nights: r.nights, grossRoomCents: r.grossRoomCents, commissionCents: r.commissionCents, paymentFeeCents: r.paymentFeeCents, bookedAt: r.bookedAt, status: r.status, refundCents: r.refundCents }) satisfies Resa),
     promos: promos.map((x) => ({ id: x.id, channel: x.channel as Channel, kind: x.kind, label: x.label, discountPct: x.discountPct, stayFrom: x.stayFrom, stayTo: x.stayTo, verifiedAt: x.verifiedAt }) satisfies Promo),
     capabilities,
     lagSince, cancellations, cancellationTracking: trk?.since ? { since: todayISO(new Date(trk.since)) } : null, firstBookingDate: firstBooking,

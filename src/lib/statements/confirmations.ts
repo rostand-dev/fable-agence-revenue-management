@@ -3,21 +3,12 @@
  * - `TAX` : taxe de séjour comprise dans le montant du relevé mais absente de la source ; retirée du côté du relevé pour la COMPARAISON seulement.
  * - `AMOUNTS` : réservation reçue sans montant d'hébergement (à 0 €, elle est tenue pour un blocage) ; ses montants sont repris du relevé
  *   (revenu et nuits), et elle sort de l'échantillon, un relevé ne pouvant pas être vérifié contre ses propres chiffres.
- * - `ADDED` : réservation d'un relevé que la source ne transmet pas du tout ; NuitSignal l'enregistre d'après la ligne (origine `STATEMENT`) et
- *   l'efface dès que la source transmet ce séjour ou occupe ses nuits ; reçue sans hébergement, elle devient une reprise `AMOUNTS`.
  * Une confirmation ne vaut que pour la ligne du relevé et la réservation telles que la personne les a vues. Module pur.
  */
 import type { ISODate } from "../dates";
 import type { StatementChannel, StatementLine } from "./types";
 
-export type ConfirmationKind = "TAX" | "AMOUNTS" | "ADDED";
-
-/** Origine d'une réservation enregistrée d'après un relevé : aucune lecture de la source ne la remplace ni ne l'annule. */
-export const STATEMENT_SOURCE = "STATEMENT";
-export const statementExternalId = (channel: string, reference: string) => `releve:${channel}:${reference}`;
-/** Forme des références chez chaque plateforme : deux références de cette forme qui diffèrent désignent deux réservations différentes. */
-export const REFERENCE_SHAPE: Record<StatementChannel, RegExp> = { AIRBNB: /^HM[A-Z0-9]{8}$/, BOOKING: /^\d{9,10}$/ };
-export const normRef = (s: string) => s.trim().toUpperCase();
+export type ConfirmationKind = "TAX" | "AMOUNTS";
 
 export type Confirmation = {
   externalId: string; channel: string; reference: string; kind: ConfirmationKind;
@@ -38,12 +29,11 @@ export const sameLine = (c: Confirmation, l: StatementLine) =>
 
 /**
  * La ligne soutient-elle encore la confirmation ? La même, ni annulée ni en anomalie ; une reprise exige en outre qu'aucune régularisation
- * ne s'y soit ajoutée (ses montants ne diraient plus ce qui a été versé) ; de même pour une réservation ajoutée.
+ * ne s'y soit ajoutée (ses montants ne diraient plus ce qui a été versé).
  */
-export const lineStillHolds = (c: Confirmation, l: StatementLine) => sameLine(c, l) && !l.cancelled && l.issues.length === 0 && (c.kind === "TAX" || l.adjustments.length === 0);
+export const lineStillHolds = (c: Confirmation, l: StatementLine) => sameLine(c, l) && !l.cancelled && l.issues.length === 0 && (c.kind !== "AMOUNTS" || l.adjustments.length === 0);
 
-type Stay = { channel: string; reference: string; checkIn: ISODate; checkOut: ISODate };
-const sameStay = (c: Stay, r: { channel: string; checkIn: ISODate; checkOut: ISODate }) => c.channel === r.channel && c.checkIn === r.checkIn && c.checkOut === r.checkOut;
+const sameStay = (c: Confirmation, r: Row) => c.channel === r.channel && c.checkIn === r.checkIn && c.checkOut === r.checkOut;
 
 /**
  * Une taxe confirmée ne sert que tant que la source n'en détaille aucune et annonce le même montant de séjour : dès qu'elle change l'un ou
@@ -63,39 +53,6 @@ export const noLodging = (r: { status: string; grossRoomCents: number; source?: 
  * d'une réservation transmise en partie dont les nuits ou la référence sont prises par une autre.
  */
 export const sourceStillEmpty = (c: Confirmation, r: Row) => c.kind === "AMOUNTS" && noLodging({ ...r, status: r.status === "DUPLICATE" ? "CONFIRMED" : r.status }) && sameStay(c, r);
-
-/**
- * Réservation sous laquelle la source se met à transmettre un séjour ajouté, sans ses montants : sans hébergement, aux mêmes dates, avec sa
- * référence ou aucune.
- */
-export const inherits = (c: Confirmation, r: Row & { platformRef: string | null }) => {
-  if (c.kind !== "ADDED" || !noLodging({ ...r, status: r.status === "DUPLICATE" ? "CONFIRMED" : r.status }) || !sameStay(c, r)) return false;
-  const ref = r.platformRef ? normRef(r.platformRef) : null;
-  return ref === null || ref === normRef(c.reference) || !REFERENCE_SHAPE[c.channel as StatementChannel].test(ref);
-};
-
-type Candidate = { source?: string | null; status: string; channel: string; platformRef: string | null; checkIn: ISODate; checkOut: ISODate; grossRoomCents: number };
-const overlaps = (a: { checkIn: ISODate; checkOut: ISODate }, b: { checkIn: ISODate; checkOut: ISODate }) => a.checkIn < b.checkOut && b.checkIn < a.checkOut;
-/**
- * Réservations de la source qui disent déjà quelque chose de ce séjour, absent jusque-là : même référence (quels que soient dates, canal et
- * statut, annulation comprise), mêmes dates sur la plateforme sans autre référence, ou nuits occupées (confirmée, ou doublon avec hébergement).
- */
-export const covering = <T extends Candidate>(stay: Stay, all: T[]): T[] => all.filter((r) => {
-  if (r.source === STATEMENT_SOURCE) return false;
-  const ref = r.platformRef ? normRef(r.platformRef) : null;
-  return ref === normRef(stay.reference)
-    || (sameStay(stay, r) && (ref === null || !REFERENCE_SHAPE[stay.channel as StatementChannel].test(ref)))
-    || (overlaps(stay, r) && (r.status === "CONFIRMED" || (r.status === "DUPLICATE" && r.grossRoomCents > 0)));
-});
-/** Une réservation déjà ajoutée d'après un relevé occupe-t-elle une de ces nuits ? */
-export const addedOverlap = (stay: { checkIn: ISODate; checkOut: ISODate }, all: Candidate[]) => all.some((r) => r.source === STATEMENT_SOURCE && r.status === "CONFIRMED" && overlaps(stay, r));
-
-/** La source annonce-t-elle ce séjour annulé sous la référence de la ligne, que cette réservation ne porte pas ? */
-export const cancelledUnderReference = (c: Confirmation, r: { id: string; platformRef: string | null }, all: { id: string; status: string; channel: string; platformRef: string | null; source?: string | null }[]) => {
-  const ref = normRef(c.reference);
-  if (r.platformRef !== null && normRef(r.platformRef) === ref) return false; // la même référence recréée : c'est elle qui compte
-  return all.some((o) => o.id !== r.id && o.source !== STATEMENT_SOURCE && o.status === "CANCELLED" && o.channel === c.channel && o.platformRef !== null && normRef(o.platformRef) === ref);
-};
 
 type Occupant = { id: string; status: string; channel: string; platformRef: string | null; checkIn: ISODate; checkOut: ISODate };
 /** Une autre réservation confirmée occupe-t-elle une de ces nuits, ou porte-t-elle la même référence de plateforme (séjour recréé à d'autres dates) ? */
@@ -132,5 +89,5 @@ export type ConfirmationEffect =
   | "NO_RESERVATION"
   /** La source détaille désormais une taxe, ou transmet des montants. */
   | "SOURCE_CHANGED"
-  /** Reprise ou ajout suspendu : une autre réservation occupe ces nuits, ou la source transmet ce séjour. */
+  /** Reprise suspendue : une autre réservation occupe ces nuits. */
   | "OVERLAP";
