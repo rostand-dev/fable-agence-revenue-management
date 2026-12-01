@@ -79,7 +79,7 @@ export function lastMonths(today: ISODate, n: number, includeCurrent = false): s
 
 /** Délai de réservation (jours entre réservation et arrivée) : médiane et 75e centile. null si historique insuffisant. */
 export function leadTimes(resas: Resa[]): { median: number; p75: number; sample: number } | null {
-  const xs = resas.filter((r) => r.status === "CONFIRMED").map((r) => diffDays(r.checkIn, r.bookedAt)).filter((x) => x >= 0).sort((a, b) => a - b);
+  const xs = resas.filter((r) => r.status === "CONFIRMED" && !r.bookedAtUnknown).map((r) => diffDays(r.checkIn, r.bookedAt)).filter((x) => x >= 0).sort((a, b) => a - b);
   if (xs.length < 8) return null;
   return { median: xs[Math.floor(xs.length / 2)], p75: xs[Math.floor(xs.length * 0.75)], sample: xs.length };
 }
