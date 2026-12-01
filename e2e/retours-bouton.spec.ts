@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
 import { expectNoHorizontalOverflow } from "./helpers/layout";
 import { useCreated } from "./helpers/properties";
+import { annonce } from "./helpers/toasts";
 import { VERSION_COMPLETE } from "./helpers/view";
 
 /**
@@ -88,7 +89,7 @@ test.describe("Version complète", () => {
     await enCours(page, "Enregistrement…");
     await expect(nom).toBeDisabled();
     await actions.liberer();
-    await expect(formulaire.getByRole("status")).toBeVisible();
+    await expect(annonce(page, "Nom de l'espace enregistré.")).toBeVisible();
     await expect(bouton).toBeEnabled();
     await expect(bouton).toHaveText(libelle);
     await expect(nom).toBeFocused();

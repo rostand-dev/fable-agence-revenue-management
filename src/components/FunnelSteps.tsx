@@ -46,7 +46,7 @@ export function LogementStep({ p, owners = [], ownerId }: { p?: { id: string; na
   return (
     <>
       <div className="fn-head"><h1>Parlez-nous du logement</h1><p>Nom, ville et type suffisent pour continuer. Le reste peut rester « inconnu » : rien n'est jamais remplacé par zéro.</p></div>
-      <ActionForm need="property.manage" action={saveLogementAction} id="funnel-form" hidden={p ? { propertyId: p.id } : undefined}>
+      <ActionForm need="property.manage" action={saveLogementAction} replay={!!p} id="funnel-form" hidden={p ? { propertyId: p.id } : undefined}>
         {/* bouton par défaut : la touche Entrée vaut toujours « Continuer » */}
         <button type="submit" name="intent" value="next" className="sr-only" tabIndex={-1} aria-hidden="true">Continuer</button>
         <div className="fn-card">

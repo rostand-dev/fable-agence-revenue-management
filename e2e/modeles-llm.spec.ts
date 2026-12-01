@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { expectNoHorizontalOverflow } from "./helpers/layout";
 import { VERSION_COMPLETE } from "./helpers/view";
+import { annonce } from "./helpers/toasts";
 
 // écrans réservés à l'ordinateur : testés en version complète à toutes les largeurs
 test.use(VERSION_COMPLETE);
@@ -45,7 +46,8 @@ test("Modèles : fixer puis retirer le plafond mensuel ; une saisie invalide est
   const saisir = async (valeur: string, reponse: string) => expect(async () => {
     await f.getByLabel("Plafond mensuel (€)").fill(valeur);
     await f.getByRole("button", { name: "Enregistrer le plafond" }).click();
-    await expect(f).toContainText(reponse, { timeout: 3000 });
+    // un refus reste près du formulaire, une réussite s'annonce en notification
+    await expect(f.getByRole("alert").or(annonce(page, reponse)).filter({ hasText: reponse })).toBeVisible({ timeout: 3000 });
   }).toPass({ timeout: 20_000 });
   await saisir("-5", "supérieur à 0");
   await saisir("12,345", "2 décimales au plus");

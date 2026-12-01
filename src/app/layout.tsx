@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { ServiceWorkerRegister } from "@/components/ServiceWorkerRegister";
 import { SplashScreen } from "@/components/SplashScreen";
+import { Toaster } from "@/components/Toaster";
 import { APP_COLOR, APPLE_ICON, MANIFEST_PATH } from "@/lib/pwa/manifest";
 import { SPLASH_BOOT_SCRIPT, SPLASH_IMAGES } from "@/lib/pwa/splash";
 import "./od-layout.css";
@@ -30,7 +31,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <link rel="manifest" href={MANIFEST_PATH} crossOrigin="use-credentials" />
         <script dangerouslySetInnerHTML={{ __html: SPLASH_BOOT_SCRIPT }} />
       </head>
-      <body><SplashScreen />{children}<ServiceWorkerRegister /></body>
+      {/* les notifications sont ici : elles survivent au passage d'un groupe d'écrans à l'autre */}
+      <body><SplashScreen />{children}<Toaster /><ServiceWorkerRegister /></body>
     </html>
   );
 }

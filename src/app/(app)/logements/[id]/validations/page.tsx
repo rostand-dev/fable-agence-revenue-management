@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { setBookingCollectionAction, validateFloorsAction } from "@/app/actions/validations";
-import { Feedback } from "@/components/Feedback";
 import { Icon } from "@/components/Icon";
 import { ActionForm, Submit } from "@/components/forms";
 import { Page } from "@/components/Page";
@@ -87,7 +86,6 @@ export default async function Validations({ params }: { params: Promise<{ id: st
         <p data-testid="validation-reconciliation"><State role={frState(v.reconciliation.status === "OK")}>{v.reconciliation.status === "OK" ? "attesté" : v.reconciliation.status === "NONE" ? "non fait" : "insuffisant"}</State> {q.items.find((i) => i.key === "reconciliation")!.detail}</p>
         {v.reconciliationDetail && <p className="section-note">Source : {v.reconciliationDetail.source}{v.reconciliationDetail.note ? ` · ${v.reconciliationDetail.note}` : ""}. Fait le {when(v.reconciliation.at)}.</p>}
         <p className="section-note">Le rapprochement est calculé à partir des relevés importés : il est attesté quand au moins {RECONCILIATION_MIN_SAMPLE} réservations sont comparées, toutes à ±{RECONCILIATION_MAX_GAP_PCT} %, sans réservation non comparable, et chaque plateforme (Airbnb, Booking.com) où le logement a des séjours terminés doit être comparée.</p>
-        <Feedback>
         <div className="card" style={{ padding: 16, marginBottom: 16 }} data-testid="booking-collection">
           <h3 id="va-booking" style={{ margin: "0 0 8px" }}>Encaissement Booking.com</h3>
           <p data-testid="booking-collection-state"><State role={v.bookingCollection ? "sain" : "attention"}>{v.bookingCollection ? "déclaré" : "non déclaré"}</State> {v.bookingCollection === "PLATFORM" ? "Booking.com encaisse et vous verse : on compare la somme versée." : v.bookingCollection === "OWNER" ? "Vous encaissez les voyageurs : on compare le montant de la réservation moins la commission facturée." : "Nécessaire pour comparer vos réservations Booking.com à leurs relevés. Sans objet si vous ne vendez pas sur Booking.com."}</p>
@@ -107,7 +105,6 @@ export default async function Validations({ params }: { params: Promise<{ id: st
           )}
         </div>
         <Statements propertyId={id} view={st} canEdit={!v.isDemo} />
-        </Feedback>
       </section>
     </Page>
   );

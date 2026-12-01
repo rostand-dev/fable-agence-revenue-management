@@ -12,23 +12,23 @@ import { askAgent } from "@/lib/services/chat";
 async function run(fn: (actor: { id: string; name: string; tenantId: string; role: Role }) => Promise<unknown>, ok?: string): Promise<FormState> {
   const u = await requireUser();
   try { await fn({ id: u.id, name: u.name, tenantId: u.tenantId, role: u.role }); }
-  catch (e) { if (e instanceof D.DecisionError) return { error: e.message }; console.error(e); return { error: "Une erreur technique est survenue. Rien n'a été modifié." }; }
+  catch (e) { if (e instanceof D.DecisionError) return { error: e.message, field: e.field }; console.error(e); return { error: "Une erreur technique est survenue. Rien n'a été modifié." }; }
   revalidatePath("/", "layout");
   return ok ? { ok } : null;
 }
 const s = (fd: FormData, k: string) => String(fd.get(k) ?? "");
 
-export async function approveAction(_: FormState, fd: FormData) { return run((a) => D.approve(a, s(fd, "opportunityId"), Number(s(fd, "candidate")), s(fd, "comment"))); }
-export async function rejectAction(_: FormState, fd: FormData) { return run((a) => D.reject(a, s(fd, "opportunityId"), s(fd, "comment"))); }
-export async function deferAction(_: FormState, fd: FormData) { return run((a) => D.defer(a, s(fd, "opportunityId"), 3)); }
-export async function reopenAction(_: FormState, fd: FormData) { return run((a) => D.reopen(a, s(fd, "opportunityId"))); }
+export async function approveAction(_: FormState, fd: FormData) { return run((a) => D.approve(a, s(fd, "opportunityId"), Number(s(fd, "candidate")), s(fd, "comment")), "Décision enregistrée."); }
+export async function rejectAction(_: FormState, fd: FormData) { return run((a) => D.reject(a, s(fd, "opportunityId"), s(fd, "comment")), "Proposition rejetée."); }
+export async function deferAction(_: FormState, fd: FormData) { return run((a) => D.defer(a, s(fd, "opportunityId"), 3), "Dossier différé de 3 jours."); }
+export async function reopenAction(_: FormState, fd: FormData) { return run((a) => D.reopen(a, s(fd, "opportunityId")), "Dossier rouvert."); }
 export async function executeAction(_: FormState, fd: FormData) {
   // US-103 : le bouton « Signaler un écart » arrête l'action au lieu de la confirmer
   if (fd.get("mismatch") === "1") return run((a) => D.reportMismatch(a, s(fd, "actionId"), s(fd, "scope")), "Écart signalé : l'action est arrêtée, rien n'a été appliqué ni inscrit au registre.");
-  return run((a) => D.execute(a, s(fd, "actionId"), fd.has("scope") ? { scope: s(fd, "scope"), date: s(fd, "date"), proof: s(fd, "proof"), externalRef: s(fd, "externalRef") } : undefined));
+  return run((a) => D.execute(a, s(fd, "actionId"), fd.has("scope") ? { scope: s(fd, "scope"), date: s(fd, "date"), proof: s(fd, "proof"), externalRef: s(fd, "externalRef") } : undefined), "Exécution enregistrée.");
 }
-export async function verifyAction(_: FormState, fd: FormData) { return run((a) => D.verify(a, s(fd, "actionId"))); }
-export async function rollbackAction(_: FormState, fd: FormData) { return run((a) => D.rollback(a, s(fd, "actionId"), s(fd, "reason"))); }
+export async function verifyAction(_: FormState, fd: FormData) { return run((a) => D.verify(a, s(fd, "actionId")), "Vérification enregistrée."); }
+export async function rollbackAction(_: FormState, fd: FormData) { return run((a) => D.rollback(a, s(fd, "actionId"), s(fd, "reason")), "Retour arrière enregistré."); }
 export async function acknowledgeAlertAction(_: FormState, fd: FormData) { return run((a) => D.acknowledge(a, s(fd, "alertId")), "Alerte prise en compte."); }
 export async function interruptStuckAction(_: FormState, fd: FormData) { return run((a) => D.interruptStuck(a, s(fd, "actionId")), "Action marquée comme interrompue."); }
 export async function reviewAction(_: FormState, __: FormData) {

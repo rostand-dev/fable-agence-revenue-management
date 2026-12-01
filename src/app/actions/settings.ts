@@ -94,7 +94,7 @@ export async function updatePropertyAction(_: FormState, fd: FormData): Promise<
   const { plError, shError } = await connectKeys(u.tenantId, p.id, "user:" + u.id, plKey, shKey);
   revalidatePath("/", "layout");
   if (plKey || shKey) redirect(landing(p.id, plKey, shKey, plError, shError));
-  if (draft) return { ok: "Saisie enregistrée. Vous pouvez fermer cette page et la reprendre plus tard depuis Logements." };
+  if (draft) return { ok: "Saisie enregistrée : à reprendre depuis Logements." };
   if (missingEconomics(p.economics as EconomicModel).length) redirect(`/logements/${p.id}/couts`);
   redirect(`/logements/${p.id}`);
 }
@@ -156,7 +156,7 @@ export async function killSwitchAction(_: FormState, fd: FormData): Promise<Form
   await recordAudit(tx, { tenantId: u.tenantId, actor: userActor(u.id), type: on ? "integration.kill_switch_on" : "integration.kill_switch_off", entity: "Integration", entityId: provider, summary: `${u.name} ${on ? "active" : "lève"} le coupe-circuit ${PROVIDER_INFO[provider].name}.`, payload: { provider, on } });
   });
   revalidatePath("/", "layout");
-  return null;
+  return { ok: on ? "Coupe-circuit activé." : "Coupe-circuit levé." };
 }
 
 /** Active ou désactive une fonction à un niveau (propriétaire, logement, intégration) : US-013, journalisé dans la même transaction. */

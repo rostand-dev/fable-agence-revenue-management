@@ -16,9 +16,10 @@ import { can, denyMessage, PERMISSION_LABEL, ROLE_LABEL, type Role } from "@/lib
 export type PortfolioActor = { id: string; name: string; tenantId: string };
 export type PortfolioErrorCode = "NOT_FOUND" | "INVALID" | "CONFLICT" | "FORBIDDEN";
 export class PortfolioError extends Error {
-  constructor(public code: PortfolioErrorCode, message: string) { super(message); this.name = "PortfolioError"; }
+  /** `field` : champ de formulaire en cause, sous lequel l'écran affiche le refus. */
+  constructor(public code: PortfolioErrorCode, message: string, public field?: string) { super(message); this.name = "PortfolioError"; }
 }
-const invalid = (m: string) => new PortfolioError("INVALID", m);
+const invalid = (m: string, field?: string) => new PortfolioError("INVALID", m, field);
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Ex = Pick<typeof db, "select" | "insert">;
 const { owners, listings, properties } = schema;
@@ -175,7 +176,7 @@ export async function deleteProperty(u: PortfolioActor & { role: Role }, id: str
   await db.transaction(async (tx) => {
     const p = await loadProperty(tx, u.tenantId, id);
     if (p.isDemo) throw invalid("Un logement de démonstration ne se supprime pas.");
-    if (typeof confirmName !== "string" || confirmName.trim() !== p.name) throw invalid("Pour confirmer la suppression, saisissez exactement le nom du logement.");
+    if (typeof confirmName !== "string" || confirmName.trim() !== p.name) throw invalid("Pour confirmer la suppression, saisissez exactement le nom du logement.", "confirmName");
     const [{ n: inFlight }] = await tx.select({ n: count() }).from(schema.revenueActions).where(and(eq(schema.revenueActions.propertyId, p.id), inArray(schema.revenueActions.status, IN_FLIGHT)));
     if (Number(inFlight) > 0) throw new PortfolioError("CONFLICT", `${Number(inFlight)} action${Number(inFlight) > 1 ? "s de revenu sont" : " de revenu est"} en cours sur ce logement : terminez-les ou annulez-les avant de le supprimer.`);
     const cnt = async (t: typeof schema.reservations | typeof schema.opportunities | typeof schema.listings) => Number((await tx.select({ n: count() }).from(t as any).where(eq((t as any).propertyId, p.id)))[0].n);
@@ -284,7 +285,7 @@ export async function deleteListing(u: PortfolioActor, propertyId: string, id: s
 /** Nom de l'espace. La suppression d'un espace entier relève de l'US-123 (RGPD : rétention et suppression). */
 export async function renameTenant(u: PortfolioActor, raw: unknown) {
   const p = parseTenantName(raw);
-  if (!p.ok) throw invalid(p.error);
+  if (!p.ok) throw invalid(p.error, "tenantName");
   await db.transaction(async (tx) => {
     const [t] = await tx.select({ name: schema.tenants.name }).from(schema.tenants).where(eq(schema.tenants.id, u.tenantId));
     if (!t) throw new PortfolioError("NOT_FOUND", "Espace introuvable.");

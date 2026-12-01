@@ -10,8 +10,8 @@ import { MAX_STATEMENT_BYTES, STATEMENT_CHANNEL_LABEL, STATEMENT_TOO_LARGE } fro
 import { parseAmountCents } from "@/lib/statements/input";
 
 const txt = (fd: FormData, k: string) => String(fd.get(k) ?? "");
-async function run(fn: () => Promise<string | void>, ok: string): Promise<FormState> {
-  let done: string | void;
+async function run(fn: () => Promise<string | { ok: string; note?: string } | void>, ok: string): Promise<FormState> {
+  let done: string | { ok: string; note?: string } | void;
   try { done = await fn(); } catch (e) {
     if (e instanceof PortfolioError) return { error: e.message };
     // le message d'une requête en échec recopie ses paramètres (lignes de relevé, nom de la personne) : seule sa cause est journalisée
@@ -19,7 +19,7 @@ async function run(fn: () => Promise<string | void>, ok: string): Promise<FormSt
     return { error: "Erreur technique : rien n'a été modifié." };
   }
   revalidatePath("/", "layout");
-  return { ok: done || ok };
+  return typeof done === "object" ? done : { ok: done || ok };
 }
 
 /** Validation des planchers (grille canal × 2/7/28 nuits) par une personne. Règles et audit : lib/services/validations.ts. */
@@ -46,7 +46,11 @@ export async function importStatementAction(_: FormState, fd: FormData): Promise
     if (file.size > MAX_STATEMENT_BYTES) throw new PortfolioError("INVALID", STATEMENT_TOO_LARGE);
     const r = await importStatement(u, txt(fd, "propertyId"), await file.text(), fd.getAll("listing").map(String));
     const n = r.confirmationsRemoved;
-    return `Relevé ${STATEMENT_CHANNEL_LABEL[r.channel]} importé : ${r.lines} réservation${r.lines > 1 ? "s" : ""} lue${r.lines > 1 ? "s" : ""}.${n ? ` ${n} confirmation${n > 1 ? "s" : ""} retirée${n > 1 ? "s" : ""} : ${n > 1 ? "leurs lignes ont" : "sa ligne a"} changé.` : ""}`;
+    return {
+      ok: `Relevé ${STATEMENT_CHANNEL_LABEL[r.channel]} importé : ${r.lines} réservation${r.lines > 1 ? "s" : ""} lue${r.lines > 1 ? "s" : ""}.`,
+      // pèse sur le revenu et n'est dit nulle part ailleurs sur la page : reste dans le formulaire
+      note: n ? `${n} confirmation${n > 1 ? "s" : ""} retirée${n > 1 ? "s" : ""} : ${n > 1 ? "leurs lignes ont" : "sa ligne a"} changé.` : undefined,
+    };
   }, "Relevé importé.");
 }
 

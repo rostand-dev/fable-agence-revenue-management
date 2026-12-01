@@ -2,11 +2,11 @@ import { createElement as h, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// Rendu serveur de React, sans navigateur : l'état de l'envoi et la fin du délai de 300 ms sont simulés.
-const sim = vi.hoisted(() => ({ pending: false, data: null as FormData | null, isPending: false, delayOver: false }));
+// Rendu serveur de React, sans navigateur : l'état de l'envoi et la fin des délais (300 ms, 20 s) sont simulés.
+const sim = vi.hoisted(() => ({ pending: false, data: null as FormData | null, isPending: false, delayOver: false, slow: false }));
 vi.mock("react-dom", async (load) => ({ ...(await load<typeof import("react-dom")>()), useFormStatus: () => ({ pending: sim.pending, data: sim.data }) }));
 vi.mock("react", async (load) => ({ ...(await load<typeof import("react")>()), useActionState: () => [null, () => {}, sim.isPending] }));
-vi.mock("./pending", async (load) => ({ ...(await load<typeof import("./pending")>()), useDelayed: (active: boolean) => active && sim.delayOver }));
+vi.mock("./pending", async (load) => ({ ...(await load<typeof import("./pending")>()), useDelayed: (active: boolean, ms?: number) => active && (ms === undefined ? sim.delayOver : sim.slow) }));
 
 import { ActionForm, Submit } from "./forms";
 import { LockContext, ScopeContext } from "./pending";
@@ -14,7 +14,7 @@ import { LockContext, ScopeContext } from "./pending";
 const bouton = (props: Partial<Parameters<typeof Submit>[0]> = {}) => h(Submit, { pendingLabel: "Synchronisation…", icon: "history", ...props, children: "Relire" });
 const html = (el: ReactNode) => renderToStaticMarkup(el);
 
-beforeEach(() => { Object.assign(sim, { pending: false, data: null, isPending: false, delayOver: false }); });
+beforeEach(() => { Object.assign(sim, { pending: false, data: null, isPending: false, delayOver: false, slow: false }); });
 
 describe("Submit", () => {
   it("au repos : libellé et icône d'origine, aucun état", () => {
@@ -37,6 +37,11 @@ describe("Submit", () => {
     expect(out).toContain("od-icon-spin");
     expect(out).toContain("Synchronisation…");
     expect(out).not.toContain(">Relire<");
+  });
+  it("après 20 s : dit que l'attente est plus longue que prévu, sauf bouton réduit à son icône", () => {
+    Object.assign(sim, { pending: true, delayOver: true, slow: true });
+    expect(html(bouton())).toContain("Ça prend plus longtemps que prévu…");
+    expect(html(h(Submit, { pendingLabel: "", icon: "logout", ariaLabel: "Se déconnecter", children: null }))).not.toContain("plus longtemps");
   });
   it("ajoute l'icône animée à un bouton qui n'en avait pas", () => {
     Object.assign(sim, { pending: true, delayOver: true });
