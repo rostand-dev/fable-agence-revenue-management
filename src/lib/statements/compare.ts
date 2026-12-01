@@ -6,6 +6,7 @@
 import { RECONCILIATION_MAX_GAP_PCT, type ReconciliationState } from "../activation-gates";
 import type { ISODate } from "../dates";
 import { appPayoutCents, reconcile, type Reconciliation, type RowGap } from "../metrics/reconcile";
+import { coveredByOther, lineStillHolds, noLodging, type Confirmation } from "./confirmations";
 import { buildSample, type AppReservation, type BookingCollection, type Excluded, type MatchedRow } from "./match";
 import { STATEMENT_CHANNEL_LABEL } from "./labels";
 import type { StatementChannel, StatementLine } from "./types";
@@ -30,7 +31,15 @@ export type RefundState =
   | { kind: "IN_SOURCE" }
   | null;
 
-export type ComparedRow = MatchedRow & { gap: RowGap; refund: RefundState };
+/** Ce qu'une personne peut confirmer d'après cette ligne de relevé. */
+export type Offer =
+  /** Le montant du relevé dépasse celui de la source, qui ne détaille aucune taxe, frais concordants : la différence peut être la taxe de séjour. */
+  | { kind: "TAX"; /** Différence proposée. */ taxCents: number; /** Montant du relevé. */ amountCents: number; /** Hébergement + ménage selon la source. */ sourceTotalCents: number; matchedBy: MatchedRow["matchedBy"] }
+  /** Réservation reçue sans montant d'hébergement : ses montants peuvent être repris du relevé. */
+  | { kind: "AMOUNTS"; amountCents: number; commissionCents: number; paymentFeeCents: number | null; /** Taxe détaillée par le relevé ; null = à saisir. */ withheldTaxCents: number | null; matchedBy: MatchedRow["matchedBy"]; /** Comptée comme blocage aujourd'hui. */ blocked: boolean }
+  | null;
+
+export type ComparedRow = MatchedRow & { gap: RowGap; refund: RefundState; offer: Offer };
 /** Réservation confirmée dans NuitSignal, sur la période d'un relevé importé, qu'aucune de ses lignes ne désigne. */
 export type Absent = { id: string; channel: StatementChannel; reference: string | null; checkIn: ISODate; checkOut: ISODate };
 /** Plateforme où le logement a des séjours confirmés et terminés, sans qu'aucune ligne de relevé n'y soit rapprochée. `imported` : un relevé existe, mais rien n'en entre dans l'échantillon. */
@@ -44,7 +53,9 @@ const firstArrival = (lines: StatementLine[]) => lines.reduce<ISODate | null>((m
 const staysIn = (all: AppReservation[], channel: string, from: ISODate, to: ISODate) => all.filter((r) => r.channel === channel && r.status === "CONFIRMED" && r.checkIn >= from && r.checkOut <= to);
 
 function coverage(reservations: AppReservation[], statements: StoredStatement[], matched: MatchedRow[]): { absent: Absent[]; missing: Missing[] } {
-  const used = new Set(matched.map((m) => m.id)), absent: Absent[] = [];
+  // une réservation reprise d'une ligne importée y figure par construction, même quand elle n'est désignée que par ses dates
+  const taken = reservations.filter((r) => r.amountsFromStatement && r.takeover && statements.some((s) => s.lines.some((l) => lineStillHolds(r.takeover!, l))));
+  const used = new Set([...matched.map((m) => m.id), ...taken.map((r) => r.id)]), absent: Absent[] = [];
   for (const s of statements) {
     const from = firstArrival(s.lines);
     if (!from) continue;
@@ -61,20 +72,53 @@ function coverage(reservations: AppReservation[], statements: StoredStatement[],
   return { absent: absent.sort((a, b) => b.checkIn.localeCompare(a.checkIn)), missing };
 }
 
-export function compareStatements(input: { reservations: (AppReservation & { externalId: string })[]; statements: StoredStatement[]; bookingCollection: BookingCollection | null }): Comparison {
+export function compareStatements(input: { reservations: (AppReservation & { externalId: string })[]; statements: StoredStatement[]; bookingCollection: BookingCollection | null; confirmations?: Confirmation[] }): Comparison {
   const matched: MatchedRow[] = [], excluded: Excluded[] = [];
+  const of = (kind: Confirmation["kind"]) => new Map((input.confirmations ?? []).filter((c) => c.kind === kind).map((c) => [c.externalId, c]));
+  const taxes = of("TAX"), takeovers = of("AMOUNTS");
+  const reservations = input.reservations.map((r) => ({ ...r, taxConfirmation: taxes.get(r.externalId) ?? null, takeover: takeovers.get(r.externalId) ?? null }));
   for (const s of input.statements) {
-    const sample = buildSample({ reservations: input.reservations, lines: s.lines, bookingCollection: input.bookingCollection, today: s.asOf });
+    const sample = buildSample({ reservations, lines: s.lines, bookingCollection: input.bookingCollection, today: s.asOf });
     matched.push(...sample.rows); excluded.push(...sample.excluded);
   }
   const result = reconcile(matched);
   const lineOf = new Map<string, StatementLine>(input.statements.flatMap((s) => s.lines.map((l) => [`${l.channel}:${l.reference}`, l] as const)));
-  const byId = new Map(input.reservations.map((r) => [r.id, r]));
+  const byId = new Map(reservations.map((r) => [r.id, r]));
   const rows: ComparedRow[] = matched.map((m, i) => {
     const gap = result.rows[i], reservation = byId.get(m.id), line = lineOf.get(`${m.channel}:${m.reference}`)!;
-    return { ...m, gap, refund: refundState(gap, m, reservation, line) };
+    const claimedOnce = matched.filter((x) => x.id === m.id).length === 1;
+    const offer = !reservation || !claimedOnce || m.channel !== "BOOKING" || input.bookingCollection === null ? null
+      : taxOffer(gap, m, reservation, line, input.bookingCollection) ?? amountsOffer(m, reservation, line, input.bookingCollection, reservations);
+    return { ...m, gap, refund: refundState(gap, m, reservation, line), offer };
   });
-  return { rows, excluded, result, ...coverage(input.reservations, input.statements, matched) };
+  return { rows, excluded, result, ...coverage(reservations, input.statements, matched) };
+}
+
+/**
+ * Taxe de séjour à confirmer : seulement si ni le relevé ni la source n'en détaillent, que le montant du relevé dépasse celui de la source et
+ * que les frais concordent (à ±1 %). Un écart venu de la commission ou des frais n'est donc jamais présenté comme une taxe.
+ */
+function taxOffer(gap: RowGap, m: MatchedRow, r: AppReservation, l: StatementLine, collection: BookingCollection): Offer {
+  // sans hébergement du tout, l'écart n'est pas une taxe : ce sont les montants qui manquent
+  if (gap.status !== "GAP" || gap.sourcePayoutCents === null || r.status !== "CONFIRMED" || r.source !== "SUPERHOTE" || r.grossRoomCents === 0 || r.cityTaxCents !== 0 || l.taxWithheldCents !== null || m.confirmedTaxCents !== null) return null;
+  const paid = collection === "PLATFORM";
+  if (l.amountCents === null || l.commissionCents === null || (paid && l.paymentFeeCents === null) || m.app.commissionCents === null) return null;
+  const sourceTotal = r.grossRoomCents + (r.cleaningCents ?? 0), tax = l.amountCents - sourceTotal;
+  if (tax < ROUNDING_CENTS || tax >= l.amountCents) return null;
+  const feeGap = m.app.commissionCents + (paid ? m.app.paymentFeeCents ?? 0 : 0) - l.commissionCents - (paid ? l.paymentFeeCents! : 0);
+  if (Math.abs(feeGap) * 100 > RECONCILIATION_MAX_GAP_PCT * Math.abs(gap.sourcePayoutCents - tax)) return null;
+  return { kind: "TAX", taxCents: tax, amountCents: l.amountCents, sourceTotalCents: sourceTotal, matchedBy: m.matchedBy };
+}
+
+/** Réservation sans hébergement chez la source mais payée selon le relevé : ses montants peuvent en être repris si rien d'autre n'occupe ces nuits. */
+function amountsOffer(m: MatchedRow, r: AppReservation, l: StatementLine, collection: BookingCollection, all: AppReservation[]): Offer {
+  if (r.amountsFromStatement || !noLodging(r)) return null;
+  if (l.cancelled || l.issues.length > 0 || l.adjustments.length > 0 || r.checkIn !== l.checkIn || r.checkOut !== l.checkOut) return null;
+  if (l.amountCents === null || l.amountCents <= 0 || l.commissionCents === null || (collection === "PLATFORM" && l.paymentFeeCents === null)) return null;
+  if (l.taxWithheldCents !== null && l.taxWithheldCents >= l.amountCents) return null;
+  // un doublon écarté qui porte un hébergement occupe aussi ces nuits : c'est lui qui doit compter, pas une reprise
+  if (coveredByOther(r, all.map((o) => (o.status === "DUPLICATE" && o.grossRoomCents > 0 ? { ...o, status: "CONFIRMED" } : o)))) return null;
+  return { kind: "AMOUNTS", amountCents: l.amountCents, commissionCents: l.commissionCents, paymentFeeCents: l.paymentFeeCents, withheldTaxCents: l.taxWithheldCents, matchedBy: m.matchedBy, blocked: r.status === "BLOCKED" };
 }
 
 /** En deçà (centimes), un reste dans la tolérance de ±1 % est tenu pour un arrondi, pas pour une retenue à confirmer. */

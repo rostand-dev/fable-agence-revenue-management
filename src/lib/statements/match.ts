@@ -13,6 +13,8 @@
  */
 import type { ISODate } from "../dates";
 import type { SampleRow } from "../metrics/reconcile";
+import { euro } from "../format";
+import { lineStillHolds, noLodging, taxStillValid, type Confirmation } from "./confirmations";
 import type { StatementChannel, StatementLine } from "./types";
 
 export type BookingCollection = "PLATFORM" | "OWNER";
@@ -24,10 +26,22 @@ export type AppReservation = {
   commissionEstimated: boolean | null; paymentFeeEstimated: boolean | null;
   /** Remboursement au voyageur confirmé, déduit de la somme calculée. */
   refundCents?: number | null;
+  /** Origine de la réservation (SUPERHOTE, PRICELABS, DEMO). */
+  source?: string | null;
+  /** Montants repris d'un relevé : la réservation ne peut pas être comparée à lui. */
+  amountsFromStatement?: boolean | null;
+  /** Taxe de séjour qu'une personne a confirmée d'après un relevé. */
+  taxConfirmation?: Confirmation | null;
+  /** Confirmation d'où viennent les montants repris. */
+  takeover?: Confirmation | null;
 };
 
-export type MatchedRow = SampleRow & { reference: string; checkIn: ISODate | null; checkOut: ISODate | null; matchedBy: "REFERENCE" | "DATES" | null; notes: string[] };
-export type ExclusionReason = "ANNULEE" | "ANNULEE_ABSENTE" | "SEJOUR_NON_TERMINE" | "HORS_PERIODE" | "AVANT_HISTORIQUE";
+export type MatchedRow = SampleRow & {
+  reference: string; checkIn: ISODate | null; checkOut: ISODate | null; matchedBy: "REFERENCE" | "DATES" | null; notes: string[];
+  /** Centimes — taxe confirmée effectivement retirée du côté du relevé sur cette ligne ; null sinon. */
+  confirmedTaxCents: number | null;
+};
+export type ExclusionReason = "ANNULEE" | "ANNULEE_ABSENTE" | "SEJOUR_NON_TERMINE" | "HORS_PERIODE" | "AVANT_HISTORIQUE" | "MONTANTS_REPRIS";
 export type Excluded = { channel: StatementChannel; reference: string; checkIn: ISODate | null; checkOut: ISODate | null; reason: ExclusionReason; /** Somme du relevé (frais d'annulation compris), à montrer même hors échantillon. */ payoutCents: number | null };
 export type Sample = { rows: MatchedRow[]; excluded: Excluded[] };
 
@@ -74,13 +88,15 @@ export function buildSample(input: { reservations: AppReservation[]; lines: Stat
   const rows: MatchedRow[] = [];
   for (const l of kept) {
     const f = found.get(l)!, r = f.r;
+    // montants repris de cette ligne : la comparer reviendrait à vérifier le relevé contre lui-même ; d'une AUTRE ligne, elle reste « inconnue »
+    if (r?.amountsFromStatement && r.takeover && lineStillHolds(r.takeover, l)) { exclude(l, "MONTANTS_REPRIS"); continue; }
     // hors échantillon seulement si l'annulation est établie des deux côtés, ou si rien n'a été versé pour une réservation inconnue ici
     if (l.cancelled && l.issues.length === 0 && !f.ambiguous) {
       const reason: ExclusionReason | null = r?.status === "CANCELLED" ? "ANNULEE" : !r && l.payoutCents === 0 ? "ANNULEE_ABSENTE" : null;
       if (reason) { exclude(l, reason); continue; }
     }
     const notes: string[] = [...l.issues, ...l.adjustments.map((a) => `régularisation incluse dans le versement : ${a.label}`)];
-    let blocked = l.issues.length > 0, app = NO_AMOUNTS, source: number | null = l.payoutCents;
+    let blocked = l.issues.length > 0, app = NO_AMOUNTS, source: number | null = l.payoutCents, confirmedTax: number | null = null;
     if (!r) {
       blocked = true;
       notes.push(f.ambiguous ? "plusieurs réservations possibles" : f.otherReference ? "absente de NuitSignal (à ces dates, la réservation porte une autre référence)" : "absente de NuitSignal");
@@ -91,23 +107,31 @@ export function buildSample(input: { reservations: AppReservation[]; lines: Stat
       else if (r.checkIn !== l.checkIn || r.checkOut !== l.checkOut) { blocked = true; notes.push("dates différentes entre le relevé et NuitSignal"); }
       if (l.cancelled) { blocked = true; notes.push(r.status === "CONFIRMED" ? "annulée sur le relevé, confirmée dans NuitSignal" : r.status === "CANCELLED" ? "annulée des deux côtés, mais la ligne du relevé est en anomalie" : "annulée sur le relevé, pas dans NuitSignal"); }
       else if (r.status !== "CONFIRMED") { blocked = true; notes.push(r.status === "CANCELLED" ? "annulée dans NuitSignal, pas sur le relevé" : "non comptée comme réservation dans NuitSignal"); }
+      if (r.amountsFromStatement) { blocked = true; notes.push("montants repris d'une autre ligne de relevé : celle-ci ne peut pas lui être comparée"); }
+      // reçue sans hébergement : la taxe et les frais manquent faute de montants, une relecture seule ne les donnerait pas
+      const empty = noLodging(r);
+      if (empty && !l.cancelled) notes.push(r.status === "BLOCKED" ? "reçue à 0 € de la source des réservations" : "reçue sans montant d'hébergement de la source des réservations");
       const ownerCollects = l.channel === "BOOKING" && bookingCollection === "OWNER";
       app = { grossRoomCents: r.grossRoomCents, cleaningCents: r.cleaningCents, commissionCents: r.commissionCents, paymentFeeCents: ownerCollects ? 0 : r.paymentFeeCents, refundCents: r.refundCents ?? null };
       if (r.commissionEstimated) notes.push("commission estimée au taux déclaré");
       if (r.paymentFeeEstimated && !ownerCollects) notes.push("frais de paiement estimés au taux déclaré");
-      if (r.cityTaxCents === null) { blocked = true; notes.push("taxe de séjour inconnue : relisez les réservations SuperHote"); }
+      if (r.cityTaxCents === null) { blocked = true; if (!empty) notes.push("taxe de séjour inconnue : relisez les réservations SuperHote"); }
       if (l.channel === "BOOKING") {
-        if (!ownerCollects && r.paymentFeeCents === null) { blocked = true; notes.push("frais de paiement inconnus : déclarez le taux Booking.com puis relisez les réservations"); }
+        if (!ownerCollects && r.paymentFeeCents === null) { blocked = true; if (!empty) notes.push("frais de paiement inconnus : déclarez le taux Booking.com puis relisez les réservations"); }
         if (bookingCollection === null) { blocked = true; notes.push("mode d'encaissement Booking.com non déclaré"); }
         else {
-          // la taxe de séjour est retirée du côté du relevé : celle qu'il détaille, sinon celle lue à la source
-          if (ownerCollects) source = l.amountCents === null || l.commissionCents === null ? null : l.amountCents - l.commissionCents - (l.taxWithheldCents ?? r.cityTaxCents ?? 0);
-          else if (l.taxWithheldCents === null) source = l.payoutCents === null ? null : l.payoutCents - (r.cityTaxCents ?? 0);
-          if (l.taxWithheldCents === null && r.cityTaxCents !== null) notes.push(r.cityTaxCents > 0 ? "taxe de séjour absente du relevé : retirée d'après la source, non vérifiée sur cette ligne" : "aucune taxe de séjour détaillée par le relevé ni par la source : non vérifiée");
+          // la taxe de séjour est retirée du côté du relevé : celle qu'il détaille, sinon celle lue à la source, sinon celle qu'une personne a confirmée
+          const c = r.taxConfirmation;
+          confirmedTax = c && l.taxWithheldCents === null && lineStillHolds(c, l) && taxStillValid(c, r) ? c.taxCents : null;
+          const tax = confirmedTax ?? r.cityTaxCents ?? 0;
+          if (ownerCollects) source = l.amountCents === null || l.commissionCents === null ? null : l.amountCents - l.commissionCents - (l.taxWithheldCents ?? tax);
+          else if (l.taxWithheldCents === null) source = l.payoutCents === null ? null : l.payoutCents - tax;
+          if (confirmedTax !== null) notes.push(`taxe de séjour confirmée d'après le relevé : ${euro(confirmedTax, true)} retirés du montant du relevé`);
+          else if (l.taxWithheldCents === null && r.cityTaxCents !== null && !empty) notes.push(r.cityTaxCents > 0 ? "taxe de séjour absente du relevé : retirée d'après la source, non vérifiée sur cette ligne" : "aucune taxe de séjour détaillée par le relevé ni par la source : non vérifiée");
         }
       }
     }
-    rows.push({ id: r?.id ?? `releve:${l.channel}:${l.reference}`, channel: l.channel, app, sourcePayoutCents: blocked ? null : source, reference: l.reference, checkIn: l.checkIn, checkOut: l.checkOut, matchedBy: f.by, notes });
+    rows.push({ id: r?.id ?? `releve:${l.channel}:${l.reference}`, channel: l.channel, app, sourcePayoutCents: blocked ? null : source, reference: l.reference, checkIn: l.checkIn, checkOut: l.checkOut, matchedBy: f.by, notes, confirmedTaxCents: blocked ? null : confirmedTax });
   }
   // une même réservation réclamée par deux lignes du relevé : aucune des deux n'est comparée
   const uses = new Map<string, number>();

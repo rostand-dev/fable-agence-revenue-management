@@ -75,10 +75,11 @@ export const MONEY_DICTIONARY: MoneyField[] = [
   // ───────────── Réservations stockées (SuperHote fait foi) ─────────────
   f({
     id: "reservation.gross_room", label: "Hébergement brut d'une réservation", names: ["grossRoomCents", "gross_room_cents"], group: "RESERVATION",
-    location: "reservations.gross_room_cents · type Resa / PlReservation", sources: ["SUPERHOTE", "PRICELABS", "DEMO"], derivation: "DERIVED",
+    location: "reservations.gross_room_cents · type Resa / PlReservation", sources: ["SUPERHOTE", "PRICELABS", "DEMO", "PLATFORM_STATEMENT"], derivation: "DERIVED",
     definition: "Revenu d'hébergement après remise de l'hôte, avant commission et frais de paiement. SuperHote : total payé par le voyageur + réduction payée par Airbnb − taxe de séjour − ménage.",
     taxes: { cityTax: EXC, vat: UNK }, fees: { cleaning: EXC, commission: INC, paymentFee: INC }, currency: "EUR", sign: "NON_NEGATIVE", signNote: "Plancher à 0 si ménage + taxe dépassent le total.", nullable: false,
     caveats: [
+      "Réservation reprise d'un relevé Booking.com après confirmation (`amounts_from_statement`) : montant du relevé − taxe de séjour confirmée, ménage COMPRIS (le relevé ne le détaille pas) ; commission et frais de paiement sont alors ceux du relevé.",
       "Taxe et ménage ne sont exclus que si SuperHote fournit la ligne `city_tax` / `cleaning_fee` : une ligne absente est comptée 0, et le brut les contient alors (superhote-reservations.ts, `?? 0`).",
       "Chemin de repli PriceLabs : `rental_revenue` sinon `total_cost`, dont la taxe de séjour n'est retirée que si le propriétaire a déclaré une part (`touristTaxPct`, entre 0 et 50 % exclus) ; le ménage n'y est pas retiré, et PriceLabs arrondit à l'euro.",
       "L'écran du logement affiche « hors ménage et taxes de séjour » pour la démo mais « montant total des réservations, net de commissions » pour les données réelles : le second libellé ne correspond pas à la définition ci-dessus.",
@@ -455,6 +456,30 @@ export const MONEY_DICTIONARY: MoneyField[] = [
     taxes: { cityTax: UNK, vat: UNK }, fees: { cleaning: INC, commission: UNK, paymentFee: UNK }, currency: "EUR", sign: "SIGNED", signNote: "Un versement peut être négatif (reprise sur une réservation).", nullable: true,
     caveats: ["La composition dépend du champ : `amountCents` contient la commission et les frais, `payoutCents` les a déjà retirés. La taxe de séjour est exclue d'un versement Airbnb, et incluse dans un versement Booking.com sans colonne de taxe."],
     toVerify: "Confirmer sur les factures Booking.com que le montant sans colonne de taxe contient bien la taxe de séjour (déduit des taux de commission le 29/11/2026).",
+  }),
+  f({
+    id: "statement.confirmed_tax", label: "Taxe de séjour confirmée d'après un relevé", names: ["taxCents", "tax_cents", "confirmedTaxCents", "seenTaxCents", "withheldTaxCents", "sourceTotalCents", "parseAmountCents"], group: "CHECK",
+    location: "statement_confirmations.tax_cents · statements/compare.ts, match.ts (US-054)", sources: ["PLATFORM_STATEMENT", "COMPUTED"], derivation: "DECLARED",
+    definition: "Taxe de séjour qu'une personne confirme quand la source des réservations ne la transmet pas. Taxe à confirmer : proposée seulement si ni le relevé ni la source n'en détaillent et que les frais concordent, égale au montant du relevé moins hébergement + ménage de la source (`sourceTotalCents`) ; elle est retirée du côté du relevé pour la comparaison, sans toucher au revenu. Montants repris : taxe saisie (ou détaillée par le relevé, `withheldTaxCents`), retranchée du montant du relevé pour obtenir l'hébergement.",
+    taxes: { cityTax: INC, vat: UNK }, fees: noFee, currency: "EUR", sign: "NON_NEGATIVE", nullable: true,
+    caveats: ["Une personne l'affirme après vérification sur la plateforme : NuitSignal ne la contrôle pas.", "Une taxe versée au propriétaire par la plateforme reste à reverser à la commune : NuitSignal ne le suit pas."],
+    toVerify: "TVA : sans objet attendu sur la taxe de séjour, mais non confirmé par les relevés.",
+  }),
+  f({
+    id: "statement.confirmed_line", label: "Montants de la ligne de relevé confirmée", names: ["lineAmountCents", "line_amount_cents", "lineCommissionCents", "line_commission_cents", "linePaymentFeeCents", "line_payment_fee_cents", "lineTaxWithheldCents", "line_tax_withheld_cents", "linePayoutCents", "line_payout_cents"], group: "CHECK",
+    location: "statement_confirmations", sources: ["PLATFORM_STATEMENT"], derivation: "OBSERVED",
+    definition: "Copie, au moment de la confirmation, du montant, de la commission, des frais de paiement, de la taxe retenue et du versement de la ligne du relevé : si l'un change au réimport, la confirmation est retirée. Pour une réservation reprise, ils fournissent la commission et les frais enregistrés.",
+    taxes: { cityTax: UNK, vat: UNK }, fees: { cleaning: INC, commission: UNK, paymentFee: UNK }, currency: "EUR", sign: "SIGNED", signNote: "Un versement peut être négatif.", nullable: true,
+    caveats: ["La composition dépend du champ : le montant contient la commission et les frais, le versement les a déjà retirés."],
+    toVerify: "Comme la ligne de relevé : composition du montant sans colonne de taxe à confirmer sur les factures Booking.com.",
+  }),
+  f({
+    id: "statement.confirmed_source", label: "Montants de la source au moment d'une confirmation", names: ["sourceGrossRoomCents", "source_gross_room_cents", "sourceCleaningCents", "source_cleaning_cents", "sourceCommissionCents", "source_commission_cents", "sourcePaymentFeeCents", "source_payment_fee_cents", "sourceCityTaxCents", "source_city_tax_cents"], group: "CHECK",
+    location: "statement_confirmations", sources: ["SUPERHOTE"], derivation: "OBSERVED",
+    definition: "Hébergement, ménage, commission, frais de paiement et taxe de séjour de la réservation tels que la source les donnait à la confirmation. Servent à savoir si la source a changé depuis, et à rendre ces montants à la réservation quand une reprise est retirée.",
+    taxes: { cityTax: UNK, vat: UNK }, fees: { cleaning: UNK, commission: UNK, paymentFee: UNK }, currency: "EUR", sign: "NON_NEGATIVE", nullable: true,
+    caveats: ["Une réservation reprise a par définition un hébergement nul à la source."],
+    toVerify: "Même composition que les montants SuperHote de la réservation ; TVA non précisée par la source.",
   }),
   f({
     id: "guest.refund", label: "Remboursement au voyageur confirmé", names: ["refundCents", "refund_cents", "basisCents", "basis_cents", "basisFeesCents", "basis_fees_cents", "withheldCents", "remainingCents", "amount_cents", "appliedRefundCents", "appliedCents", "seenAmountCents", "ROUNDING_CENTS"], group: "CHECK",

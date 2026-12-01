@@ -13,9 +13,10 @@ import type { ShReservation } from "../integrations/superhote-map";
 import { calendarPatches, shReservations } from "../integrations/superhote-reservations";
 import { affectedWindow, diffReservation, type ChangeKind, type FieldChange, type Snap } from "../reservations/nights";
 import { addDays, todayISO, type ISODate } from "../dates";
-import { snapOf, writeNights } from "./reservations-store";
+import { settleTakeovers, snapOf, writeNights } from "./reservations-store";
+import { sourceStillEmpty, sourceValues, type Confirmation } from "../statements/confirmations";
 
-const { reservations, reservationChanges, calendarDays } = schema;
+const { reservations, reservationChanges, calendarDays, statementConfirmations } = schema;
 export type IngestTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 export type IngestSource = "WEBHOOK" | "RECONCILE";
 
@@ -51,7 +52,9 @@ export async function applyReservation(tx: IngestTx, input: IngestInput): Promis
   if (existing?.sourceUpdatedAt && (!at || +at < +existing.sourceUpdatedAt)) return { outcome: "STALE", externalId, status: existing.status as Snap["status"], window: null, changes: [] };
 
   const after: Snap = snapOf({ status: incoming.status, channel: incoming.channel, checkIn: incoming.checkIn, checkOut: incoming.checkOut, grossRoomCents: incoming.grossRoomCents, cleaningCents: incoming.cleaningCents, commissionCents: incoming.commissionCents, paymentFeeCents: incoming.paymentFeeCents });
-  const before: Snap | null = existing ? snapOf({ ...existing, status: existing.status as Snap["status"] }) : null;
+  // montants repris d'un relevé (US-054) : les changements se mesurent contre ce que la SOURCE disait, sinon chaque relecture à 0 € en serait un
+  const known = existing?.amountsFromStatement ? { ...existing, ...(await takenOverSource(tx, tenantId, propertyId, existing.externalId)) } : existing;
+  const before: Snap | null = known ? snapOf({ ...known, status: known.status as Snap["status"] }) : null;
   // un doublon connu (chevauchement) reste évalué comme une réservation confirmée : c'est la réévaluation des chevauchements qui tranche
   const comparable = before && before.status === "DUPLICATE" ? { ...before, status: "CONFIRMED" as const } : before;
   const { kind, changes } = diffReservation(comparable, after);
@@ -65,12 +68,17 @@ export async function applyReservation(tx: IngestTx, input: IngestInput): Promis
   if (existing && kind === "UNCHANGED") {
     const newer = !!at && (!existing.sourceUpdatedAt || +at > +existing.sourceUpdatedAt);
     // les réservations enregistrées avant US-054 reçoivent leurs repères à la relecture ; `updatedAt` ne bouge pas (la réconciliation s'en sert pour les absentes)
-    const stale = (Object.keys(refs) as (keyof typeof refs)[]).some((k) => refs[k] !== existing[k]);
-    if (newer || stale) await tx.update(reservations).set({ ...(stale ? refs : {}), ...(newer ? { sourceUpdatedAt: at } : {}) }).where(eq(reservations.id, existing.id));
-    return { outcome: "UNCHANGED", externalId, status: before!.status, window: null, changes: [] };
+    // sur une réservation reprise d'un relevé, la taxe et les montants restent ceux de la reprise
+    const next: Partial<typeof refs> = existing.amountsFromStatement ? { platformRef: refs.platformRef } : refs;
+    const stale = (Object.keys(next) as (keyof typeof refs)[]).some((k) => next[k] !== existing[k]);
+    if (newer || stale) await tx.update(reservations).set({ ...(stale ? next : {}), ...(newer ? { sourceUpdatedAt: at } : {}) }).where(eq(reservations.id, existing.id));
+    // la taxe que la source se met à transmettre sans changer le reste est retenue pour le jour où la reprise sera retirée
+    if (existing.amountsFromStatement && incoming.cityTaxCents !== null && incoming.cityTaxCents !== undefined) await tx.update(statementConfirmations).set({ sourceCityTaxCents: incoming.cityTaxCents }).where(takeoverOf(tenantId, propertyId, externalId));
+    await settleTakeovers(tx, tenantId, propertyId);
+    return { outcome: "UNCHANGED", externalId, status: existing.amountsFromStatement ? (existing.status as Snap["status"]) : before!.status, window: null, changes: [] };
   }
 
-  const values = { channel: after.channel, checkIn: after.checkIn, checkOut: after.checkOut, nights: incoming.nights, grossRoomCents: after.grossRoomCents, cleaningCents: after.cleaningCents, commissionCents: after.commissionCents, paymentFeeCents: after.paymentFeeCents, ...refs, status: after.status, bookedAt: incoming.bookedAt, source: "SUPERHOTE", sourceUpdatedAt: at ?? existing?.sourceUpdatedAt ?? null, updatedAt: new Date() };
+  const values = { channel: after.channel, checkIn: after.checkIn, checkOut: after.checkOut, nights: incoming.nights, grossRoomCents: after.grossRoomCents, cleaningCents: after.cleaningCents, commissionCents: after.commissionCents, paymentFeeCents: after.paymentFeeCents, ...refs, status: after.status, bookedAt: incoming.bookedAt, source: "SUPERHOTE", amountsFromStatement: false, sourceUpdatedAt: at ?? existing?.sourceUpdatedAt ?? null, updatedAt: new Date() };
   const id = existing ? existing.id : newId("res");
   if (existing) await tx.update(reservations).set(values).where(eq(reservations.id, id));
   else await tx.insert(reservations).values({ id, tenantId, propertyId, externalId, ...values });
@@ -83,15 +91,26 @@ export async function applyReservation(tx: IngestTx, input: IngestInput): Promis
   const d2 = finalStatus === after.status ? { kind, changes } : diffReservation(comparable, stored);
   const finalKind = d2.kind === "UNCHANGED" ? kind : d2.kind;
   await tx.insert(reservationChanges).values({ id: newId("rch"), tenantId, propertyId, externalId, kind: finalKind, source, deliveryId: input.deliveryId ?? null, occurredAt: at, before, after: stored, changes: d2.changes });
+  await settleTakeovers(tx, tenantId, propertyId);
   return { outcome: finalKind, externalId, status: finalStatus, window: win, changes: d2.changes };
 }
+
+/** Ce que la source disait d'une réservation reprise d'un relevé : les montants gardés par sa confirmation. */
+async function takenOverSource(tx: IngestTx, tenantId: string, propertyId: string, externalId: string) {
+  const [c] = await tx.select().from(statementConfirmations).where(takeoverOf(tenantId, propertyId, externalId));
+  return c ? sourceValues(c as Confirmation) : null;
+}
+const takeoverOf = (tenantId: string, propertyId: string, externalId: string) => and(eq(statementConfirmations.tenantId, tenantId), eq(statementConfirmations.propertyId, propertyId), eq(statementConfirmations.externalId, externalId), eq(statementConfirmations.kind, "AMOUNTS"));
 
 /**
  * Un logement ne se réserve pas deux fois la même nuit : si des réservations confirmées se chevauchent après ce changement, la règle commune
  * (`dedupeConfirmed`) marque le reliquat DUPLICATE, et une réservation redevenue seule (l'autre est annulée) redevient CONFIRMED. Renvoie le statut final de `externalId`.
  */
 async function reevaluateOverlaps(tx: IngestTx, tenantId: string, propertyId: string, win: { from: ISODate; to: ISODate }, externalId: string, current: Snap["status"], source: IngestSource, deliveryId: string | null, at: Date | null): Promise<Snap["status"]> {
-  const rows = await tx.select().from(reservations).where(and(eq(reservations.tenantId, tenantId), eq(reservations.propertyId, propertyId), inArray(reservations.status, ["CONFIRMED", "DUPLICATE"]), lt(reservations.checkIn, win.to), gt(reservations.checkOut, win.from)));
+  const overlapping = await tx.select().from(reservations).where(and(eq(reservations.tenantId, tenantId), eq(reservations.propertyId, propertyId), inArray(reservations.status, ["CONFIRMED", "DUPLICATE"]), eq(reservations.amountsFromStatement, false), lt(reservations.checkIn, win.to), gt(reservations.checkOut, win.from)));
+  // une reprise de relevé, appliquée ou suspendue, ne départage rien : elle cède la place (`settleTakeovers`)
+  const taken = await tx.select().from(statementConfirmations).where(and(eq(statementConfirmations.tenantId, tenantId), eq(statementConfirmations.propertyId, propertyId), eq(statementConfirmations.kind, "AMOUNTS")));
+  const rows = overlapping.filter((r) => !taken.some((c) => c.externalId === r.externalId && sourceStillEmpty(c as Confirmation, r)));
   const pl: PlReservation[] = rows.map((r) => ({ externalId: r.externalId, channel: r.channel, checkIn: r.checkIn, checkOut: r.checkOut, nights: r.nights, grossRoomCents: r.grossRoomCents, cleaningCents: r.cleaningCents, commissionCents: r.commissionCents, paymentFeeCents: r.paymentFeeCents, status: "CONFIRMED", bookedAt: r.bookedAt, commissionEstimated: false }));
   dedupeConfirmed(pl);
   const next = new Map(pl.map((r) => [r.externalId, r.status]));
@@ -154,12 +173,17 @@ export async function reconcileReservations(tx: IngestTx, input: { tenantId: str
   const gone = known.filter((k) => !seen.has(k.externalId) && k.checkOut >= today && +k.updatedAt < +input.readAt - 60_000);
   if (gone.length > 0 && seen.size === 0) { res.suspicious = true; return res; }
   for (const k of gone) {
-    const before = snapOf({ ...k, status: k.status as Snap["status"] }), after: Snap = { ...before, status: "CANCELLED" };
-    await tx.update(reservations).set({ status: "CANCELLED", updatedAt: new Date() }).where(eq(reservations.id, k.id));
+    // annulée : une reprise de relevé tombe avec elle, la réservation retrouve les montants de la source
+    const reset = k.amountsFromStatement ? await takenOverSource(tx, tenantId, propertyId, k.externalId) : null;
+    const known = { ...k, ...reset };
+    const before = snapOf({ ...known, status: known.status as Snap["status"] }), after: Snap = { ...before, status: "CANCELLED" };
+    await tx.update(reservations).set({ ...reset, status: "CANCELLED", updatedAt: new Date() }).where(eq(reservations.id, k.id));
     await writeNights(tx, tenantId, propertyId, k.id, after);
     await tx.insert(reservationChanges).values({ id: newId("rch"), tenantId, propertyId, externalId: k.externalId, kind: "CANCELLED", source: "RECONCILE", deliveryId: null, occurredAt: input.readAt, before, after, changes: diffReservation(before, after).changes });
     await reevaluateOverlaps(tx, tenantId, propertyId, affectedWindow(before, after), k.externalId, "CANCELLED", "RECONCILE", null, input.readAt); // un doublon dont le jumeau a disparu redevient confirmé
     res.vanished++;
   }
+  // une disparition peut libérer les nuits d'une reprise, ou rendre à nouveau confirmée une réservation qui les occupe
+  if (res.vanished > 0) await settleTakeovers(tx, tenantId, propertyId);
   return res;
 }

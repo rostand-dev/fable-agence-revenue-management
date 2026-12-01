@@ -90,3 +90,14 @@ export const superhoteRaw = () => SOURCE.map((r) => ({
   price_details: [{ type: "cleaning_fee", total: r.cleaning }, { type: r.taxType, total: r.tax }, ...(r.airbnbDiscount ? [{ type: "other", label: "Réduction financée par Airbnb", total: -r.airbnbDiscount }] : [])],
   host_fees: [{ type: "host_platform_commission", total: r.fees }],
 }));
+
+/**
+ * La source telle qu'elle arrive quand elle ne transmet pas certaines lignes : taxe de séjour absente de deux réservations dont le relevé
+ * l'inclut dans le montant sans la détailler (9000000004 et 9000000008), et une réservation reçue à 0 € (par défaut 9000000012).
+ */
+export const superhoteGappedRaw = (empty: string = "9000000012") => superhoteRaw().map((r) => {
+  const untaxed: Record<string, { total_price: number; host_payout: number }> = { "9000000004": { total_price: 590.00, host_payout: 481.44 }, "9000000008": { total_price: 552.00, host_payout: 450.43 } };
+  if (r.external_id === empty) return { ...r, total_price: 0, host_payout: 0, price_details: [], host_fees: [] };
+  const u = untaxed[r.external_id];
+  return u ? { ...r, ...u, price_details: r.price_details.filter((d) => d.type === "cleaning_fee") } : r;
+});
