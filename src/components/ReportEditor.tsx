@@ -1,6 +1,7 @@
 "use client";
 import { draftReportAction, saveReportAction } from "@/app/actions/reports";
 import { ActionForm, Submit } from "@/components/forms";
+import { ActionScope } from "@/components/pending";
 
 /**
  * Brouillon d'un rapport (US-112) : texte retouchable, actualisation des chiffres, certification.
@@ -9,7 +10,7 @@ import { ActionForm, Submit } from "@/components/forms";
  */
 export function ReportEditor({ reportId, propertyId, month, narrative, edited, max, readOn }: { reportId: string; propertyId: string; month: string; narrative: string; edited: boolean; max: number; readOn: string }) {
   return (
-    <div className="report-editor" data-testid="rapport-editeur">
+    <ActionScope className="report-editor" data-testid="rapport-editeur">
       <ActionForm action={saveReportAction} hidden={{ reportId }}>
         <div className="field">
           <label htmlFor="rapport-texte">Texte du rapport</label>
@@ -30,6 +31,6 @@ export function ReportEditor({ reportId, propertyId, month, narrative, edited, m
         </ActionForm>
       </div>
       <p className="muted report-note">Certifier fige le texte et les chiffres : aucune modification ensuite, une correction ouvre une nouvelle version.</p>
-    </div>
+    </ActionScope>
   );
 }

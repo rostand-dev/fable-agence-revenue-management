@@ -1,3 +1,4 @@
+import { ActionScope } from "./pending";
 import Link from "next/link";
 import { Term } from "@/components/Term";
 import { approveAction, deferAction } from "@/app/actions/decisions";
@@ -5,7 +6,7 @@ import { fmtPeriod } from "@/lib/dates";
 import type { Candidate } from "@/lib/engine/types";
 import { signedEuro } from "@/lib/format";
 import type { OppWithAction } from "@/lib/queries";
-import { approveLabel, needsComment, situationRole } from "@/lib/situation";
+import { approveLabel, approvePendingLabel, needsComment, situationRole } from "@/lib/situation";
 import { ActionForm, Submit } from "./forms";
 import { Icon } from "./Icon";
 import { Byline, confidenceScale, OppStatus, riskScale, State, Steps, Vq } from "./ui";
@@ -16,7 +17,7 @@ export function SitCard({ o, rank, propertyName, names, provisional, canDecide }
   const open = o.status === "OPEN";
   const { role, label: roleLabel } = situationRole(o, c);
   return (
-    <article className={`sit${open ? "" : " is-settled"}`} aria-labelledby={`t-${o.id}`}>
+    <ActionScope as="article" className={`sit${open ? "" : " is-settled"}`} aria-labelledby={`t-${o.id}`}>
       <div className="sit-rank">
         {rank !== null && <span className="sit-rank-no">Priorité #{rank}</span>}
         <State role={role}>{roleLabel}</State>
@@ -58,17 +59,17 @@ export function SitCard({ o, rank, propertyName, names, provisional, canDecide }
         <div className="sit-actions">
           {open && canDecide && !needsComment(c, o.playbook) && (
             <ActionForm action={approveAction} hidden={{ opportunityId: o.id, candidate: o.selected, comment: "" }} className="inline">
-              <Submit icon={c.type === "NO_ACTION" ? "pause" : "check"}>{approveLabel(c)}</Submit>
+              <Submit icon={c.type === "NO_ACTION" ? "pause" : "check"} pendingLabel={approvePendingLabel(c)}>{approveLabel(c)}</Submit>
             </ActionForm>
           )}
           {open && canDecide && needsComment(c, o.playbook) && <Link className="btn btn-primary" href={`/dossier/${o.code}#decision`}><Icon name="folder" />Arbitrer dans le dossier</Link>}
           {open && canDecide && !o.veto && (
-            <ActionForm action={deferAction} hidden={{ opportunityId: o.id }} className="inline"><Submit className="btn btn-ghost btn-sm" icon="clock">Différer de 3 jours</Submit></ActionForm>
+            <ActionForm action={deferAction} hidden={{ opportunityId: o.id }} className="inline"><Submit className="btn btn-ghost btn-sm" icon="clock" pendingLabel="Report…">Différer de 3 jours</Submit></ActionForm>
           )}
           <span className="spacer" />
           <Link className="btn btn-ghost btn-sm" href={`/dossier/${o.code}`}><Icon name="folder" />{open ? "Ouvrir le dossier" : "Voir le dossier"}</Link>
         </div>
       </div>
-    </article>
+    </ActionScope>
   );
 }

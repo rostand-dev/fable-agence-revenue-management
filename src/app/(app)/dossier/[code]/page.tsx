@@ -1,3 +1,4 @@
+import { ActionScope } from "@/components/pending";
 import { formatMeasure } from "@/lib/engine/signal-format";
 import type { SignalMeasure } from "@/lib/engine/types";
 import Link from "next/link";
@@ -10,7 +11,7 @@ import { approveAction, deferAction, executeAction, rejectAction, reopenAction, 
 import { ActionForm, Submit } from "@/components/forms";
 import { Icon } from "@/components/Icon";
 import { Page } from "@/components/Page";
-import { decisionOptions, needsComment } from "@/lib/situation";
+import { decisionOptions, needsComment, approvePendingLabel } from "@/lib/situation";
 import { DossierDecision, DossierHeader } from "@/components/DossierDecision";
 import { getViewContext } from "@/lib/view-mode";
 import { approvalRequirement } from "@/lib/engine/approval";
@@ -367,7 +368,7 @@ export default async function Dossier({ params, searchParams }: { params: Promis
       <section className="section" aria-labelledby="dec-h" id="decision">
         <h2 id="dec-h">Décision</h2>
         {open ? (
-          <div className="decision">
+          <ActionScope className="decision">
             <h3>{c.type === "NO_ACTION" ? "Ne rien faire et réévaluer" : c.label}</h3>
             {decisionNotes}
             {readOnlyBanner ?? rejectedBanner ?? (
@@ -380,7 +381,7 @@ export default async function Dossier({ params, searchParams }: { params: Promis
                   </div>
                 )}
                 <div className="decision-primary">
-                  <Submit icon={c.type === "NO_ACTION" ? "pause" : "check"}>{c.type === "NO_ACTION" ? "Retenir l'inaction" : "Approuver"}</Submit>
+                  <Submit icon={c.type === "NO_ACTION" ? "pause" : "check"} pendingLabel={approvePendingLabel(c)}>{c.type === "NO_ACTION" ? "Retenir l'inaction" : "Approuver"}</Submit>
                   <div className="amount od-fixed">
                     {c.type === "NO_ACTION" ? <><span className="gauge-label">Prochaine réévaluation</span><span className="amount-value">{c.reviewAt ? fmtDate(c.reviewAt) : "prochaine revue"}</span></>
                       : c.expectedDeltaCents === null ? <><span className="gauge-label">Écart de contribution</span><Vq kind="nonchiffrable">Non chiffrable</Vq></>
@@ -391,16 +392,16 @@ export default async function Dossier({ params, searchParams }: { params: Promis
               </ActionForm>
             )}
             {may.reject && <div className="decision-secondary">
-              <ActionForm action={rejectAction} hidden={{ opportunityId: o.id, comment: "" }} className="inline"><Submit className="btn btn-danger" icon="cross">Rejeter la proposition</Submit></ActionForm>
-              {may.defer && <ActionForm action={deferAction} hidden={{ opportunityId: o.id }} className="inline"><Submit className="btn btn-ghost" icon="clock">Différer de 3 jours</Submit></ActionForm>}
+              <ActionForm action={rejectAction} hidden={{ opportunityId: o.id, comment: "" }} className="inline"><Submit className="btn btn-danger" icon="cross" pendingLabel="Rejet…">Rejeter la proposition</Submit></ActionForm>
+              {may.defer && <ActionForm action={deferAction} hidden={{ opportunityId: o.id }} className="inline"><Submit className="btn btn-ghost" icon="clock" pendingLabel="Report…">Différer de 3 jours</Submit></ActionForm>}
             </div>}
             <p className="decision-note">{canDecide ? <>Une seule commande primaire. {o.veto ? "Un dossier sous veto ne peut pas être différé." : "Rejeter et différer sont consignés au journal."}</> : readOnlyNote}</p>
-          </div>
+          </ActionScope>
         ) : (
           <>
             {outcomeBanner}
             {may.reopen && (
-              <ActionForm action={reopenAction} hidden={{ opportunityId: o.id }} style={{ marginTop: 12 }}><Submit className="btn btn-ghost btn-sm" icon="undo">Rouvrir le dossier</Submit></ActionForm>
+              <ActionForm action={reopenAction} hidden={{ opportunityId: o.id }} style={{ marginTop: 12 }}><Submit className="btn btn-ghost btn-sm" icon="undo" pendingLabel="Réouverture…">Rouvrir le dossier</Submit></ActionForm>
             )}
           </>
         )}
@@ -408,7 +409,7 @@ export default async function Dossier({ params, searchParams }: { params: Promis
   );
 
   const followUpSection = action ? (
-        <section className="section" aria-labelledby="suivi-h">
+        <ActionScope as="section" className="section" aria-labelledby="suivi-h">
           <h2 id="suivi-h">Suivi d'application</h2>
           <p className="section-note">État de l'action : <strong>{STATE_LABEL[action.status as ActionState]}</strong>. Quatre strates, dans ce même dossier.</p>
           <div className="strata">
@@ -434,7 +435,7 @@ export default async function Dossier({ params, searchParams }: { params: Promis
                 {action.status === "APPROVED" && canExec && !blocked && mode === "API_PRICELABS" && (
                   <>
                     <Banner role="attention" title="Recontrôle avant écriture">La grille est relue au moment de l'envoi : si une nuit a été réservée depuis la simulation, l'écriture est abandonnée.</Banner>
-                    <ActionForm action={executeAction} hidden={{ actionId: action.id }}><Submit icon="search" pendingLabel="Recontrôle…">Recontrôler puis écrire</Submit></ActionForm>
+                    <ActionForm action={executeAction} hidden={{ actionId: action.id }}><Submit icon="search" pendingLabel="Recontrôle puis écriture…">Recontrôler puis écrire</Submit></ActionForm>
                   </>
                 )}
                 {action.status === "APPROVED" && canExec && !blocked && mode !== "API_PRICELABS" && (
@@ -453,7 +454,7 @@ export default async function Dossier({ params, searchParams }: { params: Promis
                         <div className="field" style={{ gridColumn: "1 / -1" }}><label htmlFor="proof">Preuve</label><input id="proof" name="proof" type="text" maxLength={1000} autoComplete="off" aria-describedby="proof-help" /><span className="help" id="proof-help">Numéro de confirmation ou lien vers une capture. Conservé comme texte : il n'est jamais ouvert ni suivi par NuitSignal.</span></div>
                       </div>
                       {mode === "MANUAL_RUNBOOK" && runbook && !runbook.progress.complete && <p className="section-note" data-testid="guide-incomplet" style={{ margin: "12px 0 0" }}>Guide pas-à-pas : {runbook.progress.done} étape{runbook.progress.done > 1 ? "s" : ""} cochée{runbook.progress.done > 1 ? "s" : ""} sur {runbook.progress.total}. Vous pouvez déclarer sans les avoir toutes cochées ; l'avancement sera conservé avec la confirmation.</p>}
-                      <div style={{ marginTop: 16 }}><Submit icon="check">Déclarer la réalisation</Submit></div>
+                      <div style={{ marginTop: 16 }}><Submit icon="check" pendingLabel="Déclaration…">Déclarer la réalisation</Submit></div>
                     </ActionForm>
                     {mode === "MANUAL_RUNBOOK" && (
                       <details className="fold" data-testid="ecart"><summary>L'extranet ne correspond pas à l'action approuvée ?</summary>
@@ -461,7 +462,7 @@ export default async function Dossier({ params, searchParams }: { params: Promis
                           <p className="help" style={{ margin: "0 0 10px" }}>Arrêtez-vous : n'improvisez pas une autre remise. L'action reste approuvée, rien n'est inscrit au registre, et un incident est ouvert pour les personnes qui décident.</p>
                           <ActionForm action={executeAction} hidden={{ actionId: action.id, mismatch: 1 }}>
                             <div className="field"><label htmlFor="ecart-note">Écart constaté <span className="req" aria-hidden="true">*</span></label><textarea id="ecart-note" name="scope" required minLength={10} maxLength={1000} rows={3} placeholder="Ce que dit l'extranet, ce qui était approuvé" /></div>
-                            <div style={{ marginTop: 12 }}><Submit icon="alert" className="btn btn-ghost">Signaler un écart et arrêter</Submit></div>
+                            <div style={{ marginTop: 12 }}><Submit icon="alert" className="btn btn-ghost" pendingLabel="Signalement…">Signaler un écart et arrêter</Submit></div>
                           </ActionForm>
                         </div>
                       </details>
@@ -506,7 +507,7 @@ export default async function Dossier({ params, searchParams }: { params: Promis
                 {action.status === "EXECUTED" && canVerify && (
                   <ActionForm action={verifyAction} hidden={{ actionId: action.id }}>
                     <p className="muted" style={{ margin: "0 0 12px" }}>{exec?.mode === "PRICELABS_API" ? `${agentName("audit", names)} relit l'état réel chez PriceLabs et le compare à l'écriture enregistrée.` : exec?.mode === "DEMO_SIMULATED" ? `${agentName("audit", names)} relit la grille et la compare à l'action approuvée.` : <>Relisez l'état réel dans l'extranet, puis confirmez qu'il correspond à l'action approuvée. {exec?.mode === "MANUAL_DECLARED" && <span data-testid="regle-relecture">{rereadRule(exec, action.executedAt, user.id)}</span>}</>}</p>
-                    <Submit icon="search">{exec?.mode === "PRICELABS_API" ? "Relire chez PriceLabs" : exec?.mode === "DEMO_SIMULATED" ? "Vérifier l'état relu" : "Confirmer la relecture"}</Submit>
+                    <Submit icon="search" pendingLabel="Relecture en cours…">{exec?.mode === "PRICELABS_API" ? "Relire chez PriceLabs" : exec?.mode === "DEMO_SIMULATED" ? "Vérifier l'état relu" : "Confirmer la relecture"}</Submit>
                   </ActionForm>
                 )}
                 {exec?.verification ? <Recap rows={[["Vérifiée le", action.verifiedAt ? fmtDateTime(action.verifiedAt) : "—", true], ["Constat", exec.verification.note], ["Mesure prévue le", action.measureDueAt ? fmtDate(action.measureDueAt) : "—", true]]} />
@@ -539,12 +540,12 @@ export default async function Dossier({ params, searchParams }: { params: Promis
                 <p className="muted" style={{ marginTop: 0 }}>Plan : {action.rollbackPlan} {exec?.mode === "MANUAL_DECLARED" && "Pour une procédure manuelle, effectuez d'abord l'opération inverse dans l'extranet."}{(exec?.mode === "PRICELABS_API" || exec?.writeId) && "Sur un logement réel, le retour arrière remet chez PriceLabs les valeurs d'avant (relues ensuite). Il est refusé si quelqu'un a modifié ces valeurs depuis, ou si le coupe-circuit est actif : les valeurs d'avant sont alors données pour les remettre à la main."}</p>
                 <ActionForm action={rollbackAction} hidden={{ actionId: action.id }}>
                   <div className="field" style={{ marginBottom: 12 }}><label htmlFor="reason">Motif</label><input id="reason" name="reason" type="text" /></div>
-                  <Submit className="btn btn-danger" icon="undo">Annuler l'action</Submit>
+                  <Submit className="btn btn-danger" icon="undo" pendingLabel="Retour arrière en cours…">Annuler l'action</Submit>
                 </ActionForm>
               </div>
             </details>
           )}
-        </section>
+        </ActionScope>
   ) : null;
 
   const transitionsSection = action && history.length > 0 ? (

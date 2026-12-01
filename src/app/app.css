@@ -1,5 +1,15 @@
 /* Compléments applicatifs — uniquement à partir des tokens NuitSignal. */
-.btn[disabled], .btn[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
+.btn[disabled]:not([data-pending], [data-hold]), .btn[aria-disabled="true"]:not([data-pending], [data-hold]) { opacity: .5; cursor: not-allowed; }
+button[data-pending], .btn[data-pending], .btn[data-hold], .form-lock[data-hold] .btn:disabled { cursor: progress; }
+/* verrou des champs pendant une action : invisible dans la mise en page, les champs gardent leur place */
+fieldset.form-lock { display: contents; }
+.stack > fieldset.form-lock > * { min-width: 0; }
+.form-lock[data-hold] :is(input, select, textarea):disabled { opacity: 1; }
+/* icône d'un traitement en cours ; avec « réduire les animations », elle pulse au lieu de tourner */
+.od-icon-spin { animation: od-spin 1s linear infinite; }
+@keyframes od-spin { to { transform: rotate(360deg); } }
+@keyframes od-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .od-icon.od-icon-spin { animation: od-pulse 1.6s ease-in-out infinite !important; } }
 form.inline { display: contents; }
 .muted { color: var(--quiet); font-size: 13.5px; }
 .mono { font-family: var(--mono); }
@@ -600,7 +610,6 @@ h3.sub, .section h2.sub { font-size: 14px; margin: 18px 0 8px; }
 .pk-bar-actions .btn.pk-bar-approve { flex-grow: 2; }
 /* un refus du serveur s'affiche au-dessus des boutons, sur toute la largeur */
 .pk-bar-actions .banner { order: -1; flex: 1 0 100%; margin: 0 !important; }
-.pk-bar-actions:has(form[data-pending]) .btn { pointer-events: none; opacity: .6; }
 @media (max-height: 500px) { .pk-bar-comment textarea { height: 40px; } }
 /* sous 768 px, la barre de navigation du bas reste visible : la barre de décision se pose au-dessus */
 @media (max-width: 767px) { .pk-bar { bottom: var(--bottombar-h, calc(57px + env(safe-area-inset-bottom, 0px))); padding-bottom: 10px; } }

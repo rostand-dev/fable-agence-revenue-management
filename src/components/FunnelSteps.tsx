@@ -1,3 +1,4 @@
+import { ActionScope } from "./pending";
 import Link from "next/link";
 import { funnelSelectListingAction, funnelSelectRentalAction, launchAction, saveLogementAction, saveReglesAction, stepAction } from "@/app/actions/onboarding";
 import { connectPriceLabsAction, detachListingAction, disconnectPriceLabsAction } from "@/app/actions/pricelabs";
@@ -82,7 +83,7 @@ export function ConnectStep({ kind, propertyId, propertyName, propertyCity, conn
   const ls = conn?.lastSync;
   const select = sh ? funnelSelectRentalAction : funnelSelectListingAction, field = sh ? "rentalId" : "listingId";
   return (
-    <>
+    <ActionScope style={{ display: "contents" }}>
       <div className="fn-head">
         <h1>Connectez {name}</h1>
         <p>{sh ? "SuperHote fait foi pour vos réservations, leur canal et les montants facturés. Lecture seule : NuitSignal ne modifie rien chez SuperHote." : "PriceLabs reste votre moteur de prix : NuitSignal y lit la grille de prix recommandés et le marché local. Lecture seule."}</p>
@@ -110,7 +111,7 @@ export function ConnectStep({ kind, propertyId, propertyName, propertyCity, conn
             ["Première lecture", ls?.at ? (ls.ok ? (sh ? `${ls.reservations ?? "?"} réservations lues` : `${ls.days ?? "?"} jours de grille, ${ls.reservations ?? "?"} réservations${ls.historyFrom ? ` depuis le ${fmtDate(ls.historyFrom)}` : ""}`) : <Vq key="e" kind="obsolete">en échec — {ls.error}</Vq>) : <Vq key="n">pas encore faite</Vq>],
           ]} />
           <div className="row-wrap" style={{ marginTop: 12 }}>
-            <ActionForm need="property.manage" action={sh ? detachRentalAction : detachListingAction} hidden={{ propertyId }} className="inline"><Submit className="btn btn-ghost btn-sm" icon="undo">Changer de {sh ? "logement" : "annonce"}</Submit></ActionForm>
+            <ActionForm need="property.manage" action={sh ? detachRentalAction : detachListingAction} hidden={{ propertyId }} className="inline"><Submit className="btn btn-ghost btn-sm" icon="undo" pendingLabel="Détachement…">Changer de {sh ? "logement" : "annonce"}</Submit></ActionForm>
           </div>
         </div>
       ) : (
@@ -139,7 +140,7 @@ export function ConnectStep({ kind, propertyId, propertyName, propertyCity, conn
           )}
           {cands.filter((c) => c.taken).map((c) => <p key={c.id} className="muted" style={{ margin: "10px 0 0", fontSize: 13.5 }}>« {c.label} » est déjà rattaché{sh ? "" : "e"} à votre logement « {c.taken} » : {sh ? "il n'est" : "elle n'est"} pas proposé{sh ? "" : "e"}.</p>)}
           <div className="row-wrap" style={{ marginTop: 14 }}>
-            <ActionForm need="property.manage" action={sh ? disconnectSuperhoteAction : disconnectPriceLabsAction} hidden={{ propertyId }} className="inline"><Submit className="btn btn-ghost btn-sm" icon="undo">Changer de {keyName}</Submit></ActionForm>
+            <ActionForm need="property.manage" action={sh ? disconnectSuperhoteAction : disconnectPriceLabsAction} hidden={{ propertyId }} className="inline"><Submit className="btn btn-ghost btn-sm" icon="undo" pendingLabel="Suppression…">Changer de {keyName}</Submit></ActionForm>
           </div>
         </div>
       )}
@@ -150,7 +151,7 @@ export function ConnectStep({ kind, propertyId, propertyName, propertyCity, conn
           {linked ? <Submit icon="arrow" name="intent" value="next" pendingLabel="Enregistrement…">Continuer</Submit> : <button type="button" className="btn btn-primary" disabled aria-disabled="true" title={`Confirmez d'abord ${sh ? "le logement" : "l'annonce"}, ou reportez cette étape`}><Icon name="arrow" />Continuer</button>}
         </Foot>
       </ActionForm>
-    </>
+    </ActionScope>
   );
 }
 

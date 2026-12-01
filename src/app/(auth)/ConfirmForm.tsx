@@ -1,14 +1,11 @@
 "use client";
 import Link from "next/link";
 import { useActionState } from "react";
-import { useFormStatus } from "react-dom";
 import { confirmSignupAction, type ConfirmState } from "@/app/actions/auth";
+import { Submit } from "@/components/forms";
 import { Icon } from "@/components/Icon";
+import { PendingFields } from "@/components/pending";
 
-function Go() {
-  const s = useFormStatus();
-  return <button type="submit" className="btn btn-primary" disabled={s.pending} style={{ width: "100%", minHeight: 48 }}>{s.pending ? "Installation de la démonstration…" : "Activer mon espace"}</button>;
-}
 export function ConfirmForm({ token }: { token: string }) {
   const [state, formAction] = useActionState<ConfirmState, FormData>(confirmSignupAction, {});
   if (state.invalidLink) return <InvalidSignupLink message={state.error} />;
@@ -17,9 +14,11 @@ export function ConfirmForm({ token }: { token: string }) {
       <h2>Activer votre espace</h2>
       <p className="muted" style={{ margin: "0 0 18px" }}>Votre adresse e-mail est confirmée en cliquant ci-dessous. Votre espace est créé avec deux logements de démonstration.</p>
       <form action={formAction} className="stack" style={{ ["--gap" as any]: "16px" }}>
+        <PendingFields>
         <input type="hidden" name="token" value={token} />
         {state.error && <div className="banner banner-attention" role="alert"><Icon name="alert" /><div><p className="banner-title">{state.error}</p></div></div>}
-        <Go />
+        <Submit style={{ width: "100%", minHeight: 48 }} pendingLabel="Installation de la démonstration…">Activer mon espace</Submit>
+        </PendingFields>
       </form>
     </div>
   );

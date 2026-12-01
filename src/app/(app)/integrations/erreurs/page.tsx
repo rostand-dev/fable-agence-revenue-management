@@ -1,3 +1,4 @@
+import { ActionScope } from "@/components/pending";
 import Link from "next/link";
 import { replayAllDeliveriesAction, dismissDeliveryAction, replayDeliveryAction } from "@/app/actions/ingestion";
 import { ActionForm, Submit } from "@/components/forms";
@@ -44,16 +45,16 @@ export default async function IngestionErrors() {
         </section>
       )}
       {e.total > 0 && (
-        <section className="stack" data-testid="deliveries">
+        <ActionScope as="section" className="stack" data-testid="deliveries">
           <div className="row-wrap" style={{ alignItems: "center" }}>
             <h2 style={{ margin: 0 }}>Livraisons en échec <span className="muted">({e.total})</span></h2>
-            <ActionForm need="property.manage" action={replayAllDeliveriesAction} className="inline" style={{ marginLeft: "auto" }}><Submit icon="spin" pendingLabel="Rejeu en cours…">Tout rejouer</Submit></ActionForm>
+            <ActionForm need="property.manage" action={replayAllDeliveriesAction} className="inline" style={{ marginLeft: "auto" }}><Submit icon="history" pendingLabel="Rejeu en cours…">Tout rejouer</Submit></ActionForm>
           </div>
           {e.abandoned > 0 && <Banner role="attention" title={`${e.abandoned} livraison${e.abandoned > 1 ? "s abandonnées" : " abandonnée"}`}>Les tentatives automatiques sont épuisées. Rejouez-les une fois la cause levée, ou écartez-les.</Banner>}
           {e.deliveries.map((d) => {
             const [label, role] = STAGE[d.stage];
             return (
-              <article className="stratum" key={d.id} data-testid="delivery">
+              <ActionScope as="article" className="stratum" key={d.id} data-testid="delivery">
                 <header><h3>{EVENT[d.event] ?? d.event}</h3><span className="metric-source">{d.propertyName ?? "logement non identifié"}</span><span style={{ marginLeft: "auto" }}><State role={role}>{label}</State></span></header>
                 <div className="stratum-body stack">
                   <Recap rows={[
@@ -64,15 +65,15 @@ export default async function IngestionErrors() {
                   ]} />
                   {!d.replayable && <p className="muted" style={{ margin: 0 }}>Le webhook de cette livraison a été supprimé : elle ne peut plus être rejouée.</p>}
                   <div className="row-wrap">
-                    {d.replayable && <ActionForm need="property.manage" action={replayDeliveryAction} hidden={{ id: d.id }} className="inline"><Submit icon="spin" pendingLabel="Rejeu…" ariaLabel={`Rejouer la livraison de la réservation ${d.externalId ?? d.deliveryId}`}>Rejouer</Submit></ActionForm>}
-                    <ActionForm need="property.manage" action={dismissDeliveryAction} hidden={{ id: d.id }} className="inline"><Submit className="btn btn-ghost btn-sm" icon="cross" ariaLabel={`Écarter la livraison de la réservation ${d.externalId ?? d.deliveryId}`}>Écarter</Submit></ActionForm>
+                    {d.replayable && <ActionForm need="property.manage" action={replayDeliveryAction} hidden={{ id: d.id }} className="inline"><Submit icon="history" pendingLabel="Rejeu…" ariaLabel={`Rejouer la livraison de la réservation ${d.externalId ?? d.deliveryId}`}>Rejouer</Submit></ActionForm>}
+                    <ActionForm need="property.manage" action={dismissDeliveryAction} hidden={{ id: d.id }} className="inline"><Submit className="btn btn-ghost btn-sm" icon="cross" pendingLabel="Mise à l'écart…" ariaLabel={`Écarter la livraison de la réservation ${d.externalId ?? d.deliveryId}`}>Écarter</Submit></ActionForm>
                   </div>
                 </div>
-              </article>
+              </ActionScope>
             );
           })}
           {e.total > e.deliveries.length && <p className="muted">Les {e.deliveries.length} plus récentes sont affichées sur {e.total}.</p>}
-        </section>
+        </ActionScope>
       )}
     </Page>
   );

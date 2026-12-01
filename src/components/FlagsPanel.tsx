@@ -1,3 +1,4 @@
+import { ActionScope } from "./pending";
 import { setFlagAction } from "@/app/actions/settings";
 import { ActionForm, Submit } from "@/components/forms";
 import { FLAGS, resolveFlag, TENANT_SCOPE_ID, type FlagRow } from "@/lib/flags/catalog";
@@ -29,7 +30,7 @@ export function FlagsPanel({ rows, properties }: { rows: FlagRow[]; properties: 
       {FLAGS.map((f) => {
         const tenantOn = resolveFlag(f.id, rows, {}).enabled;
         return (
-          <article className="flag-card" key={f.id} aria-labelledby={"flag-" + f.id}>
+          <ActionScope as="article" className="flag-card" key={f.id} aria-labelledby={"flag-" + f.id}>
             <h3 id={"flag-" + f.id}>{f.label}</h3>
             <p className="section-note">{f.effect}</p>
             <ul className="flag-rows">
@@ -43,7 +44,7 @@ export function FlagsPanel({ rows, properties }: { rows: FlagRow[]; properties: 
                 return <Toggle key={p.id} flag={f.id} scope="PROPERTY" scopeId={p.id} label={p.name} on={own} blockedAbove={!tenantOn ? "t" : null} />;
               })}
             </ul>
-          </article>
+          </ActionScope>
         );
       })}
     </div>

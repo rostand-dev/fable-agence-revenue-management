@@ -1,3 +1,4 @@
+import { ActionScope } from "./pending";
 import { deleteListingAction, saveListingAction, setListingStatusAction } from "@/app/actions/portfolio";
 import { LISTING_CHANNELS, LISTING_CHANNEL_LABEL, type ListingChannel } from "@/lib/portfolio";
 import { ActionForm, Submit } from "./forms";
@@ -34,7 +35,7 @@ export function ListingsPanel({ propertyId, listings, editable }: { propertyId: 
       {listings.length === 0 ? <div className="empty"><h3>Aucune annonce enregistrée</h3><p>Ajoutez l'annonce Airbnb, Booking.com ou directe de ce logement.</p></div> : (
         <div className="stack" data-testid="listings-list">
           {listings.map((l) => (
-            <details className="fold" key={l.id} data-testid="listing-card">
+            <ActionScope as="details" className="fold" key={l.id} data-testid="listing-card">
               <summary>
                 <span>{LISTING_CHANNEL_LABEL[l.channel as ListingChannel] ?? l.channel}</span>
                 <span className="muted">{l.title ?? (l.externalId ? "n° " + l.externalId : "identifiant inconnu")}</span>
@@ -50,14 +51,14 @@ export function ListingsPanel({ propertyId, listings, editable }: { propertyId: 
                     </ActionForm>
                     <div className="row-wrap" style={{ marginTop: 14 }}>
                       <ActionForm need="property.manage" action={setListingStatusAction} hidden={{ propertyId, listingId: l.id, status: l.status === "ACTIVE" ? "ARCHIVED" : "ACTIVE" }}>
-                        <Submit className="btn btn-ghost btn-sm" pendingLabel="…">{l.status === "ACTIVE" ? "Archiver" : "Rétablir"}</Submit>
+                        <Submit className="btn btn-ghost btn-sm" pendingLabel={l.status === "ACTIVE" ? "Archivage…" : "Rétablissement…"}>{l.status === "ACTIVE" ? "Archiver" : "Rétablir"}</Submit>
                       </ActionForm>
                       <ActionForm need="property.manage" action={deleteListingAction} hidden={{ propertyId, listingId: l.id }}><Submit className="btn btn-danger btn-sm" icon="cross" pendingLabel="Suppression…">Supprimer</Submit></ActionForm>
                     </div>
                   </>
                 ) : <p className="muted">Ce logement est une démonstration : ses annonces ne se modifient pas.</p>}
               </div>
-            </details>
+            </ActionScope>
           ))}
         </div>
       )}

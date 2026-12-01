@@ -1,3 +1,4 @@
+import { ActionScope } from "./pending";
 import { toggleRunbookStepAction } from "@/app/actions/runbook";
 import { ActionForm, Submit } from "@/components/forms";
 import { fmtDateTime } from "@/lib/dates";
@@ -19,7 +20,7 @@ export function Runbook({ actionId, state, canCheck }: { actionId: string; state
       <progress className="runbook-bar" max={progress.total} value={progress.done} aria-label="Avancement du guide" />
       <ol className="runbook-steps" role="list">
         {state.steps.map((s, n) => (
-          <li key={s.id} className={`runbook-step${s.done ? " is-done" : ""}${s.kind === "STOP" ? " is-stop" : ""}`} data-testid="runbook-step" data-step={s.id} data-done={s.done ? "true" : "false"}>
+          <ActionScope as="li" key={s.id} className={`runbook-step${s.done ? " is-done" : ""}${s.kind === "STOP" ? " is-stop" : ""}`} data-testid="runbook-step" data-step={s.id} data-done={s.done ? "true" : "false"}>
             <div className="runbook-text">
               <span className="runbook-kind"><span className="sr-only">Étape {n + 1} : </span>{KIND[s.kind]}</span>
               <p className="runbook-title">{s.title}</p>
@@ -28,11 +29,11 @@ export function Runbook({ actionId, state, canCheck }: { actionId: string; state
             </div>
             {s.checkable && canCheck && (
               <ActionForm action={toggleRunbookStepAction} hidden={{ actionId, stepId: s.id, done: s.done ? 0 : 1 }} className="runbook-form">
-                <Submit className={s.done ? "btn btn-ghost btn-sm" : "btn btn-primary btn-sm"} icon={s.done ? undefined : "check"} ariaLabel={`${s.done ? "Annuler" : "Marquer comme faite"} : ${s.title}`}>{s.done ? "Annuler" : "Marquer comme faite"}</Submit>
+                <Submit className={s.done ? "btn btn-ghost btn-sm" : "btn btn-primary btn-sm"} icon={s.done ? undefined : "check"} pendingLabel="Enregistrement…" ariaLabel={`${s.done ? "Annuler" : "Marquer comme faite"} : ${s.title}`}>{s.done ? "Annuler" : "Marquer comme faite"}</Submit>
               </ActionForm>
             )}
             {s.checkable && !canCheck && <span className="runbook-state">{s.done ? "Faite" : "À faire"}</span>}
-          </li>
+          </ActionScope>
         ))}
       </ol>
     </div>

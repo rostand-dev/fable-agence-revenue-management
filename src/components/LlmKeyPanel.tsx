@@ -1,3 +1,4 @@
+import { ActionScope } from "./pending";
 import Link from "next/link";
 import { refreshModelsAction, removeLlmKeyAction, saveLlmKeyAction } from "@/app/actions/llm";
 import { ActionForm, Submit } from "@/components/forms";
@@ -32,7 +33,7 @@ export function LlmKeyPanel({ status }: { status: LlmStatus }) {
         {PROVIDER_KEYS.map((p, i) => {
           const k = status.providers.find((x) => x.provider === p), label = PROVIDER_LABEL[p];
           return (
-            <section key={p} data-provider={p} style={{ marginTop: i ? 20 : 0, paddingTop: i ? 16 : 0, borderTop: i ? "1px solid var(--line, rgba(128,128,128,.25))" : undefined }} aria-label={`Clé ${label}`}>
+            <ActionScope as="section" key={p} data-provider={p} style={{ marginTop: i ? 20 : 0, paddingTop: i ? 16 : 0, borderTop: i ? "1px solid var(--line, rgba(128,128,128,.25))" : undefined }} aria-label={`Clé ${label}`}>
               <h4 style={{ margin: "0 0 8px", display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>{label} <State role={k ? "sain" : "neutre"}>{k ? "Votre clé" : "Pas de clé"}</State></h4>
               <Recap rows={[
                 ["Clé", k ? k.keyHint : <Vq>aucune</Vq>, true],
@@ -63,7 +64,7 @@ export function LlmKeyPanel({ status }: { status: LlmStatus }) {
                   <ActionForm need="workspace.manage" action={removeLlmKeyAction} hidden={{ provider: p }} className="inline"><Submit className="btn btn-danger btn-sm" icon="ban" pendingLabel="Suppression…">Supprimer ma clé</Submit></ActionForm>
                 </div>
               )}
-            </section>
+            </ActionScope>
           );
         })}
       </div>

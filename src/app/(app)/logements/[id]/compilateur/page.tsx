@@ -1,3 +1,5 @@
+import { Submit } from "@/components/forms";
+import { GetForm } from "@/components/GetForm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, eq } from "drizzle-orm";
@@ -41,7 +43,7 @@ export default async function Compilateur({ params, searchParams }: { params: Pr
         <h1 id="cp-title">Compilateur de promotions</h1>
         <p>Dites ce que vous voulez obtenir ; NuitSignal cherche, canal par canal, la promotion qui y répond sans passer sous vos planchers. Rien n'est posé chez Airbnb ou Booking.com : vous appliquez vous-même, pas à pas.</p>
       </div>
-      <form method="get" className="card promo-card stack" style={{ gap: 14 }} aria-labelledby="cp-title">
+      <GetForm action={`/logements/${p.id}/compilateur`} className="card promo-card stack" style={{ gap: 14 }} aria-labelledby="cp-title">
         <div className="promo-grid">
           <div className="field">
             <label htmlFor="cp-intent">Intention<span className="req">*</span></label>
@@ -64,8 +66,8 @@ export default async function Compilateur({ params, searchParams }: { params: Pr
           ))}
         </fieldset>
         <p className="section-note" style={{ margin: 0 }}>Le prix publié est celui affiché sur le canal, majoration comprise. Sans séjour minimal, les planchers sont vérifiés pour un séjour d'une nuit (le plus exigeant), et pour toutes les saisons que la fenêtre traverse.</p>
-        <div><button className="btn btn-primary" type="submit"><Icon name="check" />Compiler</button></div>
-      </form>
+        <div><Submit icon="check" pendingLabel="Compilation…">Compiler</Submit></div>
+      </GetForm>
 
       {compiled && !compiled.ok && <Banner role="attention" title="Saisie à corriger" style={{ marginTop: 16 }}>{compiled.error}</Banner>}
       {compiled?.ok && (

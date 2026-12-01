@@ -8,6 +8,7 @@ import { CHANNEL_LABEL, type Channel, type EconomicModel } from "@/lib/engine/ty
 import { euro } from "@/lib/format";
 import { Avatar } from "./Avatar";
 import { Icon } from "./Icon";
+import { useDelayed, useFocusBack } from "./pending";
 import { moveToTop } from "./StepTop";
 
 export type CostHints = {
@@ -131,6 +132,12 @@ export function CostWizard({ propertyId, propertyName, initial, hints, startAt, 
   useEffect(() => { if (firstStep.current) { firstStep.current = false; return; } moveToTop(here.current); }, [step]);
   const [msg, setMsg] = useState<{ error?: string; ok?: string } | null>(null);
   const [pending, start] = useTransition();
+  // « en cours » ne concerne que le bouton cliqué ; le reste de l'assistant est seulement verrouillé, sans changer d'aspect les 300 premières ms
+  const [asked, setAsked] = useState<"next" | "final" | "later" | "quit">("next");
+  const shown = useDelayed(pending);
+  const body = useRef<HTMLDivElement>(null);
+  const keepFocus = useFocusBack(pending);
+  const running = (k: typeof asked) => pending && asked === k;
   const router = useRouter();
   const set = (k: keyof CostAnswers, v: string) => setA((s) => ({ ...s, [k]: v }));
   const prov = a.provisional ?? [];
@@ -142,20 +149,24 @@ export function CostWizard({ propertyId, propertyName, initial, hints, startAt, 
   const v = variablePerNight(a), fixed = fixedMonthly(a), nightsM = parseNum(a.nightsMonth);
   const monthly = hints.nightsSold !== null && hints.monthsCovered ? Math.round(hints.nightsSold / hints.monthsCovered) : null;
 
-  const save = (final: boolean, then?: () => void, resumeAt = step) => start(async () => {
-    setMsg(null);
-    const r = await saveCostsAction(propertyId, a, final, resumeAt);
-    if (r.error) return setMsg({ error: r.error });
-    if (r.done) return router.push(doneHref ?? `/logements/${propertyId}?tab=economie`);
-    if (then) then(); else setMsg({ ok: "Réponses enregistrées. Vous pouvez reprendre plus tard, à cette étape." });
-  });
+  const save = (final: boolean, then?: () => void, resumeAt = step) => {
+    keepFocus(body.current);
+    start(async () => {
+      setMsg(null);
+      const r = await saveCostsAction(propertyId, a, final, resumeAt);
+      if (r.error) return setMsg({ error: r.error });
+      if (r.done) return router.push(doneHref ?? `/logements/${propertyId}?tab=economie`);
+      if (then) then(); else setMsg({ ok: "Réponses enregistrées. Vous pouvez reprendre plus tard, à cette étape." });
+    });
+  };
 
   const tax = touristTaxPct(a);
   return (
     <Ctx.Provider value={{ a, set, prov, toggle, ines: hints.ines }}>
-    {quitHref && <form id="funnel-form" hidden data-pending={pending ? "" : undefined} onSubmit={(e) => { e.preventDefault(); if (pending) return; save(false, () => router.push(quitHref)); }} />}
+    {quitHref && <form id="funnel-form" hidden data-pending={pending ? "" : undefined} onSubmit={(e) => { e.preventDefault(); if (pending) return; setAsked("quit"); save(false, () => router.push(quitHref)); }} />}
     <div className="dcols">
-      <div>
+      <div ref={body} aria-busy={pending || undefined}>
+        <fieldset className="form-lock" disabled={pending} data-hold={pending && !shown ? "" : undefined}>
         <nav className="wiz-steps" aria-label="Étapes du parcours">
           <p className="wiz-here" ref={here}><span className="mono">Étape {step + 1} sur {STEPS.length}</span> · <strong>{STEPS[step]}</strong></p>
           <ol>
@@ -281,11 +292,12 @@ export function CostWizard({ propertyId, propertyName, initial, hints, startAt, 
         {msg?.error && <div className="banner banner-attention" role="alert" style={{ marginTop: 16 }}><Icon name="alert" /><div><p className="banner-title">Je ne peux pas valider</p><p className="banner-body">{msg.error}</p></div></div>}
         {msg?.ok && <div className="banner banner-sain" role="status" style={{ marginTop: 16 }}><Icon name="check" /><div><p className="banner-title">{msg.ok}</p></div></div>}
         <div className="row-wrap" style={{ marginTop: 22 }}>
-          {step > 0 && <button type="button" className="btn btn-ghost" disabled={pending} onClick={() => setStep(step - 1)}><Icon name="back" />Précédent</button>}
-          {step < LAST && <button type="button" className="btn btn-primary" disabled={pending} onClick={() => save(false, () => setStep(step + 1), step + 1)}><Icon name={pending ? "spin" : "arrow"} />{pending ? "Enregistrement…" : "Enregistrer et continuer"}</button>}
-          {step === LAST && <button type="button" className="btn btn-primary" disabled={pending || miss.length > 0} onClick={() => save(true)}><Icon name={pending ? "spin" : "check"} />{pending ? (doneHref ? "Enregistrement…" : "Validation et première revue…") : doneHref ? "Valider et passer à la vérification" : "Valider mes coûts et seuils"}</button>}
-          {!quitHref && <button type="button" className="btn btn-ghost btn-sm" disabled={pending} onClick={() => save(false)}><Icon name="clock" />Enregistrer et reprendre plus tard</button>}
+          {step > 0 && <button type="button" className="btn btn-ghost" onClick={() => setStep(step - 1)}><Icon name="back" />Précédent</button>}
+          {step < LAST && <button type="button" className="btn btn-primary" aria-busy={running("next") || undefined} data-pending={running("next") ? "" : undefined} onClick={() => { setAsked("next"); save(false, () => setStep(step + 1), step + 1); }}><Icon name={running("next") && shown ? "spin" : "arrow"} spinning={running("next") && shown} />{running("next") && shown ? "Enregistrement…" : "Enregistrer et continuer"}</button>}
+          {step === LAST && <button type="button" className="btn btn-primary" disabled={miss.length > 0} aria-busy={running("final") || undefined} data-pending={running("final") ? "" : undefined} onClick={() => { setAsked("final"); save(true); }}><Icon name={running("final") && shown ? "spin" : "check"} spinning={running("final") && shown} />{running("final") && shown ? (doneHref ? "Enregistrement…" : "Validation et première revue…") : doneHref ? "Valider et passer à la vérification" : "Valider mes coûts et seuils"}</button>}
+          {!quitHref && <button type="button" className="btn btn-ghost btn-sm" aria-busy={running("later") || undefined} data-pending={running("later") ? "" : undefined} onClick={() => { setAsked("later"); save(false); }}><Icon name={running("later") && shown ? "spin" : "clock"} spinning={running("later") && shown} />{running("later") && shown ? "Enregistrement…" : "Enregistrer et reprendre plus tard"}</button>}
         </div>
+        </fieldset>
       </div>
 
       <aside className="evidence" aria-labelledby="live-h">

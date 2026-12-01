@@ -16,6 +16,8 @@ export function situationRole(o: { veto: boolean; playbook: string }, c: Candida
 }
 
 export const approveLabel = (c: Candidate) => (c.type === "NO_ACTION" ? "Retenir l'inaction" : "Approuver");
+/** Libellé du même bouton pendant l'envoi. */
+export const approvePendingLabel = (c: Candidate) => (c.type === "NO_ACTION" ? "Enregistrement…" : "Validation…");
 
 /**
  * Mode poche : décider depuis la carte seulement quand rien n'oblige à lire le dossier

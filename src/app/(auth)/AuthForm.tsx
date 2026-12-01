@@ -1,14 +1,11 @@
 "use client";
 import Link from "next/link";
 import { useActionState } from "react";
-import { useFormStatus } from "react-dom";
 import type { AuthState } from "@/app/actions/auth";
+import { Submit } from "@/components/forms";
 import { Icon } from "@/components/Icon";
+import { PendingFields } from "@/components/pending";
 
-function Go({ label, pending }: { label: string; pending: string }) {
-  const s = useFormStatus();
-  return <button type="submit" className="btn btn-primary" disabled={s.pending} style={{ width: "100%", minHeight: 48 }}>{s.pending ? pending : label}</button>;
-}
 export function AuthForm({ mode, action, expired, idleMinutes, reset, confirmation, rememberDays }: { mode: "login" | "signup"; action: (s: AuthState, fd: FormData) => Promise<AuthState>; expired?: boolean; idleMinutes?: number; reset?: boolean; confirmation?: boolean; rememberDays?: number }) {
   const [state, formAction] = useActionState(action, {});
   const signup = mode === "signup";
@@ -26,6 +23,7 @@ export function AuthForm({ mode, action, expired, idleMinutes, reset, confirmati
       {expired && <div className="banner banner-attention" role="status" style={{ marginBottom: 16 }}><Icon name="alert" /><div><p className="banner-title">Session expirée</p><p className="muted" style={{ margin: 0 }}>Vous avez été déconnecté(e) après {idleMinutes ?? 15} minutes d'inactivité.</p></div></div>}
       {reset && <div className="banner banner-sain" role="status" style={{ marginBottom: 16 }}><Icon name="check" /><div><p className="banner-title">Mot de passe modifié</p><p className="muted" style={{ margin: 0 }}>Connectez-vous avec votre nouveau mot de passe.</p></div></div>}
       <form action={formAction} className="stack" style={{ ["--gap" as any]: "16px" }} noValidate>
+        <PendingFields>
         {signup && (
           <div className="field"><label htmlFor="name">Votre nom</label><input id="name" name="name" type="text" autoComplete="name" required defaultValue={state.values?.name} /></div>
         )}
@@ -44,7 +42,8 @@ export function AuthForm({ mode, action, expired, idleMinutes, reset, confirmati
           </div>
         )}
         {state.error && <div className="banner banner-attention" role="alert"><Icon name="alert" /><div><p className="banner-title">{state.error}</p></div></div>}
-        <Go label={signup ? "Créer mon espace" : "Se connecter"} pending={signup ? (confirmation ? "Envoi…" : "Installation de la démonstration…") : "Connexion…"} />
+        <Submit style={{ width: "100%", minHeight: 48 }} pendingLabel={signup ? (confirmation ? "Envoi…" : "Installation de la démonstration…") : "Connexion…"}>{signup ? "Créer mon espace" : "Se connecter"}</Submit>
+        </PendingFields>
       </form>
       <p className="muted" style={{ margin: "16px 0 0" }}>
         {signup ? <>Déjà un compte ? <Link href="/connexion">Se connecter</Link></> : <>Pas encore de compte ? <Link href="/inscription">Créer mon espace</Link></>}

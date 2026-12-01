@@ -1,3 +1,4 @@
+import { ActionScope } from "./pending";
 import Link from "next/link";
 import { connectSuperhoteAction, detachRentalAction, disableWebhookAction, disconnectSuperhoteAction, enableWebhookAction, selectRentalAction, syncSuperhoteAction } from "@/app/actions/superhote";
 import type { WebhookStatus } from "@/lib/services/superhote-webhook";
@@ -12,7 +13,7 @@ export function SuperhotePanel({ propertyId, propertyName, propertyCity, isDemo,
   if (isDemo) return <Banner role="tech" title="Logement de démonstration">Ses données sont simulées : il ne se connecte pas à SuperHote. Ajoutez votre propre logement pour brancher votre jeton.</Banner>;
   const ls = sh?.lastSync, pc = ls?.priceCheck, oc: Record<string, any> = ls?.observedCommission ?? {}, pf = ls?.observedPaymentFee, rc = ls?.reservationCheck, cands: any[] = sh?.candidates ?? [];
   return (
-    <section className="stack">
+    <ActionScope as="section" className="stack">
       {error && <Banner role="attention" title="La connexion à SuperHote a échoué">{error} Le dossier du logement est créé ; vous pouvez ressaisir le jeton ci-dessous.</Banner>}
       {!sh?.apiKeyEnc ? (
         <>
@@ -95,19 +96,19 @@ export function SuperhotePanel({ propertyId, propertyName, propertyCity, isDemo,
               <div className="row-wrap">
                 {!webhook.active
                   ? <ActionForm need="property.manage" action={enableWebhookAction} hidden={{ propertyId }} className="inline"><Submit icon="plug" pendingLabel="Activation…">Activer les webhooks</Submit></ActionForm>
-                  : <ActionForm need="property.manage" action={disableWebhookAction} hidden={{ propertyId }} className="inline"><Submit className="btn btn-ghost btn-sm" icon="cross">Désactiver les webhooks</Submit></ActionForm>}
+                  : <ActionForm need="property.manage" action={disableWebhookAction} hidden={{ propertyId }} className="inline"><Submit className="btn btn-ghost btn-sm" icon="cross" pendingLabel="Désactivation…">Désactiver les webhooks</Submit></ActionForm>}
               </div>
               <p className="muted" style={{ margin: 0 }}>Avec les webhooks, SuperHote prévient NuitSignal à chaque réservation créée, modifiée ou annulée, sans attendre la prochaine lecture. Le jeton doit porter le scope « public-api:webhooks.manage ». Un seul webhook sert tous les logements d'un même compte SuperHote.</p>
             </div>
           )}
           <div className="row-wrap">
-            {sh.rentalId && <ActionForm need="property.manage" action={syncSuperhoteAction} hidden={{ propertyId }} className="inline"><Submit icon="spin" pendingLabel="Lecture en cours…">Relire SuperHote maintenant</Submit></ActionForm>}
-            {sh.rentalId && <ActionForm need="property.manage" action={detachRentalAction} hidden={{ propertyId }} className="inline"><Submit className="btn btn-ghost btn-sm" icon="undo">Changer de logement</Submit></ActionForm>}
-            <ActionForm need="property.manage" action={disconnectSuperhoteAction} hidden={{ propertyId }} className="inline"><Submit className="btn btn-danger btn-sm" icon="cross">Supprimer le jeton</Submit></ActionForm>
+            {sh.rentalId && <ActionForm need="property.manage" action={syncSuperhoteAction} hidden={{ propertyId }} className="inline"><Submit icon="history" pendingLabel="Synchronisation SuperHote…">Relire SuperHote maintenant</Submit></ActionForm>}
+            {sh.rentalId && <ActionForm need="property.manage" action={detachRentalAction} hidden={{ propertyId }} className="inline"><Submit className="btn btn-ghost btn-sm" icon="undo" pendingLabel="Détachement…">Changer de logement</Submit></ActionForm>}
+            <ActionForm need="property.manage" action={disconnectSuperhoteAction} hidden={{ propertyId }} className="inline"><Submit className="btn btn-danger btn-sm" icon="cross" pendingLabel="Suppression du jeton…">Supprimer le jeton</Submit></ActionForm>
           </div>
           <p className="muted" style={{ margin: 0 }}>Lecture seule. Les réservations et disponibilités SuperHote sont relues de toutes les heures à toutes les 6 h, selon le rythme de suivi de ce logement.{!plLinked && " Rattachez aussi PriceLabs pour que les canaux relevés et la comparaison de prix soient appliqués."}</p>
         </>
       )}
-    </section>
+    </ActionScope>
   );
 }

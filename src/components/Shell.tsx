@@ -2,8 +2,10 @@
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { createContext, Fragment, Suspense, useContext, useEffect, useRef, useState } from "react";
+import { useFormStatus } from "react-dom";
 import { Icon, Logo } from "./Icon";
 import { InstallHelp } from "./InstallHelp";
+import { useDelayed } from "./pending";
 import { useRefusal } from "./Rights";
 import { logoutAction } from "@/app/actions/auth";
 import { ancestorIds, buildNav, currentNodeId, FOLDED_NODES, hasPriceBadge, KILL_SWITCH_HREF, pocketMenu, propertyIdOf, viewHref, type NavBadge, type NavGroup, type NavNode, type NavProperty } from "@/lib/nav";
@@ -84,6 +86,17 @@ function RailWithTab(props: { properties: NavProperty[]; counts: Counts }) {
 
 const foldedNodes = (groups: NavGroup[]) => groups.flatMap((g) => g.items).filter((n) => FOLDED_NODES.includes(n.id));
 
+/** Bouton de déconnexion de la feuille : même comportement qu'un `Submit`, avec la mise en forme d'une ligne de menu. */
+function LogoutButton({ className }: { className: string }) {
+  const { pending } = useFormStatus();
+  const shown = useDelayed(pending);
+  return (
+    <button type="submit" className={className} disabled={pending} aria-busy={pending || undefined} data-pending={pending ? "" : undefined}>
+      <span data-icon><Icon name={shown ? "spin" : "logout"} spinning={shown} /></span><span>{shown ? "Déconnexion…" : "Se déconnecter"}</span>
+    </button>
+  );
+}
+
 /** Déconnexion (ou sortie de la démo), en bas de la feuille. */
 function Logout({ demo, exitHref, formClass, buttonClass }: { demo: boolean; exitHref: string; formClass: string; buttonClass: string }) {
   return demo ? (
@@ -92,7 +105,7 @@ function Logout({ demo, exitHref, formClass, buttonClass }: { demo: boolean; exi
     </div>
   ) : (
     <form action={logoutAction} className={formClass}>
-      <button type="submit" className={buttonClass}><span data-icon><Icon name="logout" /></span><span>Se déconnecter</span></button>
+      <LogoutButton className={buttonClass} />
     </form>
   );
 }

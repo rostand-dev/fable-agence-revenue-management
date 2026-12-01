@@ -256,7 +256,7 @@ test.describe("Sur téléphone, décider depuis le dossier", () => {
     await capture(page, "poche-dossier-refus");
     await commentaire(page).fill("Plancher confirmé avec le propriétaire");
     await approuver(page).click();
-    // le résultat affiché signe la fin de l'action serveur ; le bouton, lui, change de libellé dès l'envoi (« En cours… »)
+    // le résultat affiché signe la fin de l'action serveur ; le bouton, lui, change de libellé dès l'envoi (« Validation… »)
     await expect(page.locator("#pk-outcome")).toContainText(RESULTAT_APPROUVE);
     await expect(approuver(page)).toHaveCount(0);
     expect((await etat(o.code)).status).toBe("DECIDED");
