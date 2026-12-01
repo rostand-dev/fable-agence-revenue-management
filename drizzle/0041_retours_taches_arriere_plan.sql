@@ -4,7 +4,6 @@ CREATE TABLE IF NOT EXISTS "background_jobs" (
 	"property_id" text,
 	"user_id" text NOT NULL,
 	"type" text NOT NULL,
-	"scope" text DEFAULT '' NOT NULL,
 	"label" text NOT NULL,
 	"status" text DEFAULT 'QUEUED' NOT NULL,
 	"steps" jsonb DEFAULT '[]'::jsonb NOT NULL,
@@ -36,7 +35,7 @@ EXCEPTION WHEN duplicate_object THEN NULL;
 END $$;--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "background_jobs_tenant_user" ON "background_jobs" USING btree ("tenant_id","user_id","status");--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "background_jobs_status" ON "background_jobs" USING btree ("status","created_at");--> statement-breakpoint
-CREATE UNIQUE INDEX IF NOT EXISTS "background_jobs_active_unique" ON "background_jobs" USING btree ("tenant_id","type",coalesce(property_id, ''),"scope") WHERE status in ('QUEUED', 'RUNNING');--> statement-breakpoint
+CREATE UNIQUE INDEX IF NOT EXISTS "background_jobs_active_unique" ON "background_jobs" USING btree ("tenant_id","type",coalesce(property_id, '')) WHERE status in ('QUEUED', 'RUNNING');--> statement-breakpoint
 -- Isolation par la base (US-011) : un propriétaire ne voit que ses tâches. Rejouable.
 DO $$
 BEGIN
