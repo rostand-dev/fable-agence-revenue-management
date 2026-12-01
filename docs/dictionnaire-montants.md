@@ -594,6 +594,7 @@ Moyenne du prix retenu sur les nuits libres d'une fenêtre canonique (J+0–7, 8
 | Montants d'une ligne de relevé Airbnb ou Booking.com | `amountCents`, `payoutCents`, `taxWithheldCents` | Relevé de plateforme | lu | **inconnu** | **inconnu** | inclus | **inconnu** | **inconnu** | signé | à confirmer |
 | Taxe de séjour confirmée d'après un relevé | `taxCents`, `tax_cents`, `confirmedTaxCents`, `seenTaxCents`, `withheldTaxCents`, `sourceTotalCents`, `parseAmountCents` | Relevé de plateforme / Calcul | déclaré | inclus | **inconnu** | — | — | — | ≥ 0 | à confirmer |
 | Montants de la ligne de relevé confirmée | `lineAmountCents`, `line_amount_cents`, `lineCommissionCents`, `line_commission_cents`, `linePaymentFeeCents`, `line_payment_fee_cents`, `lineTaxWithheldCents`, `line_tax_withheld_cents`, `linePayoutCents`, `line_payout_cents` | Relevé de plateforme | lu | **inconnu** | **inconnu** | inclus | **inconnu** | **inconnu** | signé | à confirmer |
+| Fiche « Direct » écartée au profit d'un relevé | `replacedCents` | SuperHote | lu | **inconnu** | **inconnu** | inclus | — | — | ≥ 0 | à confirmer |
 | Montants de la source au moment d'une confirmation | `sourceGrossRoomCents`, `source_gross_room_cents`, `sourceCleaningCents`, `source_cleaning_cents`, `sourceCommissionCents`, `source_commission_cents`, `sourcePaymentFeeCents`, `source_payment_fee_cents`, `sourceCityTaxCents`, `source_city_tax_cents` | SuperHote | lu | **inconnu** | **inconnu** | **inconnu** | **inconnu** | **inconnu** | ≥ 0 | à confirmer |
 | Remboursement au voyageur confirmé | `refundCents`, `refund_cents`, `basisCents`, `basis_cents`, `basisFeesCents`, `basis_fees_cents`, `withheldCents`, `remainingCents`, `amount_cents`, `appliedRefundCents`, `appliedCents`, `seenAmountCents`, `ROUNDING_CENTS` | Relevé de plateforme / Calcul | calculé | exclu | **inconnu** | — | — | — | ≥ 0 | à confirmer |
 | Écart entre deux montants | `gapCents`, `maxGapCents`, `medianGapCents` | Calcul | calculé | — | — | — | — | — | signé | établi |
@@ -657,6 +658,16 @@ Signe : Un versement peut être négatif.
 
 - Réserve : La composition dépend du champ : le montant contient la commission et les frais, le versement les a déjà retirés.
 
+### Fiche « Direct » écartée au profit d'un relevé
+
+`statement.replaced_record` · statement_confirmations.replaced · statements/compare.ts (US-054)
+
+Hébergement + ménage de la fiche « Direct » de SuperHote qu'une personne a déclarée être le même séjour qu'une ligne de relevé, tels qu'elle les a vus. La fiche sort des calculs tant que la source la transmet à ces montants, « Direct », aux mêmes dates et non annulée.
+
+`null` = inconnu.
+
+- Réserve : Une personne affirme qu'il s'agit du même séjour : NuitSignal ne le vérifie pas.
+
 ### Montants de la source au moment d'une confirmation
 
 `statement.confirmed_source` · statement_confirmations
@@ -701,7 +712,7 @@ Signe : Positif = le montant de gauche dépasse celui de droite.
 
 ## À confirmer
 
-54 montants sur 60 ont au moins une inclusion non établie. Aucune valeur n'est supposée : tant qu'ils restent inconnus, toute décision qui en dépend devra demander une validation humaine (US-003, pas encore implémenté).
+55 montants sur 61 ont au moins une inclusion non établie. Aucune valeur n'est supposée : tant qu'ils restent inconnus, toute décision qui en dépend devra demander une validation humaine (US-003, pas encore implémenté).
 
 - TVA : SuperHote ne dit pas si `total_price` est TTC. Lire `vat_rate` des lignes `price_details` sur des réservations réelles. — `reservation.gross_room`
 - TVA sur le ménage : lire `vat_rate` de la ligne `cleaning_fee` sur des réservations réelles. — `reservation.cleaning`
@@ -723,5 +734,6 @@ Signe : Positif = le montant de gauche dépasse celui de droite.
 - Confirmer sur les factures Booking.com que le montant sans colonne de taxe contient bien la taxe de séjour (déduit des taux de commission le 29/11/2026). — `statement.line`
 - TVA : sans objet attendu sur la taxe de séjour, mais non confirmé par les relevés. — `statement.confirmed_tax`
 - Comme la ligne de relevé : composition du montant sans colonne de taxe à confirmer sur les factures Booking.com. — `statement.confirmed_line`
+- Ouvrir la fiche chez SuperHote : sans détail de prix, son total peut comprendre la taxe de séjour. Ces montants sortent des calculs tant que la fiche est écartée. — `statement.replaced_record`
 - Même composition que les montants SuperHote de la réservation ; TVA non précisée par la source. — `statement.confirmed_source`
 - Vérifier sur un cas réel comment SuperHote enregistre un remboursement accordé après le séjour. — `guest.refund`

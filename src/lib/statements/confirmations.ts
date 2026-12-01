@@ -5,6 +5,9 @@
  *   (revenu et nuits), et elle sort de l'échantillon, un relevé ne pouvant pas être vérifié contre ses propres chiffres.
  * - `ADDED` : réservation d'un relevé que la source ne transmet pas du tout ; NuitSignal l'enregistre d'après la ligne (origine `STATEMENT`) et
  *   l'efface dès que la source transmet ce séjour ou occupe ses nuits ; reçue sans hébergement, elle devient une reprise `AMOUNTS`.
+ *   Exception, sur confirmation expresse : si la seule réservation en cause est une fiche « Direct » de SuperHote aux dates exactes, la personne
+ *   peut dire qu'il s'agit du même séjour (`replaced`) : la fiche sort des calculs tant que la source la transmet telle qu'elle a été vue ; dès
+ *   qu'elle change (montants ou dates), elle seule compte pour ce séjour.
  * Une confirmation ne vaut que pour la ligne du relevé et la réservation telles que la personne les a vues. Module pur.
  */
 import type { ISODate } from "../dates";
@@ -27,7 +30,12 @@ export type Confirmation = {
   checkIn: ISODate; checkOut: ISODate; lineAmountCents: number; lineCommissionCents: number | null; linePaymentFeeCents: number | null; lineTaxWithheldCents: number | null; linePayoutCents: number | null;
   /** Statut et montants de la source des réservations (ceux qui reviennent si la confirmation est retirée), tenus à jour à chaque reprise réappliquée. */
   sourceStatus: string; sourceGrossRoomCents: number; sourceCleaningCents: number | null; sourceCommissionCents: number | null; sourcePaymentFeeCents: number | null; sourceCityTaxCents: number | null;
+  /** Fiche « Direct » que la personne a déclarée être ce même séjour, telle qu'elle l'a vue ; absente ou null sinon. */
+  replaced?: Replaced | null;
 };
+
+/** Identifiant (chez la source) et montants, en centimes, d'une fiche écartée au profit d'une ligne de relevé. */
+export type Replaced = { externalId: string; grossRoomCents: number; cleaningCents: number | null };
 
 type Row = { status: string; channel: string; checkIn: ISODate; checkOut: ISODate; grossRoomCents: number; cleaningCents: number | null; cityTaxCents: number | null; source?: string | null; amountsFromStatement?: boolean | null };
 
@@ -89,6 +97,30 @@ export const covering = <T extends Candidate>(stay: Stay, all: T[]): T[] => all.
 });
 /** Une réservation déjà ajoutée d'après un relevé occupe-t-elle une de ces nuits ? */
 export const addedOverlap = (stay: { checkIn: ISODate; checkOut: ISODate }, all: Candidate[]) => all.some((r) => r.source === STATEMENT_SOURCE && r.status === "CONFIRMED" && overlaps(stay, r));
+
+type Replaceable = { externalId: string; source?: string | null; status: string; channel: string; checkIn: ISODate; checkOut: ISODate; grossRoomCents: number; cleaningCents: number | null; amountsFromStatement?: boolean | null };
+
+/** Une fiche qui peut être déclarée « même séjour » qu'une ligne de relevé : saisie « Direct » de SuperHote, chiffrée, aux dates exactes. */
+export const replaceable = (stay: { checkIn: ISODate; checkOut: ISODate }, r: Replaceable) =>
+  r.source === "SUPERHOTE" && r.channel === "DIRECT" && r.status === "CONFIRMED" && !r.amountsFromStatement && r.grossRoomCents > 0 && r.checkIn === stay.checkIn && r.checkOut === stay.checkOut;
+
+/**
+ * La confirmation écarte-t-elle toujours cette fiche ? Seulement tant que la source la transmet « Direct », aux mêmes dates, au même montant et
+ * non annulée : dès qu'elle change, la source reprend la main.
+ */
+export const stillReplaces = (c: Confirmation, r: Replaceable) =>
+  !!c.replaced && c.replaced.externalId === r.externalId && r.source === "SUPERHOTE" && r.channel === "DIRECT" && (r.status === "CONFIRMED" || r.status === "DUPLICATE")
+  && r.checkIn === c.checkIn && r.checkOut === c.checkOut && r.grossRoomCents === c.replaced.grossRoomCents && r.cleaningCents === c.replaced.cleaningCents;
+
+/**
+ * La fiche qu'une confirmation a déclarée être son séjour, tant que la source lui donne un hébergement, quelles que soient ses dates : quand elle
+ * n'est plus écartée (montants ou dates changés), la source parle donc de ce séjour, même là où `covering` ne la voit pas.
+ */
+export const declaredRecord = <T extends Replaceable>(c: Confirmation, rows: T[]): T[] =>
+  rows.filter((r) => r.externalId === c.replaced?.externalId && r.source === "SUPERHOTE" && !r.amountsFromStatement && (r.status === "CONFIRMED" || r.status === "DUPLICATE") && r.grossRoomCents > 0);
+
+/** Identifiants des fiches actuellement écartées par une confirmation. */
+export const setAsideBy = (confirmations: Confirmation[], rows: Replaceable[]) => new Set(rows.filter((r) => confirmations.some((c) => stillReplaces(c, r))).map((r) => r.externalId));
 
 /** La source annonce-t-elle ce séjour annulé sous la référence de la ligne, que cette réservation ne porte pas ? */
 export const cancelledUnderReference = (c: Confirmation, r: { id: string; platformRef: string | null }, all: { id: string; status: string; channel: string; platformRef: string | null; source?: string | null }[]) => {

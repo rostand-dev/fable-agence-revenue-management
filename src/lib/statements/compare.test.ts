@@ -162,7 +162,7 @@ describe("ajout proposé pour un séjour absent", () => {
   const near = (over: object) => resa({ id: "r2", externalId: "x2", channel: "DIRECT", platformRef: null, source: "SUPERHOTE", ...over });
 
   it("sur une ligne complète que rien ne couvre", () => {
-    expect(offerOf()).toEqual({ kind: "ADD", amountCents: 24000, commissionCents: 4000, paymentFeeCents: 0, withheldTaxCents: null });
+    expect(offerOf()).toEqual({ kind: "ADD", amountCents: 24000, commissionCents: 4000, paymentFeeCents: 0, withheldTaxCents: null, replaces: null });
     // des séjours qui se touchent ne se chevauchent pas, une annulation sans rapport ne dit rien
     expect(offerOf({}, [near({ checkIn: "2026-03-05", checkOut: "2026-03-08" }), near({ id: "r3", externalId: "x3", status: "CANCELLED" })])).toMatchObject({ kind: "ADD" });
   });
@@ -176,9 +176,43 @@ describe("ajout proposé pour un séjour absent", () => {
   it.each<[string, object]>([
     ["des nuits occupées", { checkIn: "2026-03-04", checkOut: "2026-03-08" }],
     ["un doublon avec hébergement", { status: "DUPLICATE" }],
-    ["la même référence ailleurs, même annulée", { channel: "BOOKING", platformRef: "9000000001", status: "CANCELLED", checkIn: "2026-07-01", checkOut: "2026-07-03" }],
     ["une réservation déjà ajoutée sur ces nuits", { source: "STATEMENT", channel: "BOOKING", platformRef: "9000000050", checkIn: "2026-03-04", checkOut: "2026-03-06" }],
-  ])("jamais avec %s", (_name, over) => expect(offerOf({}, [near(over)])).toBeNull());
+  ])("jamais avec %s : la réservation en cause est nommée", (_name, over) => expect(offerOf({}, [near(over)])).toMatchObject({ kind: "BLOCKED", blockers: [{ externalId: "x2" }] }));
+
+  it("la même référence ailleurs, même annulée : la ligne est rapprochée d'elle, rien n'est proposé", () => {
+    expect(offerOf({}, [near({ channel: "BOOKING", platformRef: "9000000001", status: "CANCELLED", checkIn: "2026-07-01", checkOut: "2026-07-03" })])).toBeNull();
+  });
+
+  it("à la place d'une fiche « Direct » aux dates exactes, seule en cause : l'offre la désigne", () => {
+    expect(offerOf({}, [near({ grossRoomCents: 20000, cleaningCents: 1500 })])).toMatchObject({ kind: "ADD", replaces: { externalId: "x2", grossRoomCents: 20000, cleaningCents: 1500 } });
+  });
+
+  it.each<[string, object[]]>([
+    ["d'un autre canal", [{ channel: "AIRBNB" }]], ["à d'autres dates", [{ checkOut: "2026-03-06" }]], ["sans hébergement", [{ grossRoomCents: 0 }]],
+    ["relayée par PriceLabs", [{ source: "PRICELABS" }]], ["aux montants déjà repris", [{ amountsFromStatement: true }]],
+    ["accompagnée d'une autre", [{}, { id: "r3", externalId: "x3", checkIn: "2026-03-04", checkOut: "2026-03-08" }]],
+  ])("jamais à la place d'une fiche %s", (_name, list) => expect(offerOf({}, list.map((o) => near(o)))).toMatchObject({ kind: "BLOCKED", reason: "OCCUPIED" }));
+
+  it("jamais à la place d'une fiche quand le relevé a deux lignes à ces dates", () => {
+    const twin = { ...booking, reference: "9000000002" };
+    const c = compareStatements({ reservations: [earlier, near({})], statements: [{ ...statement(booking), channel: "BOOKING", lines: [booking, twin] }], bookingCollection: "PLATFORM" });
+    expect(c.rows.map((r) => r.offer?.kind === "BLOCKED" && r.offer.reason)).toEqual(["SEVERAL_LINES", "SEVERAL_LINES"]);
+  });
+
+  it("une ligne déjà liée à une fiche n'en remplace pas une autre, même écartée ou déplacée", () => {
+    const linked = { externalId: "x2", channel: "BOOKING", reference: booking.reference, kind: "ADDED" as const, taxCents: 0, checkIn: "2026-03-02", checkOut: "2026-03-05", lineAmountCents: 24000, lineCommissionCents: 4000, linePaymentFeeCents: 0, lineTaxWithheldCents: null, linePayoutCents: 20000, sourceStatus: "CONFIRMED", sourceGrossRoomCents: 0, sourceCleaningCents: null, sourceCommissionCents: null, sourcePaymentFeeCents: null, sourceCityTaxCents: null, replaced: { externalId: "x2", grossRoomCents: 20000, cleaningCents: null } };
+    const offer = (list: ReturnType<typeof resa>[]) => compareStatements({ reservations: [earlier, ...list], statements: [{ ...statement(booking), channel: "BOOKING" }], bookingCollection: "PLATFORM", confirmations: [linked] }).rows[0].offer;
+    const first = near({ grossRoomCents: 20000, cleaningCents: null, status: "DUPLICATE" });
+    expect(offer([first, near({ id: "r3", externalId: "x3" })])).toMatchObject({ kind: "BLOCKED", reason: "CONFIRMATION" });
+    expect(offer([near({ grossRoomCents: 20000, cleaningCents: null, checkIn: "2026-07-01", checkOut: "2026-07-03" })])).toMatchObject({ kind: "BLOCKED", reason: "CONFIRMATION", blockers: [{ externalId: "x2" }] });
+    // une autre ligne ne réutilise pas une fiche déjà déclarée, où que la source l'ait déplacée
+    const other = { ...booking, reference: "9000000002", checkIn: "2026-07-01", checkOut: "2026-07-03" };
+    const moved = near({ grossRoomCents: 20000, cleaningCents: null, checkIn: "2026-07-01", checkOut: "2026-07-03" });
+    const both = compareStatements({ reservations: [earlier, moved], statements: [{ ...statement(booking), channel: "BOOKING", lines: [booking, other] }], bookingCollection: "PLATFORM", confirmations: [linked] });
+    expect(both.rows.find((r) => r.reference === other.reference)?.offer).toMatchObject({ kind: "BLOCKED", reason: "CONFIRMATION", blockers: [{ externalId: "x2" }] });
+    // changée aux dates exactes, la même fiche peut être confirmée à nouveau
+    expect(offer([near({ grossRoomCents: 22000, cleaningCents: null })])).toMatchObject({ kind: "ADD", replaces: { externalId: "x2", grossRoomCents: 22000 } });
+  });
 
   it("jamais sans lecture SuperHote", () => expect(offerOf({}, [], { ...earlier, source: "PRICELABS" })).toBeNull());
 

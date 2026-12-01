@@ -267,6 +267,70 @@ test.describe("version complète", () => {
   });
 });
 
+test.describe("fiche saisie à la main chez la source", () => {
+  test.use(VERSION_COMPLETE);
+
+  test("Relevés : ajout impossible expliqué, puis fiche « Direct » remplacée par la ligne du relevé et rendue au retrait", async ({ page }, info) => {
+    test.skip(!process.env.DATABASE_URL, "Réservations de la source enregistrées en base : DATABASE_URL requis.");
+    const errors: string[] = []; page.on("pageerror", (e) => errors.push(e.message));
+    const raw = superhoteRaw(), real = raw.find((r) => r.external_id === "9000000012")!;
+    // le séjour recréé à la main, en « Direct », sans détail de prix
+    const copy = { ...real, id: "3201", external_id: "SH3201", platform_name: "Direct", total_price: 400, host_payout: 400, price_details: [], host_fees: [] };
+    // une seconde saisie qui chevauche : rien ne peut alors être remplacé
+    const second = { ...copy, id: "3202", external_id: "SH3202", checkin: "2026-06-26", checkout: "2026-06-28" };
+    const blockedId = await property(page, info, [...raw.filter((r) => r !== real), copy, second]);
+    const importBoth = async () => {
+      const form = page.getByTestId("statement-import"), booking = page.getByTestId("booking-collection");
+      await booking.getByLabel("Booking.com me verse (virement ou carte virtuelle)").check();
+      await booking.getByRole("button", { name: "Enregistrer l'encaissement" }).click();
+      for (const [f, ref] of [[airbnbFile(), "AIRBNB"], [bookingFile(), "BOOKING"]] as const) {
+        await form.getByLabel("Fichier CSV du relevé").setInputFiles(f);
+        await form.getByRole("button", { name: "Importer le relevé" }).click();
+        await expect(page.getByTestId(`statement-${ref}`)).toContainText("réservations lues");
+      }
+    };
+    const row = page.locator('[data-testid="statement-line"][data-reference="9000000012"]');
+    await page.goto(`/logements/${blockedId}/validations`);
+    await importBoth();
+    const blocked = row.getByTestId("add-blocked");
+    await expect(blocked).toContainText("Ajout impossible");
+    for (const text of ["SuperHote n° 3201", "SuperHote n° 3202", "Direct", "400,00 €", "confirmée"]) await expect(blocked).toContainText(text);
+    await expect(row.getByTestId("add-offer")).toHaveCount(0);
+    await expectNoHorizontalOverflow(page, "/validations ajout impossible");
+    await info.attach("ajout-impossible", { body: await row.screenshot(), contentType: "image/png" });
+
+    const id = await property(page, info, [...raw.filter((r) => r !== real), copy]);
+    await page.goto(`/logements/${id}/validations`);
+    await importBoth();
+    const offer = row.getByTestId("add-offer"), state = page.getByTestId("validation-reconciliation");
+    await expect(offer.getByTestId("replace-warning")).toContainText("SuperHote n° 3201"); await expect(offer).toContainText("400,00 €");
+    await offer.getByLabel("Taxe de séjour comprise dans ce montant (en euros)").fill("35,82");
+    const submit = offer.getByRole("button", { name: "Remplacer la fiche et ajouter" });
+    // les deux cases sont obligatoires
+    await offer.getByRole("checkbox").first().check();
+    await submit.click();
+    await expect(page.getByTestId("confirmation")).toHaveCount(0);
+    await expectNoHorizontalOverflow(page, "/validations remplacement proposé");
+    await info.attach("remplacement-propose", { body: await row.screenshot(), contentType: "image/png" });
+    await offer.getByRole("checkbox").nth(1).check();
+    await submit.click();
+    await expect(annonce(page, "à la place de la fiche « Direct »")).toBeVisible();
+    await focusPlace(page);
+    await expect(state).toContainText("attesté");
+    const confirmation = page.getByTestId("confirmation");
+    await expect(confirmation.getByTestId("confirmation-replaced")).toContainText("elle est hors des calculs");
+    await expect(confirmation).toContainText("398,00 €");
+    await expectNoHorizontalOverflow(page, "/validations remplacement confirmé");
+    await info.attach("remplacement-confirme", { body: await confirmation.screenshot(), contentType: "image/png" });
+    await page.reload();
+    await expect(state).toContainText("attesté");
+    await confirmation.getByRole("button", { name: "Retirer cette confirmation" }).click();
+    await expect(annonce(page, "Confirmation retirée.")).toBeVisible();
+    await expect(offer.getByTestId("replace-warning")).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+});
+
 test.describe("mode poche", () => {
   test("Relevés : réservés à l'ordinateur sur téléphone, accessibles sans débordement par « Afficher quand même »", async ({ page }, info) => {
     test.skip(!info.project.name.startsWith("mobile"), "Le mode poche ne concerne que les téléphones.");

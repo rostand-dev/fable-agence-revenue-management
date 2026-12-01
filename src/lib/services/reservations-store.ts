@@ -2,7 +2,7 @@ import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import { db, newId, schema } from "@/db";
 import { dedupeConfirmed, type PlReservation } from "../integrations/pricelabs-map";
 import { appliedRefundCents, nightsOf, type Snap } from "../reservations/nights";
-import { addedOverlap, cancelledUnderReference, coveredByOther, covering, inherits, normRef, sourceBasis, sourceStillEmpty, sourceValues, STATEMENT_SOURCE, takenOverValues, type Confirmation } from "../statements/confirmations";
+import { addedOverlap, cancelledUnderReference, coveredByOther, covering, declaredRecord, inherits, normRef, setAsideBy, sourceBasis, sourceStillEmpty, sourceValues, stillReplaces, STATEMENT_SOURCE, takenOverValues, type Confirmation } from "../statements/confirmations";
 import { diffDays } from "../dates";
 
 const { reservations, reservationNights, guestRefunds, statementConfirmations } = schema;
@@ -48,10 +48,12 @@ export async function insertReservations(tx: Tx, tenantId: string, propertyId: s
 export const takeoversOf = async (tx: Tx, tenantId: string, propertyId: string) =>
   tx.select().from(statementConfirmations).where(and(eq(statementConfirmations.tenantId, tenantId), eq(statementConfirmations.propertyId, propertyId), inArray(statementConfirmations.kind, ["AMOUNTS", "ADDED"]))).orderBy(statementConfirmations.createdAt);
 
-/** Une réservation sans hébergement qui attend une reprise ne départage aucun chevauchement : les autres sont départagées sans elle. */
+/** Une réservation sans hébergement qui attend une reprise, ou une fiche écartée au profit d'un relevé, ne départage aucun chevauchement : les autres sont départagées sans elle. */
 async function yieldingToOthers(tx: Tx, tenantId: string, propertyId: string, rows: PlReservation[]): Promise<PlReservation[]> {
   const taken = await takeoversOf(tx, tenantId, propertyId);
-  const held = new Set(rows.filter((r) => taken.some((c) => c.externalId === r.externalId && sourceStillEmpty(c as Confirmation, { ...r, cityTaxCents: r.cityTaxCents ?? null, cleaningCents: r.cleaningCents ?? null, source: "SUPERHOTE" }))).map((r) => r.externalId));
+  const read = rows.map((r) => ({ ...r, cityTaxCents: r.cityTaxCents ?? null, cleaningCents: r.cleaningCents ?? null, source: "SUPERHOTE" }));
+  const aside = setAsideBy(taken as Confirmation[], read);
+  const held = new Set(read.filter((r) => aside.has(r.externalId) || taken.some((c) => c.externalId === r.externalId && sourceStillEmpty(c as Confirmation, r))).map((r) => r.externalId));
   if (held.size === 0) return rows;
   const others = dedupeConfirmed(rows.filter((r) => !held.has(r.externalId)).map((r) => ({ ...r, status: r.status === "DUPLICATE" ? ("CONFIRMED" as const) : r.status })));
   const byExt = new Map(others.map((r) => [r.externalId, r]));
@@ -66,6 +68,7 @@ async function yieldingToOthers(tx: Tx, tenantId: string, propertyId: string, ro
  *    ces nuits ni ne porte la même référence ; ce que la source dit au moment d'appliquer est mémorisé : c'est à lui que la relecture suivante se
  *    compare, et lui qui revient au retrait ;
  * 3. un séjour ajouté existe tant que la source ne dit rien de lui (`covering`).
+ * Une fiche « Direct » déclarée être ce même séjour (`replaced`) est d'abord sortie des calculs, tant qu'elle ne change pas à la source.
  */
 export async function settleTakeovers(tx: Tx, tenantId: string, propertyId: string): Promise<void> {
   const confirmed = await takeoversOf(tx, tenantId, propertyId);
@@ -77,16 +80,30 @@ export async function settleTakeovers(tx: Tx, tenantId: string, propertyId: stri
     await tx.delete(reservations).where(eq(reservations.id, rows[i].id)); // ses nuits suivent (cascade)
     rows.splice(i, 1);
   };
+  const aside = setAsideBy(confirmed as Confirmation[], rows);
+  for (const r of rows.filter((x) => aside.has(x.externalId) && x.status !== "DUPLICATE")) {
+    await tx.update(reservations).set({ status: "DUPLICATE" }).where(eq(reservations.id, r.id));
+    r.status = "DUPLICATE";
+    await writeNights(tx, tenantId, propertyId, r.id, snapOf({ ...r, status: "DUPLICATE" }));
+  }
+  /** La fiche déclarée être ce séjour, quand elle n'est plus écartée : elle a changé à la source, où qu'elle l'ait mis. */
+  const changed = (c: Confirmation) => declaredRecord(c, rows).filter((r) => !aside.has(r.externalId));
+  /** Ce que la source dit d'un séjour, hors fiches écartées. */
+  const speaking = (c: Confirmation) => [...covering(c, rows).filter((r) => !aside.has(r.externalId)), ...changed(c)];
   const takeovers = confirmed.filter((c) => c.kind === "AMOUNTS"), added: typeof confirmed = [];
   for (const row of confirmed.filter((c) => c.kind === "ADDED")) {
     const c = row as Confirmation;
     // tout ce que la source dit du séjour doit attendre ses montants : une annulation ou une réservation chiffrée l'emportent
-    const cover = covering(c, rows);
+    const cover = speaking(c);
     const heir = cover.length > 0 && cover.every((r) => inherits(c, r)) ? cover.find((r) => r.platformRef !== null && normRef(r.platformRef) === normRef(c.reference)) ?? cover[0] : undefined;
     if (!heir) { added.push(row); continue; }
     await withdraw(c.externalId);
-    if (takeovers.some((t) => t.externalId === heir.externalId)) await tx.delete(statementConfirmations).where(eq(statementConfirmations.id, row.id));
-    else {
+    const same = takeovers.find((t) => t.externalId === heir.externalId);
+    if (same) {
+      // la fiche écartée le reste : la reprise déjà enregistrée en hérite
+      if (row.replaced && !same.replaced) { await tx.update(statementConfirmations).set({ replaced: row.replaced }).where(eq(statementConfirmations.id, same.id)); same.replaced = row.replaced; }
+      await tx.delete(statementConfirmations).where(eq(statementConfirmations.id, row.id));
+    } else {
       const next = { kind: "AMOUNTS", externalId: heir.externalId, ...sourceBasis(heir) };
       await tx.update(statementConfirmations).set(next).where(eq(statementConfirmations.id, row.id));
       takeovers.push({ ...row, ...next });
@@ -98,7 +115,8 @@ export async function settleTakeovers(tx: Tx, tenantId: string, propertyId: stri
     if (!r) continue;
     // reçue sans référence, la réservation répond à celle de la ligne : le même séjour transmis à d'autres dates ne compte pas deux fois, et
     // son annulation sous cette référence ne laisse rien à compter
-    const covered = coveredByOther({ ...r, platformRef: r.platformRef ?? c.reference }, rows.filter((x) => x.source !== STATEMENT_SOURCE)) || cancelledUnderReference(c, r, rows);
+    const covered = coveredByOther({ ...r, platformRef: r.platformRef ?? c.reference }, rows.filter((x) => x.source !== STATEMENT_SOURCE)) || cancelledUnderReference(c, r, rows)
+      || changed(c).some((x) => x.id !== r.id);
     let values;
     if (r.amountsFromStatement) {
       if (!covered) continue;
@@ -122,7 +140,7 @@ export async function settleTakeovers(tx: Tx, tenantId: string, propertyId: stri
   }
   for (const row of added) {
     const c = row as Confirmation;
-    if (covering(c, rows).length > 0) { await withdraw(c.externalId); continue; }
+    if (speaking(c).length > 0) { await withdraw(c.externalId); continue; }
     if (rows.some((r) => r.externalId === c.externalId) || addedOverlap(c, rows)) continue;
     const values = {
       ...takenOverValues(c), id: newId("res"), tenantId, propertyId, externalId: c.externalId, channel: c.channel, checkIn: c.checkIn, checkOut: c.checkOut,
@@ -131,6 +149,24 @@ export async function settleTakeovers(tx: Tx, tenantId: string, propertyId: stri
     const [r] = await tx.insert(reservations).values(values).returning();
     rows.push(r);
     await writeNights(tx, tenantId, propertyId, r.id, snapOf({ ...r, status: "CONFIRMED" }));
+  }
+}
+
+/**
+ * Rend à la source une fiche qu'une confirmation retirée écartait : elle redevient confirmée, sauf si une autre réservation de la source avec
+ * hébergement occupe ses nuits ; une réservation sans hébergement, elle, lui cède la place. Une fiche qui a changé depuis a déjà retrouvé le
+ * statut de la source.
+ */
+export async function releaseReplaced(tx: Tx, tenantId: string, propertyId: string, c: Confirmation): Promise<void> {
+  if (!c.replaced) return;
+  const rows = await tx.select().from(reservations).where(and(eq(reservations.tenantId, tenantId), eq(reservations.propertyId, propertyId)));
+  const r = rows.find((x) => stillReplaces(c, x));
+  if (!r || r.status !== "DUPLICATE") return;
+  const others = rows.filter((x) => x.id !== r.id && x.source !== STATEMENT_SOURCE && x.status === "CONFIRMED" && x.checkIn < r.checkOut && r.checkIn < x.checkOut);
+  if (others.some((x) => x.grossRoomCents > 0)) return;
+  for (const [x, status] of [...others.map((o) => [o, "DUPLICATE"] as const), [r, "CONFIRMED"] as const]) {
+    await tx.update(reservations).set({ status }).where(eq(reservations.id, x.id));
+    await writeNights(tx, tenantId, propertyId, x.id, snapOf({ ...x, status }));
   }
 }
 

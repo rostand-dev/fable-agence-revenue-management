@@ -1,0 +1,1 @@
+ALTER TABLE "statement_confirmations" ADD COLUMN IF NOT EXISTS "replaced" jsonb;
