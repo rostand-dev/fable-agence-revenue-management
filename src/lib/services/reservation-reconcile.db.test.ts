@@ -9,7 +9,7 @@ type T = Awaited<ReturnType<typeof makeTenant>>;
 let a: T;
 beforeAll(async () => { a = await makeTenant("A-rec"); });
 
-const sh = (id: string, o: Partial<ShReservation> = {}): ShReservation => ({ id, externalId: "HM-" + id, rentalId: "r1", channel: "AIRBNB", platformName: "Airbnb", checkIn: "2026-12-01", checkOut: "2026-12-04", nights: 3, canceled: false, bookedAt: "2026-11-01", updatedAt: "2026-11-10T10:00:00Z", totalCents: 30000, hostPayoutCents: 25500, cityTaxCents: null, cleaningCents: 5000, hostFeesCents: 4500, feeLines: [], ...o });
+const sh = (id: string, o: Partial<ShReservation> = {}): ShReservation => ({ id, externalId: "HM-" + id, rentalId: "r1", channel: "AIRBNB", platformName: "Airbnb", checkIn: "2026-12-01", checkOut: "2026-12-04", nights: 3, canceled: false, bookedAt: "2026-11-01", updatedAt: "2026-11-10T10:00:00Z", totalCents: 30000, hostPayoutCents: 25500, cityTaxCents: null, cleaningCents: 5000, platformDiscountCents: 0, hostFeesCents: 4500, feeLines: [], ...o });
 const run = (p: string, rows: ShReservation[], readAt = new Date()) => db.transaction((tx) => reconcileReservations(tx, { tenantId: a.tenantId, propertyId: p, model: null, reservations: rows, readAt }));
 const resas = (p: string) => db.select().from(schema.reservations).where(eq(schema.reservations.propertyId, p));
 const nights = (p: string) => db.select().from(schema.reservationNights).where(eq(schema.reservationNights.propertyId, p));
@@ -27,6 +27,16 @@ describe("réconciliation d'une lecture complète SuperHote (US-032)", () => {
     const ch = await changes(p);
     expect(ch).toHaveLength(2);
     expect(ch.every((c) => c.source === "RECONCILE" && c.kind === "CREATED")).toBe(true);
+  });
+  it("réduction payée par Airbnb : la relecture corrige un séjour passé déjà enregistré, sans changement chez SuperHote", async () => {
+    const p = await makeProperty(a.tenantId, "Réduction");
+    const past = { checkIn: "2026-03-02", checkOut: "2026-03-05", totalCents: 29160, hostPayoutCents: 25500, cityTaxCents: 0 };
+    await run(p, [sh("1", past)]); // lecture d'avant la correction : réduction ignorée
+    expect((await resas(p))[0].grossRoomCents).toBe(24160);
+    expect(await run(p, [sh("1", { ...past, platformDiscountCents: 840 })])).toMatchObject({ modified: 1, created: 0 });
+    expect((await resas(p))[0].grossRoomCents).toBe(25000);
+    expect((await nights(p)).reduce((s, n) => s + n.grossRoomCents, 0)).toBe(25000);
+    expect(await run(p, [sh("1", { ...past, platformDiscountCents: 840 })])).toMatchObject({ modified: 0, unchanged: 1 });
   });
   it("détecte une modification, une annulation et une réactivation manquées par les webhooks", async () => {
     const p = await makeProperty(a.tenantId, "Écarts");

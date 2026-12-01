@@ -13,7 +13,7 @@ type T = Awaited<ReturnType<typeof makeTenant>>;
 let a: T, b: T;
 beforeAll(async () => { a = await makeTenant("A-nuits"); b = await makeTenant("B-nuits"); });
 
-const sh = (o: Partial<ShReservation> = {}): ShReservation => ({ id: "9001", externalId: "HM-1", rentalId: "r1", channel: "AIRBNB", platformName: "Airbnb", checkIn: "2026-12-01", checkOut: "2026-12-04", nights: 3, canceled: false, bookedAt: "2026-11-01", updatedAt: "2026-11-10T10:00:00Z", totalCents: 30000, hostPayoutCents: 25500, cityTaxCents: null, cleaningCents: 5000, hostFeesCents: 4500, feeLines: [], ...o });
+const sh = (o: Partial<ShReservation> = {}): ShReservation => ({ id: "9001", externalId: "HM-1", rentalId: "r1", channel: "AIRBNB", platformName: "Airbnb", checkIn: "2026-12-01", checkOut: "2026-12-04", nights: 3, canceled: false, bookedAt: "2026-11-01", updatedAt: "2026-11-10T10:00:00Z", totalCents: 30000, hostPayoutCents: 25500, cityTaxCents: null, cleaningCents: 5000, platformDiscountCents: 0, hostFeesCents: 4500, feeLines: [], ...o });
 const ingest = (t: T, propertyId: string, r: ShReservation, extra: { deliveryId?: string } = {}) => db.transaction((tx) => applyReservation(tx, { tenantId: t.tenantId, propertyId, model: null, reservation: r, source: "WEBHOOK", ...extra }));
 const nightsOf = (propertyId: string) => db.select().from(schema.reservationNights).where(eq(schema.reservationNights.propertyId, propertyId)).orderBy(schema.reservationNights.night);
 const changesOf = (propertyId: string) => db.select().from(schema.reservationChanges).where(eq(schema.reservationChanges.propertyId, propertyId));

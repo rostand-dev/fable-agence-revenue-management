@@ -238,6 +238,35 @@ describe("remboursement au voyageur", () => {
   });
 });
 
+describe("réduction payée par Airbnb", () => {
+  it("la réservation concernée est conforme au relevé ; sans la réintégration elle serait en écart ; la relecture la corrige", async () => {
+    const t = await setup("promo1");
+    await attestFromStatements(t.actor, t.id);
+    const line = async () => (await getStatements(t.tenantId, t.id)).comparison.rows.find((x) => x.reference === "HMTEST0002")!;
+    expect((await line()).gap.status).toBe("OK");
+    await readSource(t.tenantId, t.id, [...sourceReservations().map((r) => ({ ...r, platformDiscountCents: 0 })), sourceCancelled()]);
+    expect((await line()).gap.status).toBe("GAP");
+    await readSource(t.tenantId, t.id, [...sourceReservations(), sourceCancelled()]);
+    expect((await line()).gap.status).toBe("OK");
+    expect((await gate(t)).status).toBe("OK");
+  });
+  it("remboursement confirmé avant la correction : le montant confirmé reste déduit, l'écart révélé est signalé puis levé en confirmant à nouveau", async () => {
+    const t = await setup("promo2");
+    const rows = (discount: boolean) => [...sourceReservations().map((r) => (r.externalId === "HMTEST0001" ? { ...r, totalCents: r.totalCents! - 640, platformDiscountCents: discount ? 640 : 0 } : r)), sourceCancelled()];
+    const row = async () => (await getStatements(t.tenantId, t.id)).comparison.rows.find((x) => x.reference === "HMTEST0001")!;
+    await readSource(t.tenantId, t.id, rows(false));
+    await importStatement(t.actor, t.id, REFUNDED_CSV, []);
+    // revenu sous-évalué de 6,40 : la confirmation ne porte que sur 122,60 des 129,00 retenus
+    await confirmRefund(t.actor, t.id, "AIRBNB", "HMTEST0001", 12260, true);
+    await readSource(t.tenantId, t.id, rows(true));
+    expect((await resa(t.id, "HMTEST0001")).refundCents).toBe(12260);
+    expect(await row()).toMatchObject({ gap: { status: "GAP", signedGapCents: 640 }, refund: { kind: "TO_CONFIRM", amountCents: 12900 } });
+    await removeRefund(t.actor, t.id, (await resa(t.id, "HMTEST0001")).externalId);
+    await confirmRefund(t.actor, t.id, "AIRBNB", "HMTEST0001", 12900);
+    expect((await row()).gap.status).toBe("OK");
+  });
+});
+
 describe("couverture des plateformes", () => {
   it("retirer le relevé le plus ancien ne rend pas conforme : ses séjours restent exigés", async () => {
     const t = await setup("cov2");

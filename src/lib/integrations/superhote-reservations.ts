@@ -4,7 +4,8 @@
  * sans commission Airbnb récente, des doublons et des réservations manquantes (constaté sur les données réelles, 16/11/2026).
  *
  * Montants (centimes), validés sur l'API réelle :
- * - `grossRoomCents` : hébergement hors ménage et hors taxe de séjour = total payé − taxe de séjour − ménage ;
+ * - `grossRoomCents` : hébergement hors ménage et hors taxe de séjour = total payé + réduction payée par Airbnb − taxe de séjour − ménage
+ *   (la réduction est reconnue d'après un cas constaté à l'écran ; sa forme dans l'API reste à confirmer, voir `platformDiscount`) ;
  * - `commissionCents` : total des lignes `host_fees` (commission TTC, TVA hôte comprise) ;
  * - `paymentFeeCents` (Booking.com) : écart de versement = total − taxe − commission − versement hôte, quand il est plausible (0 à 5 %).
  * Un montant que SuperHote ne fournit pas reste inconnu (null), ou est estimé au taux déclaré par le propriétaire et signalé comme tel.
@@ -12,7 +13,7 @@
 import { diffDays } from "../dates";
 import type { EconomicModel } from "../engine/types";
 import { dedupeConfirmed, type PlReservation } from "./pricelabs-map";
-import type { ShReservation } from "./superhote-map";
+import { hostBaseCents, type ShReservation } from "./superhote-map";
 
 const MAX_PAYMENT_FEE_PCT = 5;
 
@@ -23,11 +24,10 @@ export function shReservations(rows: ShReservation[], model: EconomicModel | nul
     const total = r.totalCents ?? 0;
     // une réservation confirmée à 0 € est un blocage propriétaire (nuits retirées du disponible)
     const status: PlReservation["status"] = r.canceled ? "CANCELLED" : total <= 0 ? "BLOCKED" : "CONFIRMED";
-    const tax = r.cityTaxCents ?? 0, cleaning = r.cleaningCents ?? 0;
-    const gross = Math.max(0, total - tax - cleaning);
+    const cleaning = r.cleaningCents ?? 0;
+    const base = hostBaseCents(r), gross = Math.max(0, base - cleaning);
     const rate = model?.channels?.[channel as "AIRBNB" | "BOOKING"];
     const given = (r.hostFeesCents ?? 0) > 0 ? r.hostFeesCents! : null;
-    const base = total - tax;
     const gap = r.hostPayoutCents !== null && given !== null ? base - given - r.hostPayoutCents : null;
     const exactPaymentFee = channel === "BOOKING" && gap !== null && gap > 0 && base > 0 && gap / base <= MAX_PAYMENT_FEE_PCT / 100 ? gap : null;
     out.push({

@@ -97,6 +97,10 @@ test.describe("version complète", () => {
     // détails repliés : conformes et hors échantillon, avec leur motif et leur somme
     await page.getByTestId("statement-fine").locator("summary").click();
     await expect(page.getByTestId("statement-fine").getByTestId("refund-applied")).toContainText("129,00 € déduits");
+    // réservation avec réduction payée par Airbnb : absente du relevé, réintégrée à la lecture SuperHote, donc conforme
+    const discounted = page.getByTestId("statement-fine").locator('[data-testid="statement-line"][data-reference="HMTEST0002"]');
+    await expect(discounted).toHaveAttribute("data-status", "OK");
+    await expect(discounted).toContainText("370,37 €");
     await page.getByTestId("statement-excluded").locator("summary").click();
     await expect(page.getByTestId("excluded-ANNULEE")).toContainText("31,00 €");
     await expectNoHorizontalOverflow(page, "/validations détails dépliés");

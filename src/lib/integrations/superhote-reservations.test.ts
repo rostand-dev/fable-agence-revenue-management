@@ -22,6 +22,15 @@ describe("réservations SuperHote → modèle de l'application", () => {
     const [r] = shReservations([airbnb()], null);
     expect(r).toMatchObject({ externalId: "70000001", channel: "AIRBNB", status: "CONFIRMED", grossRoomCents: 30000, cleaningCents: 5000, commissionCents: 6509, bookedAt: "2026-09-15", nights: 3, commissionEstimated: false });
   });
+  it("Airbnb : la réduction payée par Airbnb revient dans l'hébergement ; le net retrouve le versement", () => {
+    const [r] = shReservations([mapReservation(raw({
+      id: "70000012", total_price: 354.2, host_payout: 284.91,
+      price_details: [{ type: "night", total: 300 }, { type: "cleaning_fee", total: 50 }, { type: "guest_exclusive_tax_remitted_by_airbnb", total: 12.6 }, { type: "other", label: "Réduction financée par Airbnb", total: -8.4 }],
+      host_fees: [{ type: "host_platform_commission", total: 65.09 }],
+    }))!], null);
+    expect(r).toMatchObject({ grossRoomCents: 30000, cleaningCents: 5000, commissionCents: 6509, cityTaxCents: 1260 });
+    expect(r.grossRoomCents + r.cleaningCents! - r.commissionCents! - (r.paymentFeeCents ?? 0)).toBe(28491);
+  });
   it("Booking.com : commission 68 €, frais de paiement = écart de versement (5,60 €)", () => {
     const [r] = shReservations([booking()], null);
     expect(r).toMatchObject({ channel: "BOOKING", grossRoomCents: 40000, commissionCents: 6800, paymentFeeCents: 560 });

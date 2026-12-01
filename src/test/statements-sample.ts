@@ -54,10 +54,11 @@ Réservation,9000000012,25\u00a0juin\u00a02026,27\u00a0juin\u00a02026,Voyageur F
 /** Le même relevé encodé deux fois, comme l'export réel. */
 export const doubleEncoded = (text: string): string => Buffer.from(text, "utf8").toString("latin1");
 
-type Src = { id: string; external_id: string; platform_name: string; checkin: string; checkout: string; total: number; payout: number; cleaning: number; tax: number; taxType: string; fees: number };
+/** `airbnbDiscount` : réduction payée par Airbnb, retirée du total du voyageur et pas du versement (absente du relevé). */
+type Src = { airbnbDiscount?: number; id: string; external_id: string; platform_name: string; checkin: string; checkout: string; total: number; payout: number; cleaning: number; tax: number; taxType: string; fees: number };
 const SOURCE: Src[] = [
   { id: "1001", external_id: "HMTEST0001", platform_name: "Airbnb", checkin: "2026-03-02", checkout: "2026-03-05", total: 325.40, payout: 254.78, cleaning: 55.00, tax: 12.40, taxType: "guest_exclusive_tax_remitted_by_airbnb", fees: 58.22 },
-  { id: "1002", external_id: "HMTEST0002", platform_name: "Airbnb", checkin: "2026-03-07", checkout: "2026-03-09", total: 467.40, payout: 370.37, cleaning: 55.00, tax: 12.40, taxType: "guest_exclusive_tax_remitted_by_airbnb", fees: 84.63 },
+  { id: "1002", external_id: "HMTEST0002", platform_name: "Airbnb", checkin: "2026-03-07", checkout: "2026-03-09", airbnbDiscount: 6.40, total: 461.00, payout: 370.37, cleaning: 55.00, tax: 12.40, taxType: "guest_exclusive_tax_remitted_by_airbnb", fees: 84.63 },
   { id: "1003", external_id: "HMTEST0003", platform_name: "Airbnb", checkin: "2026-03-12", checkout: "2026-03-14", total: 274.40, payout: 213.27, cleaning: 55.00, tax: 12.40, taxType: "guest_exclusive_tax_remitted_by_airbnb", fees: 48.73 },
   { id: "1004", external_id: "HMTEST0004", platform_name: "Airbnb", checkin: "2026-03-16", checkout: "2026-03-19", total: 552.40, payout: 439.56, cleaning: 55.00, tax: 12.40, taxType: "guest_exclusive_tax_remitted_by_airbnb", fees: 100.44 },
   { id: "1005", external_id: "HMTEST0005", platform_name: "Airbnb", checkin: "2026-03-21", checkout: "2026-03-23", total: 330.40, payout: 258.85, cleaning: 55.00, tax: 12.40, taxType: "guest_exclusive_tax_remitted_by_airbnb", fees: 59.15 },
@@ -86,6 +87,6 @@ const SOURCE: Src[] = [
 export const superhoteRaw = () => SOURCE.map((r) => ({
   id: r.id, rental_id: "r1", external_id: r.external_id, platform_name: r.platform_name, status_label: "CONFIRMED", checkin: r.checkin, checkout: r.checkout,
   total_price: r.total, host_payout: r.payout, booked_at: "2026-01-15", updated_at: "2026-11-01T10:00:00Z",
-  price_details: [{ type: "cleaning_fee", total: r.cleaning }, { type: r.taxType, total: r.tax }],
+  price_details: [{ type: "cleaning_fee", total: r.cleaning }, { type: r.taxType, total: r.tax }, ...(r.airbnbDiscount ? [{ type: "other", label: "Réduction financée par Airbnb", total: -r.airbnbDiscount }] : [])],
   host_fees: [{ type: "host_platform_commission", total: r.fees }],
 }));
