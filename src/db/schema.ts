@@ -802,6 +802,8 @@ export const backgroundJobs = pgTable("background_jobs", {
   userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   /** REVIEW | SUPERHOTE_SYNC | PRICELABS_SYNC | REPORT | STATEMENT_IMPORT */
   type: text("type").notNull(),
+  /** Ce qui distingue deux tâches du même type sur un même logement (le mois d'un rapport) ; vide sinon. */
+  scope: text("scope").notNull().default(""),
   /** Libellé lisible, fixé au lancement (« Lecture PriceLabs · Châtillon »). */
   label: text("label").notNull(),
   /** QUEUED | RUNNING | SUCCEEDED | FAILED */
@@ -831,8 +833,8 @@ export const backgroundJobs = pgTable("background_jobs", {
 }, (t) => [
   index("background_jobs_tenant_user").on(t.tenantId, t.userId, t.status),
   index("background_jobs_status").on(t.status, t.createdAt),
-  /** Une seule tâche active par type et par logement (revue sans logement : une par propriétaire). */
-  uniqueIndex("background_jobs_active_unique").on(t.tenantId, t.type, sql`coalesce(property_id, '')`).where(sql`status in ('QUEUED', 'RUNNING')`),
+  /** Une seule tâche active par type, par logement et par périmètre (revue sans logement : une par propriétaire ; rapport : une par mois). */
+  uniqueIndex("background_jobs_active_unique").on(t.tenantId, t.type, sql`coalesce(property_id, '')`, t.scope).where(sql`status in ('QUEUED', 'RUNNING')`),
 ]);
 
 /** US-102 : étapes cochées du guide pas-à-pas d'une action appliquée à la main. Une ligne = une étape faite (qui, quand) ; décocher supprime la ligne, l'audit garde la trace. */

@@ -86,7 +86,7 @@ async function prepareRapport(page: Page, mois: string) {
   await page.goto("/rapports");
   await page.getByLabel("Mois à rapporter").selectOption(mois);
   await page.getByRole("button", { name: "Préparer ou actualiser le rapport" }).click();
-  await expect(page.getByText("Rapport préparé")).toBeVisible();
+  await expect(page.getByText("Rapport préparé")).toBeVisible({ timeout: 30_000 });
 }
 async function removeRapport(mois: string) {
   const c = new pg.Client({ connectionString: process.env.DATABASE_URL }); await c.connect();

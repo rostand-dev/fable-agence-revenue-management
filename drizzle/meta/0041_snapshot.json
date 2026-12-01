@@ -1,5 +1,5 @@
 {
-  "id": "da91e80c-8c8c-4baa-a882-fae5a25b2dfe",
+  "id": "2ce132f6-6461-4bcf-a0ef-9d8ddf5e4c7c",
   "prevId": "289d08e1-5199-4842-a12d-678a71348657",
   "version": "7",
   "dialect": "postgresql",
@@ -678,6 +678,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "scope": {
+          "name": "scope",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
         "label": {
           "name": "label",
           "type": "text",
@@ -843,6 +850,12 @@
               "expression": "coalesce(property_id, '')",
               "asc": true,
               "isExpression": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "scope",
+              "isExpression": false,
+              "asc": true,
               "nulls": "last"
             }
           ],

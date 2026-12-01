@@ -54,13 +54,15 @@ export async function enqueue(j: JobInput): Promise<{ ok: true; id: string } | {
     label += ` · ${p.name}`;
   }
   const id = newId("job");
+  // un rapport est unique par mois : deux mois d'un même logement peuvent se préparer en parallèle
+  const scope = j.type === "REPORT" ? String(j.input?.month ?? "") : "";
   try {
-    await db.insert(backgroundJobs).values({ id, tenantId: j.tenantId, propertyId: j.propertyId, userId: j.userId, type: j.type, label, steps: JOB_STEPS[j.type], input: j.input ?? null });
+    await db.insert(backgroundJobs).values({ id, scope, tenantId: j.tenantId, propertyId: j.propertyId, userId: j.userId, type: j.type, label, steps: JOB_STEPS[j.type], input: j.input ?? null });
   } catch (e) {
     if (isUnique(e)) {
       // la tâche active peut venir d'un autre membre du même propriétaire : son panneau ne la montre pas, on dit qui l'a lancée
       const [act] = await db.select({ by: users.name, at: backgroundJobs.createdAt, mine: sql<boolean>`${backgroundJobs.userId} = ${j.userId}` }).from(backgroundJobs).innerJoin(users, eq(users.id, backgroundJobs.userId))
-        .where(and(eq(backgroundJobs.tenantId, j.tenantId), eq(backgroundJobs.type, j.type), j.propertyId ? eq(backgroundJobs.propertyId, j.propertyId) : isNull(backgroundJobs.propertyId), inArray(backgroundJobs.status, ["QUEUED", "RUNNING"]))).limit(1);
+        .where(and(eq(backgroundJobs.tenantId, j.tenantId), eq(backgroundJobs.type, j.type), eq(backgroundJobs.scope, scope), j.propertyId ? eq(backgroundJobs.propertyId, j.propertyId) : isNull(backgroundJobs.propertyId), inArray(backgroundJobs.status, ["QUEUED", "RUNNING"]))).limit(1);
       const who = act && !act.mine ? ` (lancée par ${act.by})` : "";
       return { ok: false, reason: `${JOB_ALREADY[j.type]}${who}${act?.mine ? " : suivez sa progression dans le panneau des tâches" : ""}.` };
     }

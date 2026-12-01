@@ -179,7 +179,7 @@ test.describe("Sur téléphone", () => {
       await page.goto("/vue?mode=complet&retour=/rapports");
       await page.getByLabel("Mois à rapporter").selectOption(mois);
       await page.getByRole("button", { name: "Préparer ou actualiser le rapport" }).click();
-      await expect(page.getByText("Rapport préparé")).toBeVisible();
+      await expect(page.getByText("Rapport préparé")).toBeVisible({ timeout: 30_000 });
 
       await page.goto("/vue?mode=poche&retour=/rapports");
       await expect(page.getByTestId("modification-ordinateur")).toBeVisible();

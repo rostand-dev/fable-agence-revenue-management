@@ -57,13 +57,15 @@ describe("historique daté de l'écart au marché", () => {
     expect((await loadEngineInput(t.tenantId, propId, today()))!.lagSince).toBeNull();
   });
   it("un retard que l'historique montre résolu n'est pas prolongé par un vieux dossier encore dans la tolérance", async () => {
+    const created = new Date(Date.now() - 40 * 86400000);
     await db.delete(marketGapHistory).where(eq(marketGapHistory.propertyId, propId));
     await db.delete(opportunities).where(eq(opportunities.tenantId, t.tenantId));
     await db.insert(opportunities).values({
       id: newId("opp"), tenantId: t.tenantId, propertyId: propId, code: newId("c"), playbook: "PB-01", reasonCode: "PACE_BELOW_MARKET", title: "t", stayFrom: "2026-12-01", stayTo: "2026-12-05",
-      dedupeKey: newId("k"), signals: {}, diagnosis: {}, candidates: [], status: "OPEN", createdAt: new Date(Date.now() - 40 * 86400000), expiresAt: addDays(today(), 5),
+      dedupeKey: newId("k"), signals: {}, diagnosis: {}, candidates: [], status: "OPEN", createdAt: created, expiresAt: addDays(today(), 5),
     } as any);
-    expect((await loadEngineInput(t.tenantId, propId, today()))!.lagSince).toBe(addDays(today(), -40)); // sans historique : le dossier fait foi
+    // sans historique : le dossier fait foi, à son jour de création à Paris (40 × 24 h avant n'est pas toujours « il y a 40 jours » à Paris : changement d'heure)
+    expect((await loadEngineInput(t.tenantId, propId, today()))!.lagSince).toBe(todayISO(created));
     await obs(addDays(today(), -1), "D15_30", 0.05); // l'historique dit : normal hier
     expect((await loadEngineInput(t.tenantId, propId, today()))!.lagSince).toBeNull();
   });
