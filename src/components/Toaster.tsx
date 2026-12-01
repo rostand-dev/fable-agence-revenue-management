@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useSyncExternalStore } from "react";
-import { dismissToast, getToasts, noToasts, setToastsPaused, subscribeToasts } from "@/lib/toasts";
+import { dismissToast, getAnnouncement, getToasts, noAnnouncement, noToasts, setToastsPaused, subscribeToasts } from "@/lib/toasts";
 import { Icon } from "./Icon";
 
 /** Bandes fixées en bas d'écran sur téléphone : les notifications se posent au-dessus, sans couvrir le bouton principal. */
@@ -14,6 +14,7 @@ const HEADERS = ".nav-page .topbar, .fn-top";
  */
 export function Toaster() {
   const list = useSyncExternalStore(subscribeToasts, getToasts, noToasts);
+  const spoken = useSyncExternalStore(subscribeToasts, getAnnouncement, noAnnouncement);
   const ref = useRef<HTMLDivElement>(null), held = useRef({ pointer: false, focus: false, dialog: false }), from = useRef<HTMLElement | null>(null);
   const sync = () => setToastsPaused(held.current.pointer || held.current.focus || held.current.dialog);
   // une notification retirée sous le pointeur ou avec le focus ne signale pas qu'on la quitte
@@ -49,7 +50,8 @@ export function Toaster() {
     dismissToast(id);
     if (inside && from.current?.isConnected) from.current.focus({ preventScroll: true });
   };
-  return (
+  return (<>
+    <p className="visually-hidden" role="status" aria-live="polite" data-testid="annonce-etat">{spoken}</p>
     <div ref={ref} className="toaster" role="status" aria-live="polite" aria-atomic="false"
       // sans survol (écran tactile), un toucher ne suspend rien : la pile ne doit pas rester sur la page
       onPointerEnter={() => { held.current.pointer = window.matchMedia("(hover: hover)").matches; sync(); }} onPointerLeave={() => { held.current.pointer = false; sync(); }}
@@ -64,5 +66,5 @@ export function Toaster() {
         </div>
       ))}
     </div>
-  );
+  </>);
 }

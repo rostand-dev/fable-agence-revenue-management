@@ -24,11 +24,20 @@ const emit = () => listeners.forEach((l) => l());
 
 export function subscribeToasts(l: () => void): () => void { listeners.add(l); return () => { listeners.delete(l); }; }
 export const getToasts = () => list;
+
+/**
+ * Annonce vocale d'un état qui n'est pas une notification (décision en cours de confirmation, écriture en cours) : une région permanente,
+ * hors de tout `aria-busy`, la porte (components/Toaster). Une région qui naît avec son texte, ou qui vit dans une carte occupée, n'est pas lue.
+ */
+let announcement = "";
+export const getAnnouncement = () => announcement;
+export const noAnnouncement = () => "";
+export function announce(text: string) { if (text === announcement) return; announcement = text; emit(); }
 export const noToasts = () => NONE;
 
 function arm(id: number) {
   const t = timers.get(id);
-  if (!t) return;
+  if (!t || !Number.isFinite(t.left)) return; // `hold` : reste jusqu'à ce qu'on la retire
   t.since = Date.now();
   t.handle = setTimeout(() => dismissToast(id), t.left);
 }
@@ -46,12 +55,13 @@ export function dismissToast(id: number) {
 }
 
 /** Ajoute une notification ; la même, encore affichée, est remplacée, et la plus ancienne part au-delà de `TOAST_MAX`. */
-export function toast({ kind = "ok", text, action, retry, key }: { kind?: Toast["kind"]; text: string; action?: ToastAction; retry?: boolean; key?: string }): number {
+/** `hold` : notification d'attente, qui reste jusqu'à la réponse (le geste qui l'a posée la retire). */
+export function toast({ kind = "ok", text, action, retry, key, hold }: { kind?: Toast["kind"]; text: string; action?: ToastAction; retry?: boolean; key?: string; hold?: boolean }): number {
   const same = list.find((x) => (key ? x.key === key : !x.key && x.kind === kind && x.text === text));
   if (same) drop(same.id);
   const id = ++last;
   list = [...list, { id, kind, text, action, retry, key }];
-  timers.set(id, { left: action ? TOAST_ACTION_MS : TOAST_MS, since: 0 });
+  timers.set(id, { left: hold ? Infinity : action ? TOAST_ACTION_MS : TOAST_MS, since: 0 });
   while (list.length > TOAST_MAX) drop(list[0].id);
   if (!paused) arm(id);
   emit();

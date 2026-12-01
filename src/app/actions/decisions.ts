@@ -22,9 +22,11 @@ async function run<R>(fn: (actor: { id: string; name: string; tenantId: string; 
 const s = (fd: FormData, k: string) => String(fd.get(k) ?? "");
 
 export async function approveAction(_: FormState, fd: FormData) { return run((a) => D.approve(a, s(fd, "opportunityId"), Number(s(fd, "candidate")), s(fd, "comment")), "Décision enregistrée."); }
-export async function rejectAction(_: FormState, fd: FormData) { return run((a) => D.reject(a, s(fd, "opportunityId"), s(fd, "comment")), (r) => ({ ok: `Proposition rejetée (${r.code}).`, undoable: r.reopenable })); }
-export async function deferAction(_: FormState, fd: FormData) { return run((a) => D.defer(a, s(fd, "opportunityId"), 3), (r) => ({ ok: `Dossier ${r.code} différé de 3 jours.`, undoable: r.reopenable })); }
-export async function reopenAction(_: FormState, fd: FormData) { return run((a) => D.reopen(a, s(fd, "opportunityId")), "Dossier rouvert."); }
+export async function rejectAction(_: FormState, fd: FormData) { return run((a) => D.reject(a, s(fd, "opportunityId"), s(fd, "comment")), (r) => ({ ok: `Proposition rejetée (${r.code}).`, undoable: r.reopenable, proof: r.proof })); }
+export async function deferAction(_: FormState, fd: FormData) { return run((a) => D.defer(a, s(fd, "opportunityId"), 3), (r) => ({ ok: `Dossier ${r.code} différé de 3 jours.`, undoable: r.reopenable, proof: r.proof })); }
+/** Un refus d'annulation (le dossier ou l'alerte a changé) rafraîchit aussi la page : ce qu'elle montrait est périmé. */
+async function refreshOnRefusal(r: FormState): Promise<FormState> { if (r?.error) revalidatePath("/", "layout"); return r; }
+export async function reopenAction(_: FormState, fd: FormData) { return refreshOnRefusal(await run((a) => D.reopen(a, s(fd, "opportunityId"), s(fd, "proof") || undefined), "Dossier rouvert.")); }
 export async function executeAction(_: FormState, fd: FormData) {
   // US-103 : le bouton « Signaler un écart » arrête l'action au lieu de la confirmer
   if (fd.get("mismatch") === "1") return run((a) => D.reportMismatch(a, s(fd, "actionId"), s(fd, "scope")), "Écart signalé : l'action est arrêtée, rien n'a été appliqué ni inscrit au registre.");
@@ -33,7 +35,7 @@ export async function executeAction(_: FormState, fd: FormData) {
 export async function verifyAction(_: FormState, fd: FormData) { return run((a) => D.verify(a, s(fd, "actionId")), "Vérification enregistrée."); }
 export async function rollbackAction(_: FormState, fd: FormData) { return run((a) => D.rollback(a, s(fd, "actionId"), s(fd, "reason")), "Retour arrière enregistré."); }
 export async function acknowledgeAlertAction(_: FormState, fd: FormData) { return run((a) => D.acknowledge(a, s(fd, "alertId")), () => ({ ok: "Alerte prise en compte.", undoable: true })); }
-export async function unacknowledgeAlertAction(_: FormState, fd: FormData) { return run((a) => D.unacknowledge(a, s(fd, "alertId")), "Alerte de nouveau à traiter."); }
+export async function unacknowledgeAlertAction(_: FormState, fd: FormData) { return refreshOnRefusal(await run((a) => D.unacknowledge(a, s(fd, "alertId")), "Alerte de nouveau à traiter.")); }
 export async function interruptStuckAction(_: FormState, fd: FormData) { return run((a) => D.interruptStuck(a, s(fd, "actionId")), "Action marquée comme interrompue."); }
 export async function reviewAction(_: FormState, __: FormData) {
   return run(async (a) => { await D.requireDecide(a); const r = await runDailyReview(a.tenantId, "MANUAL"); return r; }, "Revue terminée.");

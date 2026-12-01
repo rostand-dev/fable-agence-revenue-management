@@ -1,6 +1,7 @@
 "use client";
 import { useContext, useEffect, useState } from "react";
 import { useFormStatus } from "react-dom";
+import { announce } from "@/lib/toasts";
 import { LockContext } from "./pending";
 
 /**
@@ -18,13 +19,14 @@ export function WriteProgress({ label, steps }: { label: string; steps: string[]
     const t = setInterval(() => setSeconds(Math.floor((Date.now() - from) / 1000)), 1000);
     return () => clearInterval(t);
   }, [pending]);
+  useEffect(() => { if (!pending) return; announce(label); return () => announce(""); }, [pending, label]);
   if (!pending) return null;
   return (
     <div className="write-progress" data-testid="progression-ecriture">
       <div className="write-bar" role="progressbar" aria-label={label}><span /></div>
-      <p className="write-label"><strong role="status">{label}</strong><span className="mono" aria-hidden="true">{seconds} s</span></p>
+      <p className="write-label"><strong>{label}</strong><span className="mono" aria-hidden="true">{seconds} s</span></p>
       <ol>{steps.map((s) => <li key={s}>{s}</li>)}</ol>
-      <p className="help">La réponse s'affiche ici. Le reste de l'application reste utilisable.</p>
+      <p className="help">La réponse s'affiche ici.</p>
     </div>
   );
 }

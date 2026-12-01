@@ -3,7 +3,7 @@ import { startTransition, useActionState, useContext, useEffect, useId, useMemo,
 import { createPortal, requestFormReset, useFormStatus } from "react-dom";
 import { rememberSurroundings } from "@/lib/focus-after";
 import { navActive } from "@/lib/nav-progress";
-import { isUnreachable, OFFLINE_CHECK_ERROR, OFFLINE_CHECK_TOAST, OFFLINE_ERROR, OFFLINE_TOAST } from "@/lib/network";
+import { isUnreachable, OFFLINE_CHECK_ERROR, OFFLINE_CHECK_TOAST, OFFLINE_ERROR, OFFLINE_TOAST, OFFLINE_WRITE_ERROR, OFFLINE_WRITE_TOAST } from "@/lib/network";
 import { isSubmitter, PENDING_DELAY_MS, SLOW_AFTER_MS, SLOW_LABEL, submitState } from "@/lib/pending";
 import type { Permission } from "@/lib/rbac";
 import { Icon } from "./Icon";
@@ -18,7 +18,7 @@ import { useShowIntent, type Intent } from "./optimistic";
  * `note` : information à garder sous les yeux après une réussite ; elle reste dans le formulaire jusqu'à l'envoi suivant.
  * `undoable` : le geste réussi peut encore être annulé ; la notification le propose alors (si le formulaire porte `undo`).
  */
-export type FormState = { error?: string; ok?: string; note?: string; reauth?: boolean; field?: string; offline?: boolean; undoable?: boolean } | null;
+export type FormState = { error?: string; ok?: string; note?: string; reauth?: boolean; field?: string; offline?: boolean; undoable?: boolean; proof?: string } | null;
 type ServerAction = (prev: FormState, fd: FormData) => Promise<FormState>;
 
 /** Sujet d'un geste annulable : le dossier ou l'alerte que désigne le formulaire. */
@@ -27,10 +27,18 @@ function subjectOf(hidden: Record<string, string | number> | undefined): string 
   return id === undefined ? null : `geste:${id}`;
 }
 
+/** Ce que renvoie l'annulation : l'envoi d'origine, plus la preuve du geste à défaire. */
+function withProof(fd: FormData, proof: string | undefined): FormData {
+  const copy = new FormData();
+  for (const [k, v] of fd.entries()) copy.append(k, v);
+  if (proof) copy.set("proof", proof);
+  return copy;
+}
+
 /** « Annuler » depuis la notification : le formulaire d'origine a souvent disparu, tout s'annonce donc par notification. */
 function runUndo(undo: ServerAction, fd: FormData, key: string | undefined) {
   let waiting = 0;
-  const timer = setTimeout(() => { waiting = toast({ text: "Annulation en cours…", key }); }, PENDING_DELAY_MS);
+  const timer = setTimeout(() => { waiting = toast({ text: "Annulation en cours…", key, hold: true }); }, PENDING_DELAY_MS);
   const answered = () => { clearTimeout(timer); dismissToast(waiting); };
   startTransition(async () => {
     let r: FormState;
@@ -75,10 +83,11 @@ export function Submit({ children, className = "btn btn-primary", icon, pendingL
  */
 /** `resetOnOk` : formulaire d'ajout. Après un succès, les champs reviennent à leur valeur initiale (vide) au lieu de garder la saisie, pour ne pas ajouter deux fois la même chose. */
 /** `need` : droit exigé par l'action ; sans lui, les champs restent lisibles mais verrouillés (le serveur refuse de toute façon). */
+/** `writes` : l'envoi écrit chez un service externe ; une connexion perdue dit que l'écriture a pu partir. */
 /** `replay={false}` : l'envoi crée quelque chose sans protection contre les doublons ; une connexion perdue ne propose pas « Réessayer ». */
 /** `resetOnField` : nom d'un bouton d'envoi (ex. « Rétablir les valeurs par défaut ») après lequel les champs reprennent les valeurs enregistrées au lieu de la saisie. */
 /** `intent` : décision montrée sur la carte (`OptimisticScope`) dès l'envoi. `undo` : action inverse, proposée par la notification quand le serveur répond `undoable`. */
-export function ActionForm({ action, children, hidden, style, className, id, resetOnOk, resetOnField, need, replay = true, intent, undo }: { intent?: Intent; undo?: ServerAction; replay?: boolean; need?: Permission; action: ServerAction; children: React.ReactNode; hidden?: Record<string, string | number>; style?: React.CSSProperties; className?: string; id?: string; resetOnOk?: boolean; resetOnField?: string }) {
+export function ActionForm({ action, children, hidden, style, className, id, resetOnOk, resetOnField, need, replay = true, writes, intent, undo }: { writes?: boolean; intent?: Intent; undo?: ServerAction; replay?: boolean; need?: Permission; action: ServerAction; children: React.ReactNode; hidden?: Record<string, string | number>; style?: React.CSSProperties; className?: string; id?: string; resetOnOk?: boolean; resetOnField?: string }) {
   const ref = useRef<HTMLFormElement>(null), sent = useRef<FormData | null>(null);
   const refocus = useRef<(() => void) | null>(null), offered = useRef(0);
   const showIntent = useShowIntent();
@@ -88,13 +97,13 @@ export function ActionForm({ action, children, hidden, style, className, id, res
     try { r = await action(prev, fd); }
     catch (e) {
       if (!isUnreachable(e)) throw e;
-      offered.current = toast(replay ? { kind: "error", text: OFFLINE_TOAST, action: { label: "Réessayer", run: () => retry(fd) }, retry: true } : { kind: "error", text: OFFLINE_CHECK_TOAST });
+      offered.current = toast(replay ? { kind: "error", text: OFFLINE_TOAST, action: { label: "Réessayer", run: () => retry(fd) }, retry: true } : { kind: "error", text: writes ? OFFLINE_WRITE_TOAST : OFFLINE_CHECK_TOAST });
       // le mot de passe redemandé le reste : le champ ne doit pas disparaître avec la coupure
-      return { error: replay ? OFFLINE_ERROR : OFFLINE_CHECK_ERROR, offline: true, reauth: prev?.reauth };
+      return { error: replay ? OFFLINE_ERROR : writes ? OFFLINE_WRITE_ERROR : OFFLINE_CHECK_ERROR, offline: true, reauth: prev?.reauth };
     }
     if (r?.ok) {
       const key = subjectOf(hidden) ?? undefined;
-      toast(undo && r.undoable ? { text: r.ok, key, action: { label: "Annuler", run: () => runUndo(undo, fd, key) } } : { text: r.ok });
+      toast(undo && r.undoable ? { text: r.ok, key, action: { label: "Annuler", run: () => runUndo(undo, withProof(fd, r.proof), key) } } : { text: r.ok });
       refocus.current?.();
     }
     // formulaire disparu, rangé dans un menu refermé, ou page en train de changer (React applique alors le refus en même temps qu'il retire le formulaire) : le refus s'annonce

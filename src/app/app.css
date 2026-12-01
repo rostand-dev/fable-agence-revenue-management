@@ -740,7 +740,7 @@ html[data-splash="on"] .splash { display: block; }
 .opt-outcome { scroll-margin: 150px 0 140px; }
 .opt-outcome p { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0; }
 .opt-wait { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--quiet); }
-.decision .opt-outcome p { margin-bottom: 12px; }
+.decision .opt-outcome p { margin-bottom: 12px; min-height: 88px; align-content: center; }
 .pk-bar-inner .opt-outcome p { justify-content: center; min-height: 44px; }
 /* la décision prend la hauteur des gestes qu'elle remplace : un second appui ne tombe pas sur autre chose */
 .pk-sit .opt-outcome p, .sit-actions .opt-outcome p, .alert-card .opt-outcome p { min-height: 44px; }

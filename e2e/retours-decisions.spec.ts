@@ -201,8 +201,8 @@ test("Approuver : affiché aussitôt, rien à annuler ; l'écriture montre sa pr
   await expect(progression.getByRole("progressbar", { name: "Écriture simulée en cours" })).toBeVisible();
   await expect(progression).toContainText(/[1-9]\d* s/);
   await expect(page.locator("form").filter({ has: progression }).locator("button")).toBeDisabled();
-  // le blocage se limite à ce bloc
-  await expect(page.getByRole("link", { name: /Retour aux opportunités|Opportunités/ }).first()).toBeEnabled();
+  // l'écriture est annoncée par la région vocale permanente, hors de la carte occupée
+  await expect(page.getByTestId("annonce-etat")).toContainText("Écriture simulée en cours");
   await expectNoHorizontalOverflow(page, "écriture en cours");
   await progression.scrollIntoViewIfNeeded();
   await capture(page, "retours-ecriture-progression");

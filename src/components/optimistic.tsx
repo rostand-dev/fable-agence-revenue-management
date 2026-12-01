@@ -1,5 +1,6 @@
 "use client";
 import { createContext, useContext, useEffect, useOptimistic, useRef } from "react";
+import { announce } from "@/lib/toasts";
 import { Icon } from "./Icon";
 import { useDelayed } from "./pending";
 import { State } from "./ui";
@@ -44,8 +45,10 @@ export function OptimisticOutcome() {
   const box = useRef<HTMLDivElement>(null);
   // les gestes masqués raccourcissent la page : la décision affichée reste à l'écran
   useEffect(() => { if (intent) box.current?.scrollIntoView({ block: "nearest" }); }, [intent]);
+  // la carte est occupée (aria-busy) pendant l'attente : l'annonce passe par la région permanente du Toaster
+  useEffect(() => { if (!intent) return; announce(`${SHOWN[intent].label} : en cours de confirmation.`); return () => announce(""); }, [intent]);
   return (
-    <div ref={box} className="opt-outcome" role="status">
+    <div ref={box} className="opt-outcome">
       {intent && (
         <p data-testid="decision-provisoire">
           <State role={SHOWN[intent].role}>{SHOWN[intent].label}</State>

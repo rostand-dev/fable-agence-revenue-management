@@ -75,13 +75,26 @@ describe("cycle de décision : chaque étape est tracée dans la même transacti
 
   it("rejeter, différer et rouvrir un dossier écrivent chacun leur événement", async () => {
     const [a, b] = (await open()).filter((o) => !o.veto);
-    expect(await D.reject(t.actor, a.id, "Pas pertinent")).toEqual({ code: a.code, reopenable: true });
-    expect(await D.defer(t.actor, b.id, 3)).toEqual({ code: b.code, reopenable: true });
+    expect(await D.reject(t.actor, a.id, "Pas pertinent")).toEqual({ code: a.code, reopenable: true, proof: expect.any(String) });
+    expect(await D.defer(t.actor, b.id, 3)).toEqual({ code: b.code, reopenable: true, proof: expect.any(String) });
     await D.reopen(t.actor, a.id);
     const kinds = (await types()).filter((e) => e.entityId === a.id || e.entityId === b.id).map((e) => e.type);
     expect(kinds).toEqual(expect.arrayContaining(["opportunity.rejected", "opportunity.deferred", "opportunity.reopened"]));
     const rej = (await types()).find((e) => e.type === "opportunity.rejected" && e.entityId === a.id);
     expect(rej?.payload).toMatchObject({ comment: "Pas pertinent", code: a.code });
+  });
+
+  it("« Annuler » ne défait que le geste prouvé : une décision prise ensuite par quelqu'un d'autre n'est pas effacée", async () => {
+    const [a] = (await open()).filter((o) => !o.veto);
+    const first = await D.reject(t.actor, a.id, "Premier avis");
+    await D.reopen(t.actor, a.id, first.proof);          // la preuve est la bonne : le dossier se rouvre
+    const second = await D.defer(t.actor, a.id, 3);       // une autre personne le diffère aussitôt
+    await expect(D.reopen(t.actor, a.id, first.proof)).rejects.toThrow(/ne peut plus être annulée/); // l'ancienne preuve ne vaut plus
+    const [row] = await db.select().from(schema.opportunities).where(eq(schema.opportunities.id, a.id));
+    expect(row.status).toBe("DEFERRED");
+    await D.reopen(t.actor, a.id, second.proof);
+    const [again] = await db.select().from(schema.opportunities).where(eq(schema.opportunities.id, a.id));
+    expect(again.status).toBe("OPEN");
   });
 
   it("pas d'approbation sans sa trace : si l'audit échoue, ni action ni changement de dossier", async () => {
