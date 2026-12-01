@@ -19,13 +19,13 @@ test.skip(!hasDatabase() || !FAKE, "Base de données et faux serveur PriceLabs r
 test.use({ storageState: { cookies: [], origins: [] } });
 test.setTimeout(120_000);
 
-let drop = async () => {};
+let drop = async () => {}, key = "";
 test.beforeEach(async ({ page }, info) => {
   ({ drop } = await loginNewTenant(page, info, "Test tâches en arrière-plan"));
   await versionComplete(page.context());
 });
 test.afterEach(async ({ page }) => {
-  await page.request.post(`${FAKE}/__delay?ms=0`).catch(() => {});
+  if (key) await page.request.post(`${FAKE}/__delay?ms=0&key=${key}`).catch(() => {});
   await drop();
 });
 
@@ -35,7 +35,8 @@ async function linked(page: Page, info: TestInfo) {
   expect(res.status(), await res.text()).toBe(201);
   const id = (await res.json()).id as string;
   await page.goto(`/logements/${id}?tab=pricelabs`);
-  await page.getByLabel(/Clé API PriceLabs/).fill(`fake-nominal-${suffix}`);
+  key = `fake-nominal-${suffix}`;
+  await page.getByLabel(/Clé API PriceLabs/).fill(key);
   await page.getByRole("button", { name: "Vérifier et connecter" }).click();
   await page.getByRole("button", { name: /rattacher/i }).click();
   await expect(page.getByText("réussie")).toBeVisible({ timeout: 60_000 });
@@ -45,7 +46,7 @@ async function linked(page: Page, info: TestInfo) {
 test("Lecture PriceLabs : réponse immédiate, étapes visibles, la page peut changer, la fin s'annonce ailleurs", async ({ page }, info) => {
   const errors: string[] = []; page.on("pageerror", (e) => errors.push(e.message));
   const id = await linked(page, info);
-  await page.request.post(`${FAKE}/__delay?ms=2500`);
+  await page.request.post(`${FAKE}/__delay?ms=2500&key=${key}`); // ralentit cette clé seulement : les autres tests tournent en parallèle
 
   const lire = page.getByRole("button", { name: "Relire PriceLabs maintenant" });
   await lire.click();

@@ -144,6 +144,8 @@ jobs:
       LLM_SYNC_INTERVAL_HOURS: "0"
       # Tâches en arrière-plan : l'écran relit l'avancement toutes les demi-secondes, pour que les tests de bout en bout n'attendent pas inutilement.
       JOBS_POLL_INTERVAL_MS: "500"
+      # Les tests tournent en parallèle sur le même espace de démonstration : plus de tâches à la fois qu'en production, pour qu'aucune n'attende derrière les autres.
+      JOBS_MAX_CONCURRENCY: "6"
       # Identifiants que Playwright saisit pour se connecter : ceux du compte de démo ci-dessus.
       E2E_EMAIL: demo-e2e@example.test
       E2E_PASSWORD: ci-e2e-demo-passw0rd
