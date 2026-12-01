@@ -19,6 +19,11 @@ describe("rythme de suivi adaptatif", () => {
     expect([c.reservationsEveryH, c.pricesEveryH, c.reviewEveryH]).toEqual([6, 24, 48]);
     expect(c.reasons).toContain("aucune nuit libre dans les 14 prochains jours");
   });
+  it("un séjour sans date de réservation connue ne compte ni comme prise récente ni dans le délai", () => {
+    const added = Array.from({ length: 12 }, () => ({ ...resa(-1, 0), bookedAtUnknown: true }));
+    const c = computeCadence({ ...base, days: calendar([40, 41]), resas: [...history(45), ...added] });
+    expect(c).toEqual(computeCadence({ ...base, days: calendar([40, 41]), resas: history(45) }));
+  });
   it("logement soutenu : nuits libres proches, réservations récentes, dernière minute, marché agité", () => {
     const c = computeCadence({ ...base, marketDeltaPts: 6, days: calendar([1, 2, 3, 5, 6, 9]), resas: [...history(5), resa(-1, 4), resa(-2, 6), resa(-5, 3)] });
     expect(c.level).toBe("SOUTENU");

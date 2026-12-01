@@ -14,7 +14,7 @@
 import type { ISODate } from "../dates";
 import type { SampleRow } from "../metrics/reconcile";
 import { euro } from "../format";
-import { lineStillHolds, noLodging, taxStillValid, type Confirmation } from "./confirmations";
+import { lineStillHolds, noLodging, REFERENCE_SHAPE, STATEMENT_SOURCE, taxStillValid, type Confirmation } from "./confirmations";
 import type { StatementChannel, StatementLine } from "./types";
 
 export type BookingCollection = "PLATFORM" | "OWNER";
@@ -46,13 +46,12 @@ export type Excluded = { channel: StatementChannel; reference: string; checkIn: 
 export type Sample = { rows: MatchedRow[]; excluded: Excluded[] };
 
 const norm = (s: string) => s.trim().toUpperCase();
-/** Forme des références chez chaque plateforme : deux références de cette forme qui diffèrent désignent deux réservations différentes. */
-const REFERENCE_SHAPE: Record<StatementChannel, RegExp> = { AIRBNB: /^HM[A-Z0-9]{8}$/, BOOKING: /^\d{9,10}$/ };
 const NO_AMOUNTS: SampleRow["app"] = { grossRoomCents: 0, cleaningCents: null, commissionCents: null, paymentFeeCents: null };
 
 export function buildSample(input: { reservations: AppReservation[]; lines: StatementLine[]; bookingCollection: BookingCollection | null; today: ISODate; /** Premier jour d'arrivée retenu (facultatif). */ from?: ISODate | null }): Sample {
   const { reservations, lines, bookingCollection, today, from } = input;
-  const history = reservations.reduce<ISODate | null>((m, r) => (m === null || r.checkIn < m ? r.checkIn : m), null);
+  // une réservation ajoutée d'après un relevé ne fait pas remonter l'historique connu
+  const history = reservations.reduce<ISODate | null>((m, r) => (r.source !== STATEMENT_SOURCE && (m === null || r.checkIn < m) ? r.checkIn : m), null);
   const excluded: Excluded[] = [];
   const exclude = (l: StatementLine, reason: ExclusionReason) => excluded.push({ channel: l.channel, reference: l.reference, checkIn: l.checkIn, checkOut: l.checkOut, reason, payoutCents: l.payoutCents });
   const sameRef = (l: StatementLine) => (r: AppReservation) => r.channel === l.channel && r.platformRef !== null && norm(r.platformRef) === norm(l.reference);

@@ -70,7 +70,7 @@ export function computeCadence(i: CadenceInput): Cadence {
   const near = addDays(i.today, 13), month = addDays(i.today, 30);
   const freeNear = i.days.filter((d) => d.state === "FREE" && d.date >= i.today && d.date <= near).length;
   const confirmed = i.resas.filter((r) => r.status === "CONFIRMED");
-  const since = (n: number) => confirmed.filter((r) => r.bookedAt > addDays(i.today, -n) && r.bookedAt <= i.today).length;
+  const since = (n: number) => confirmed.filter((r) => !r.bookedAtUnknown && r.bookedAt > addDays(i.today, -n) && r.bookedAt <= i.today).length;
   const pickup7 = since(7), pickup14 = since(14);
   const lead = leadTimes(i.resas)?.median ?? null;
   const eventNights = i.days.filter((d) => d.state === "FREE" && d.event && d.date >= i.today && d.date <= month).length;
