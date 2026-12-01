@@ -2,7 +2,7 @@
 import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { isActive, type JobView } from "@/lib/jobs/types";
-import { toast } from "@/lib/toasts";
+import { announce, toast } from "@/lib/toasts";
 import { Icon } from "./Icon";
 
 /** Événement qui dit à l'écran qu'une tâche vient d'être lancée : il relit l'avancement sans attendre. */
@@ -40,20 +40,30 @@ export function JobsProvider({ initial, pollMs, children }: { initial: JobView[]
     }
     if (ended.length || vanished.length) router.refresh();
   }, [router]);
+  // une réponse plus ancienne que la dernière appliquée est ignorée, et une relecture n'est pas lancée par-dessus une autre
+  const sent = useRef(0), applied = useRef(0), loading = useRef(false);
   const load = useCallback(async () => {
+    if (loading.current) return;
+    loading.current = true;
+    const n = ++sent.current;
     try {
       const r = await fetch("/api/jobs", { cache: "no-store" });
-      if (r.ok) apply(((await r.json()) as { jobs: JobView[] }).jobs);
+      if (r.ok) { const body = (await r.json()) as { jobs: JobView[] }; if (n > applied.current) { applied.current = n; apply(body.jobs); } }
     } catch { /* réseau coupé : on réessaie au prochain passage */ }
+    finally { loading.current = false; }
   }, [apply]);
   // fins déjà connues au chargement de la page
   useEffect(() => { apply(initial); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const busy = jobs.length > 0;
+  // annonce vocale (région permanente du Toaster) : démarrage, puis chaque changement d'étape
+  const spoken = jobs.map((j) => `${j.label} : ${j.status === "QUEUED" ? "en attente" : `étape ${Math.max(0, j.stepIndex) + 1} sur ${Math.max(1, j.steps.length)}, ${j.steps[Math.max(0, j.stepIndex)] ?? ""}`}`).join(". ");
+  useEffect(() => { announce(spoken); return () => announce(""); }, [spoken]);
   useEffect(() => {
     const poke = () => { void load(); };
+    const back = () => { if (document.visibilityState === "visible") poke(); };
     window.addEventListener(POKE, poke);
-    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") poke(); });
-    return () => window.removeEventListener(POKE, poke);
+    document.addEventListener("visibilitychange", back);
+    return () => { window.removeEventListener(POKE, poke); document.removeEventListener("visibilitychange", back); };
   }, [load]);
   useEffect(() => {
     if (!busy) return;
@@ -79,7 +89,7 @@ function JobCard({ job }: { job: JobView }) {
   const total = Math.max(1, job.steps.length);
   const done = queued ? 0 : Math.max(0, job.stepIndex);
   return (
-    <section className="job-card" data-testid="tache" data-status={job.status} data-step={job.stepIndex} aria-busy="true">
+    <section className="job-card" data-testid="tache" data-status={job.status} data-step={job.stepIndex}>
       <p className="job-title"><Icon name="spin" spinning /><strong>{job.label}</strong>{queued && <span className="job-queued">En attente de démarrage…</span>}</p>
       {/* barre par étapes : les étapes finies sont acquises, celle en cours pulse (le serveur ne dit pas où il en est à l'intérieur) */}
       <div className="job-bar" role="progressbar" aria-label={`${job.label} : étape ${done + 1} sur ${total}`} aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>

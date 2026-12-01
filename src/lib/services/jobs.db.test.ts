@@ -45,6 +45,26 @@ describe("tâches en arrière-plan", () => {
     expect((await enqueue({ tenantId: t.tenantId, userId: t.userId, propertyId: p1, type: "SUPERHOTE_SYNC" })).ok).toBe(true);
   });
 
+  it("une tâche déjà lancée par un autre membre du propriétaire le dit ; un logement vide est refusé tout de suite", async () => {
+    const t = await makeTenant("job-who"), p = await makeProperty(t.tenantId, "L");
+    const other = newId("usr");
+    await db.insert(schema.users).values({ id: other, tenantId: t.tenantId, email: `${other}@test.local`, name: "Camille", passwordHash: "scrypt$x$y" });
+    const release = hold();
+    const a = await enqueue({ tenantId: t.tenantId, userId: other, propertyId: p, type: "PRICELABS_SYNC" }) as { id: string };
+    expect(await enqueue({ tenantId: t.tenantId, userId: t.userId, propertyId: p, type: "PRICELABS_SYNC" })).toMatchObject({ ok: false, reason: expect.stringContaining("lancée par Camille") });
+    expect(await enqueue({ tenantId: t.tenantId, userId: t.userId, propertyId: "", type: "PRICELABS_SYNC" })).toEqual({ ok: false, reason: "Logement introuvable." });
+    release();
+    await settled(a.id);
+  });
+
+  it("le droit est revérifié à l'exécution : un rôle rétrogradé depuis la mise en file est refusé", async () => {
+    const t = await makeTenant("job-role");
+    await db.update(schema.users).set({ role: "OWNER_VIEWER" }).where(eq(schema.users.id, t.userId));
+    const j = await enqueue({ tenantId: t.tenantId, userId: t.userId, propertyId: null, type: "REVIEW" }) as { id: string };
+    expect(await settled(j.id)).toMatchObject({ status: "FAILED", isError: true });
+    expect(gate.calls).toBe(0);
+  });
+
   it("un logement d'un autre propriétaire est refusé", async () => {
     const a = await makeTenant("job-a"), b = await makeTenant("job-b"), p = await makeProperty(b.tenantId, "Chez B");
     expect(await enqueue({ tenantId: a.tenantId, userId: a.userId, propertyId: p, type: "REPORT", input: { month: "2026-01" } })).toEqual({ ok: false, reason: "Logement introuvable." });
