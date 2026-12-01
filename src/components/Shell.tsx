@@ -12,7 +12,7 @@ import { ancestorIds, buildNav, currentNodeId, FOLDED_NODES, hasPriceBadge, KILL
 
 /** `pricesDecide` : ce compte valide les prix (exploitant) ; les autres voient la pastille en gris, « en attente de l'exploitant ». */
 type Counts = { open: number; alerts: number; prices: number; pricesDecide: boolean };
-const NavCtx = createContext<Counts & { pocket: boolean; openSheet: (group: string, from: HTMLElement) => void }>({ open: 0, alerts: 0, prices: 0, pricesDecide: false, pocket: false, openSheet: () => {} });
+const NavCtx = createContext<Counts & { pocket: boolean; demo: boolean; exitHref: string; properties: NavProperty[]; openSheet: (group: string, from: HTMLElement) => void }>({ open: 0, alerts: 0, prices: 0, pricesDecide: false, pocket: false, demo: false, exitHref: "/demo", properties: [], openSheet: () => {} });
 const STORAGE_KEY = "nuitsignal.menu.ouvert";
 const alertsLabel = (n: number) => `${n} alerte${n > 1 ? "s" : ""} à traiter`;
 const pricesLabel = (n: number, decide: boolean) => `${n} prix ${decide ? "à valider" : "en attente de l'exploitant"}`;
@@ -135,6 +135,14 @@ function PocketSheet({ groups, current, retour, demo, exitHref }: { groups: NavG
   );
 }
 
+/** Version servie par la coque : `true` en mode poche. */
+/** Ce que les squelettes de chargement doivent savoir de l'écran à venir : mode poche, démo en lecture seule, logements. */
+export function useScreen() {
+  const { pocket, demo, exitHref, properties } = useContext(NavCtx);
+  // sans adresse d'inscription, la sortie de la démo mène à /demo : pas de bouton « Créer mon compte »
+  return { pocket, demo, properties, signup: exitHref === "/demo" ? null : exitHref };
+}
+
 /** Une seule source de navigation (lib/nav), trois présentations : colonne, rangée (tablette), barre basse + feuille (mobile). `pocket` : mode poche, feuille « Plus » allégée. */
 export function Shell({ open, alerts = 0, prices = 0, pricesDecide = false, properties = [], demo = false, exitHref = "/demo", pocket = false, children }: { open: number; alerts?: number; prices?: number; pricesDecide?: boolean; properties?: NavProperty[]; demo?: boolean; exitHref?: string; pocket?: boolean; children: React.ReactNode }) {
   const path = usePathname();
@@ -150,15 +158,16 @@ export function Shell({ open, alerts = 0, prices = 0, pricesDecide = false, prop
     const sync = () => {
       const root = document.documentElement;
       const h = (sel: string) => { const el = document.querySelector<HTMLElement>(sel); return el && getComputedStyle(el).display !== "none" ? el.offsetHeight : 0; };
-      root.style.setProperty("--topbar-h", h(".topbar") + "px");
-      root.style.setProperty("--nav-h", h(".navbar") + "px");
-      root.style.setProperty("--crumbs-h", h(".crumbs") + "px");
+      // dans l'écran courant seulement : une silhouette de chargement (NavScreen) ne donne pas ses hauteurs à la page
+      root.style.setProperty("--topbar-h", h(".nav-page .topbar") + "px");
+      root.style.setProperty("--nav-h", h(".nav-page .navbar") + "px");
+      root.style.setProperty("--crumbs-h", h(".nav-page .crumbs") + "px");
       root.style.setProperty("--bottombar-h", h(".bottombar") + "px");
     };
     sync();
     window.addEventListener("resize", sync);
     const ro = new ResizeObserver(sync);
-    document.querySelectorAll(".topbar, .crumbs").forEach((el) => ro.observe(el));
+    document.querySelectorAll(".nav-page .topbar, .nav-page .crumbs").forEach((el) => ro.observe(el));
     return () => { window.removeEventListener("resize", sync); ro.disconnect(); };
   }, [path]);
   useEffect(() => { sheet.current?.close(); }, [path]);
@@ -205,7 +214,7 @@ export function Shell({ open, alerts = 0, prices = 0, pricesDecide = false, prop
   );
 
   return (
-    <NavCtx.Provider value={{ ...counts, pocket, openSheet }}>
+    <NavCtx.Provider value={{ ...counts, pocket, demo, exitHref, properties, openSheet }}>
       <div className="app">
         <nav className="rail" aria-label="Navigation du cockpit">
           <Link className="brand" href="/" aria-label="NuitSignal — accueil"><Logo /></Link>

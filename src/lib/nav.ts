@@ -6,7 +6,11 @@ export type NavBadge = "open" | "alerts" | "prices";
 /** `desk` : écran réservé à l'ordinateur (voir DESK_RULES), signalé comme tel en mode poche. */
 export type NavNode = { id: string; label: string; href?: string; icon?: string; badge?: NavBadge; action?: boolean; desk?: boolean; children?: NavNode[] };
 export type NavGroup = { label: string; items: NavNode[] };
-export type NavProperty = { id: string; name: string; status: string };
+export type NavProperty = {
+  id: string; name: string; status: string;
+  /** en-tête écrit par les squelettes de chargement avant l'arrivée de la page */
+  isDemo?: boolean; kind?: string | null; city?: string | null; strategyVersion?: number;
+};
 
 /** Au-delà de ce nombre de logements, le menu n'en liste que les plus récents. */
 export const NAV_MAX_PROPERTIES = 8;
