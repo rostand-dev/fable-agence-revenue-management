@@ -40,6 +40,7 @@ export const ACTION_COVERAGE: Record<string, Coverage> = {
   verifyAction: { events: ["action.verified", "action.verification_failed", "access.denied"] },
   rollbackAction: { events: ["action.rolled_back", "action.rollback_failed", "access.denied"] },
   acknowledgeAlertAction: { events: ["alert.acknowledged", "access.denied"] },
+  unacknowledgeAlertAction: { events: ["alert.reopened", "access.denied"] },
   interruptStuckAction: { events: ["action.failed", "access.denied"] },
   reviewAction: { events: ["review.completed", "access.denied"] },
   resetDemoAction: { events: ["demo.seeded", "access.denied"] },

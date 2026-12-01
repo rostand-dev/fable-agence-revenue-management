@@ -111,7 +111,7 @@ export function DossierDecision({ o, c, index, recommended, may, canDecide, bann
 
       {/* la clé change avec l'option affichée : un commentaire écrit pour une option n'est jamais envoyé avec une autre */}
       {may.reject
-        ? <DecisionBar key={index} opportunityId={o.id} candidate={index} canApprove={may.approve} canDefer={may.defer} approveText={approveLabel(c)} approvingLabel={approvePendingLabel(c)} minComment={comment ? MIN_COMMENT_LENGTH : null} />
+        ? <DecisionBar key={index} opportunityId={o.id} candidate={index} canApprove={may.approve} canDefer={may.defer} approveText={approveLabel(c)} approvingLabel={approvePendingLabel(c)} minComment={comment ? MIN_COMMENT_LENGTH : null} inaction={c.type === "NO_ACTION"} />
         : may.reopen ? <ReopenBar opportunityId={o.id} /> : null}
     </div>
   );

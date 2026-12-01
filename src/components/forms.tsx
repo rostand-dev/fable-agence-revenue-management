@@ -4,20 +4,48 @@ import { createPortal, requestFormReset, useFormStatus } from "react-dom";
 import { rememberSurroundings } from "@/lib/focus-after";
 import { navActive } from "@/lib/nav-progress";
 import { isUnreachable, OFFLINE_CHECK_ERROR, OFFLINE_CHECK_TOAST, OFFLINE_ERROR, OFFLINE_TOAST } from "@/lib/network";
-import { isSubmitter, SLOW_AFTER_MS, SLOW_LABEL, submitState } from "@/lib/pending";
+import { isSubmitter, PENDING_DELAY_MS, SLOW_AFTER_MS, SLOW_LABEL, submitState } from "@/lib/pending";
 import type { Permission } from "@/lib/rbac";
 import { Icon } from "./Icon";
 import { LockContext, ScopeContext, useDelayed, useFocusBack, useReportBusy } from "./pending";
 import { useRefusal } from "./Rights";
-import { dismissRetries, dismissToast, toast } from "@/lib/toasts";
+import { dismissKey, dismissRetries, dismissToast, toast } from "@/lib/toasts";
+import { useShowIntent, type Intent } from "./optimistic";
 
 /**
  * `reauth` : l'action demande le mot de passe (session rétablie par « Rester connecté »). Le formulaire affiche alors le champ `confirmPassword`.
  * `field` : nom du champ en cause ; l'erreur s'affiche sous lui. `offline` : le serveur n'a pas répondu.
  * `note` : information à garder sous les yeux après une réussite ; elle reste dans le formulaire jusqu'à l'envoi suivant.
+ * `undoable` : le geste réussi peut encore être annulé ; la notification le propose alors (si le formulaire porte `undo`).
  */
-export type FormState = { error?: string; ok?: string; note?: string; reauth?: boolean; field?: string; offline?: boolean } | null;
+export type FormState = { error?: string; ok?: string; note?: string; reauth?: boolean; field?: string; offline?: boolean; undoable?: boolean } | null;
 type ServerAction = (prev: FormState, fd: FormData) => Promise<FormState>;
+
+/** Sujet d'un geste annulable : le dossier ou l'alerte que désigne le formulaire. */
+function subjectOf(hidden: Record<string, string | number> | undefined): string | null {
+  const id = hidden?.opportunityId ?? hidden?.alertId;
+  return id === undefined ? null : `geste:${id}`;
+}
+
+/** « Annuler » depuis la notification : le formulaire d'origine a souvent disparu, tout s'annonce donc par notification. */
+function runUndo(undo: ServerAction, fd: FormData, key: string | undefined) {
+  let waiting = 0;
+  const timer = setTimeout(() => { waiting = toast({ text: "Annulation en cours…", key }); }, PENDING_DELAY_MS);
+  const answered = () => { clearTimeout(timer); dismissToast(waiting); };
+  startTransition(async () => {
+    let r: FormState;
+    try { r = await undo(null, fd); }
+    catch (e) {
+      answered();
+      if (!isUnreachable(e)) throw e;
+      toast({ kind: "error", text: OFFLINE_TOAST, action: { label: "Réessayer", run: () => runUndo(undo, fd, key) }, retry: true, key });
+      return;
+    }
+    answered();
+    if (r?.ok) toast({ text: r.ok, key });
+    else if (r?.error) toast({ kind: "error", text: r.error, key });
+  });
+}
 
 /**
  * Bouton d'envoi. Bloqué dès le clic (pas de double envoi) ; après 300 ms il garde sa couleur, affiche l'icône animée et `pendingLabel`,
@@ -49,9 +77,11 @@ export function Submit({ children, className = "btn btn-primary", icon, pendingL
 /** `need` : droit exigé par l'action ; sans lui, les champs restent lisibles mais verrouillés (le serveur refuse de toute façon). */
 /** `replay={false}` : l'envoi crée quelque chose sans protection contre les doublons ; une connexion perdue ne propose pas « Réessayer ». */
 /** `resetOnField` : nom d'un bouton d'envoi (ex. « Rétablir les valeurs par défaut ») après lequel les champs reprennent les valeurs enregistrées au lieu de la saisie. */
-export function ActionForm({ action, children, hidden, style, className, id, resetOnOk, resetOnField, need, replay = true }: { replay?: boolean; need?: Permission; action: ServerAction; children: React.ReactNode; hidden?: Record<string, string | number>; style?: React.CSSProperties; className?: string; id?: string; resetOnOk?: boolean; resetOnField?: string }) {
+/** `intent` : décision montrée sur la carte (`OptimisticScope`) dès l'envoi. `undo` : action inverse, proposée par la notification quand le serveur répond `undoable`. */
+export function ActionForm({ action, children, hidden, style, className, id, resetOnOk, resetOnField, need, replay = true, intent, undo }: { intent?: Intent; undo?: ServerAction; replay?: boolean; need?: Permission; action: ServerAction; children: React.ReactNode; hidden?: Record<string, string | number>; style?: React.CSSProperties; className?: string; id?: string; resetOnOk?: boolean; resetOnField?: string }) {
   const ref = useRef<HTMLFormElement>(null), sent = useRef<FormData | null>(null);
   const refocus = useRef<(() => void) | null>(null), offered = useRef(0);
+  const showIntent = useShowIntent();
   // l'annonce se fait ici, au retour de l'action : elle a lieu même si le formulaire a disparu entre-temps
   const run = async (prev: FormState, fd: FormData): Promise<FormState> => {
     let r: FormState;
@@ -62,9 +92,13 @@ export function ActionForm({ action, children, hidden, style, className, id, res
       // le mot de passe redemandé le reste : le champ ne doit pas disparaître avec la coupure
       return { error: replay ? OFFLINE_ERROR : OFFLINE_CHECK_ERROR, offline: true, reauth: prev?.reauth };
     }
-    if (r?.ok) { toast({ text: r.ok }); refocus.current?.(); }
-    // formulaire disparu, ou page en train de changer (React applique alors le refus en même temps qu'il retire le formulaire) : le refus s'annonce
-    else if (r?.error && (navActive() || !ref.current?.isConnected)) toast({ kind: "error", text: r.error });
+    if (r?.ok) {
+      const key = subjectOf(hidden) ?? undefined;
+      toast(undo && r.undoable ? { text: r.ok, key, action: { label: "Annuler", run: () => runUndo(undo, fd, key) } } : { text: r.ok });
+      refocus.current?.();
+    }
+    // formulaire disparu, rangé dans un menu refermé, ou page en train de changer (React applique alors le refus en même temps qu'il retire le formulaire) : le refus s'annonce
+    else if (r?.error && (navActive() || !ref.current?.isConnected || ref.current.closest("details:not([open])"))) toast({ kind: "error", text: r.error });
     return r;
   };
   // « Réessayer » renvoie exactement ce qui était parti, jamais une relecture du formulaire : React l'a vidé entre-temps,
@@ -77,7 +111,7 @@ export function ActionForm({ action, children, hidden, style, className, id, res
     keepFocus(form);
     refocus.current = rememberSurroundings(form);
     setReplayed(latest.current);
-    startTransition(() => { requestFormReset(form); formAction(fd); });
+    startTransition(() => { if (intent) showIntent(intent); requestFormReset(form); formAction(fd); });
   };
   const [state, formAction, isPending] = useActionState(run, null);
   // réponse sur laquelle un « Réessayer » est parti : tant qu'elle est là et que l'envoi court, le bouton d'origine attend
@@ -98,6 +132,8 @@ export function ActionForm({ action, children, hidden, style, className, id, res
   const keepFocus = useFocusBack(busy);
   const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     dismissRetries();
+    const subject = subjectOf(hidden);
+    if (subject) dismissKey(subject);
     setSubmitter((e.nativeEvent as SubmitEvent).submitter?.getAttribute("data-submit") ?? null);
     keepFocus(e.currentTarget);
     refocus.current = rememberSurroundings(e.currentTarget);
@@ -135,7 +171,8 @@ export function ActionForm({ action, children, hidden, style, className, id, res
     };
   }, [field, state, errorId]);
   // React 19 vide les champs non contrôlés une fois l'action terminée, même en cas d'erreur : on remet ce que la personne avait saisi.
-  const keep = (fd: FormData) => { sent.current = fd; return formAction(fd); };
+  // appelée par React dans la transition de l'envoi : l'affichage optimiste tient jusqu'à la réponse
+  const keep = (fd: FormData) => { sent.current = fd; if (intent) showIntent(intent); return formAction(fd); };
   useEffect(() => {
     const fd = sent.current, form = ref.current;
     if (!state || !fd || !form) return;

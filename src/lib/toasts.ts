@@ -10,8 +10,11 @@ export const TOAST_MAX = 3;
 const RESUME_MIN_MS = 1_500;
 
 export type ToastAction = { label: string; run: () => void };
-/** `retry` : propose de renvoyer une saisie ; la proposition tombe dès qu'autre chose est envoyé (`dismissRetries`). */
-export type Toast = { id: number; kind: "ok" | "error"; text: string; action?: ToastAction; retry?: boolean };
+/**
+ * `retry` : propose de renvoyer une saisie ; la proposition tombe dès qu'autre chose est envoyé (`dismissRetries`).
+ * `key` : ce sur quoi porte la notification (un dossier, une alerte). Deux sujets gardent chacun la leur, même au texte identique ; `dismissKey` la retire.
+ */
+export type Toast = { id: number; kind: "ok" | "error"; text: string; action?: ToastAction; retry?: boolean; key?: string };
 
 const NONE: readonly Toast[] = [];
 let list = NONE, last = 0, paused = false;
@@ -43,11 +46,11 @@ export function dismissToast(id: number) {
 }
 
 /** Ajoute une notification ; la même, encore affichée, est remplacée, et la plus ancienne part au-delà de `TOAST_MAX`. */
-export function toast({ kind = "ok", text, action, retry }: { kind?: Toast["kind"]; text: string; action?: ToastAction; retry?: boolean }): number {
-  const same = list.find((x) => x.kind === kind && x.text === text);
+export function toast({ kind = "ok", text, action, retry, key }: { kind?: Toast["kind"]; text: string; action?: ToastAction; retry?: boolean; key?: string }): number {
+  const same = list.find((x) => (key ? x.key === key : !x.key && x.kind === kind && x.text === text));
   if (same) drop(same.id);
   const id = ++last;
-  list = [...list, { id, kind, text, action, retry }];
+  list = [...list, { id, kind, text, action, retry, key }];
   timers.set(id, { left: action ? TOAST_ACTION_MS : TOAST_MS, since: 0 });
   while (list.length > TOAST_MAX) drop(list[0].id);
   if (!paused) arm(id);
@@ -58,6 +61,14 @@ export function toast({ kind = "ok", text, action, retry }: { kind?: Toast["kind
 /** Un nouvel envoi rend caduques les propositions « Réessayer » : rejouées plus tard, elles écraseraient une saisie plus récente. */
 export function dismissRetries() {
   const old = list.filter((x) => x.retry);
+  if (!old.length) return;
+  old.forEach((x) => drop(x.id));
+  emit();
+}
+
+/** Un nouveau geste sur le même sujet rend caduque la proposition précédente (« Annuler » un rejet déjà rouvert, par exemple). */
+export function dismissKey(key: string) {
+  const old = list.filter((x) => x.key === key);
   if (!old.length) return;
   old.forEach((x) => drop(x.id));
   emit();

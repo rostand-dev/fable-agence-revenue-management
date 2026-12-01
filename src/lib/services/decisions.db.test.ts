@@ -75,8 +75,8 @@ describe("cycle de décision : chaque étape est tracée dans la même transacti
 
   it("rejeter, différer et rouvrir un dossier écrivent chacun leur événement", async () => {
     const [a, b] = (await open()).filter((o) => !o.veto);
-    await D.reject(t.actor, a.id, "Pas pertinent");
-    await D.defer(t.actor, b.id, 3);
+    expect(await D.reject(t.actor, a.id, "Pas pertinent")).toEqual({ code: a.code, reopenable: true });
+    expect(await D.defer(t.actor, b.id, 3)).toEqual({ code: b.code, reopenable: true });
     await D.reopen(t.actor, a.id);
     const kinds = (await types()).filter((e) => e.entityId === a.id || e.entityId === b.id).map((e) => e.type);
     expect(kinds).toEqual(expect.arrayContaining(["opportunity.rejected", "opportunity.deferred", "opportunity.reopened"]));

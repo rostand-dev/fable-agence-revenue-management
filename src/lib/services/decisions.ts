@@ -19,7 +19,7 @@ import { flagFor } from "./flags";
 import { recordAudit } from "../audit/log";
 import { agentActor, userActor, type AuditType } from "../audit/types";
 import { preparePriceLabsWrite, readBackPriceLabsWrite, sendPriceLabsWrite, WriteError, rollbackContext, rollbackPriceLabsWrite, manualRestoreText, type PreparedWrite, type SafePlan, type WriteOutcome } from "./pricelabs-write";
-import { raiseAlert, resolveAlerts, acknowledgeAlert, getAlert, STUCK_AFTER_MS } from "./execution-alerts";
+import { raiseAlert, resolveAlerts, acknowledgeAlert, unacknowledgeAlert, getAlert, STUCK_AFTER_MS } from "./execution-alerts";
 import { requestHash } from "../integrations/pricelabs-write";
 import { can, denyMessage, executePermission, PERMISSION_LABEL, ROLE_LABEL, type Permission, type Role } from "../rbac";
 
@@ -138,7 +138,15 @@ export async function approve(actor: Actor, opportunityId: string, candidateInde
   return id;
 }
 
-export async function reject(actor: Actor, opportunityId: string, commentRaw: string) {
+/** Une action déjà créée sur le dossier (ni annulée ni rejetée) interdit de le rouvrir : le retour arrière prend le relais. */
+async function reopenBlocked(opportunityId: string): Promise<boolean> {
+  const acts = await db.select({ status: revenueActions.status }).from(revenueActions).where(eq(revenueActions.opportunityId, opportunityId));
+  return acts.some((a) => !["CANCELLED", "REJECTED"].includes(a.status));
+}
+/** Ce qu'un rejet ou un report rend à l'écran : le dossier concerné, et si la réouverture (« Annuler ») reste possible. */
+export type Settled = { code: string; reopenable: boolean };
+
+export async function reject(actor: Actor, opportunityId: string, commentRaw: string): Promise<Settled> {
   await requirePermission(actor, "decision.decide", "Opportunity", opportunityId);
   const comment = clip(commentRaw);
   const o = await getOpp(actor.tenantId, opportunityId);
@@ -147,8 +155,9 @@ export async function reject(actor: Actor, opportunityId: string, commentRaw: st
     await moveOpp(tx, actor.tenantId, o.id, ["OPEN"], { status: "DECIDED", decidedAt: new Date(), decision: "REJECTED" });
     await audit(tx, actor.tenantId, userActor(actor.id), "opportunity.rejected", "Opportunity", o.id, `${actor.name} rejette la proposition du dossier ${o.code}${comment ? " — " + comment.trim() : ""}.`, { code: o.code, comment: comment.trim() || null });
   });
+  return { code: o.code, reopenable: !(await reopenBlocked(o.id)) };
 }
-export async function defer(actor: Actor, opportunityId: string, days = 3) {
+export async function defer(actor: Actor, opportunityId: string, days = 3): Promise<Settled> {
   await requirePermission(actor, "decision.decide", "Opportunity", opportunityId);
   const o = await getOpp(actor.tenantId, opportunityId);
   if (o.status !== "OPEN") throw new DecisionError("Ce dossier n'est plus ouvert.");
@@ -158,13 +167,13 @@ export async function defer(actor: Actor, opportunityId: string, days = 3) {
     await moveOpp(tx, actor.tenantId, o.id, ["OPEN"], { status: "DEFERRED", deferUntil: until });
     await audit(tx, actor.tenantId, userActor(actor.id), "opportunity.deferred", "Opportunity", o.id, `${actor.name} diffère le dossier ${o.code} jusqu'au ${until.split("-").reverse().join("/")}.`, { code: o.code, until });
   });
+  return { code: o.code, reopenable: !(await reopenBlocked(o.id)) };
 }
 export async function reopen(actor: Actor, opportunityId: string) {
   await requirePermission(actor, "decision.decide", "Opportunity", opportunityId);
   const o = await getOpp(actor.tenantId, opportunityId);
   if (!["DECIDED", "DEFERRED", "EXPIRED"].includes(o.status)) throw new DecisionError("Ce dossier est déjà ouvert.");
-  const acts = await db.select().from(revenueActions).where(eq(revenueActions.opportunityId, o.id));
-  if (acts.some((a) => !["CANCELLED", "REJECTED"].includes(a.status))) throw new DecisionError("Une action existe déjà pour ce dossier : utilisez le retour arrière.");
+  if (await reopenBlocked(o.id)) throw new DecisionError("Une action existe déjà pour ce dossier : utilisez le retour arrière.");
   await db.transaction(async (tx) => {
     await moveOpp(tx, actor.tenantId, o.id, ["DECIDED", "DEFERRED", "EXPIRED"], { status: "OPEN", decision: null, deferUntil: null, decidedAt: null });
     await audit(tx, actor.tenantId, userActor(actor.id), "opportunity.reopened", "Opportunity", o.id, `${actor.name} rouvre le dossier ${o.code}.`, { code: o.code, previousStatus: o.status, previousDecision: o.decision });
@@ -464,6 +473,16 @@ export async function acknowledge(actor: Actor, alertId: string) {
   const done = await acknowledgeAlert(actor.tenantId, alertId, actor.id);
   if (!done) throw new DecisionError("Cette alerte vient de changer d'état : rechargez la page.");
   await audit(db, actor.tenantId, userActor(actor.id), "alert.acknowledged", "RevenueAction", al.actionId ?? al.id, `Alerte « ${al.title} » prise en compte par ${actor.name}.`, { alertId, kind: al.kind });
+}
+
+/** Annule la prise en compte que la même personne vient de faire, tant que rien d'autre n'a changé l'alerte. Le journal garde les deux gestes. */
+export async function unacknowledge(actor: Actor, alertId: string) {
+  await requirePermission(actor, "action.rollback", "Alert", alertId);
+  const al = await getAlert(actor.tenantId, alertId);
+  if (!al) throw new DecisionError("Alerte introuvable.", "NOT_FOUND");
+  const done = await unacknowledgeAlert(actor.tenantId, alertId, actor.id);
+  if (!done) throw new DecisionError("Cette prise en compte ne peut plus être annulée : l'alerte a changé entre-temps.");
+  await audit(db, actor.tenantId, userActor(actor.id), "alert.reopened", "RevenueAction", al.actionId ?? al.id, `Prise en compte de l'alerte « ${al.title} » annulée par ${actor.name}.`, { alertId, kind: al.kind });
 }
 
 /**

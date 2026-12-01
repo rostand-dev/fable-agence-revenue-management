@@ -1,6 +1,6 @@
 import { ActionScope } from "./pending";
 import Link from "next/link";
-import { approveAction, deferAction, reviewAction } from "@/app/actions/decisions";
+import { approveAction, deferAction, reopenAction, reviewAction } from "@/app/actions/decisions";
 import { fmtDay } from "@/lib/dates";
 import type { Candidate } from "@/lib/engine/types";
 import { signedEuro } from "@/lib/format";
@@ -9,6 +9,7 @@ import { approveLabel, approvePendingLabel, quickApprovable, situationRole } fro
 import { CardMenu } from "./CardMenu";
 import { ActionForm, Submit } from "./forms";
 import { Icon } from "./Icon";
+import { OptimisticOutcome, OptimisticScope } from "./optimistic";
 import { confidenceScale, OppStatus, riskScale, State, Vq } from "./ui";
 
 /**
@@ -23,6 +24,7 @@ export function SitCardCompact({ o, rank, propertyName, provisional, canDecide }
   const conf = confidenceScale(o.confidence).label.toLowerCase(), risk = riskScale(o.risk).label.toLowerCase();
   const dossier = `/dossier/${o.code}`;
   return (
+    <OptimisticScope>
     <ActionScope as="article" className={`pk-sit${o.veto ? " is-veto" : ""}${open ? "" : " is-settled"}`} aria-labelledby={`t-${o.id}`} data-testid="situation">
       <div className="pk-sit-top">
         <State role={role}>{label}</State>
@@ -38,15 +40,16 @@ export function SitCardCompact({ o, rank, propertyName, provisional, canDecide }
       </p>
       <p className="pk-sit-gauges">Confiance {conf} · Risque {risk}{provisional ? " · planchers provisoires" : ""}</p>
       {!open && <p className="pk-sit-status"><OppStatus status={o.status} decision={o.decision} actionStatus={o.action?.status} /></p>}
-      <div className="pk-sit-actions">
+      <OptimisticOutcome />
+      <div className="pk-sit-actions opt-out">
         {open && canDecide && (
           <CardMenu label={`Autres actions pour ${o.code}`}>
-            {!o.veto && <ActionForm action={deferAction} hidden={{ opportunityId: o.id }}><Submit className="btn btn-ghost" icon="clock" pendingLabel="Report…">Différer de 3 jours</Submit></ActionForm>}
+            {!o.veto && <ActionForm action={deferAction} hidden={{ opportunityId: o.id }} intent="deferred" undo={reopenAction}><Submit className="btn btn-ghost" icon="clock" pendingLabel="Report…">Différer de 3 jours</Submit></ActionForm>}
             <ActionForm action={reviewAction}><Submit className="btn btn-ghost" icon="history" pendingLabel="Revue en cours…">Relancer la revue</Submit></ActionForm>
           </CardMenu>
         )}
         {quick ? (
-          <ActionForm action={approveAction} hidden={{ opportunityId: o.id, candidate: o.selected, comment: "" }} className="pk-sit-main">
+          <ActionForm action={approveAction} hidden={{ opportunityId: o.id, candidate: o.selected, comment: "" }} className="pk-sit-main" intent={c.type === "NO_ACTION" ? "inaction" : "approved"}>
             <Submit icon={c.type === "NO_ACTION" ? "pause" : "check"} pendingLabel={approvePendingLabel(c)}>{approveLabel(c)}</Submit>
           </ActionForm>
         ) : open && canDecide ? (
@@ -56,5 +59,6 @@ export function SitCardCompact({ o, rank, propertyName, provisional, canDecide }
         )}
       </div>
     </ActionScope>
+    </OptimisticScope>
   );
 }

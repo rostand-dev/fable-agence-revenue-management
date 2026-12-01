@@ -137,6 +137,51 @@ describe("dédoublonnage, e-mail, prise en compte", () => {
   });
 });
 
+describe("annuler une prise en compte", () => {
+  const raise = (tenantId: string, kind: "DRIFT" | "WRITE_FAILED", detail = "y") => raiseAlert({ tenantId, kind, title: "x", detail, dedupeKey: "k" });
+  const events = async (tenantId: string) => (await db.select().from(schema.auditEvents).where(eq(schema.auditEvents.tenantId, tenantId))).map((e) => e.type);
+
+  it("l'alerte redevient à traiter, et le journal garde les deux gestes", async () => {
+    const t = await makeTenant("al-annule"), other = await makeTenant("al-annule-autre");
+    const al = (await raise(t.tenantId, "DRIFT"))!;
+    await D.acknowledge(t.actor, al.id);
+    await expect(D.unacknowledge({ ...t.actor, role: "ANALYST" }, al.id)).rejects.toMatchObject({ kind: "FORBIDDEN" });
+    await expect(D.unacknowledge(other.actor, al.id)).rejects.toMatchObject({ kind: "NOT_FOUND" });
+    await D.unacknowledge(t.actor, al.id);
+    expect((await alertsOf(t.tenantId))[0]).toMatchObject({ status: "OPEN", acknowledgedBy: null, acknowledgedAt: null, resolvedAt: null });
+    expect(await openAlertCount(t.tenantId)).toBe(1);
+    expect((await events(t.tenantId)).filter((e) => e === "alert.acknowledged" || e === "alert.reopened").sort()).toEqual(["alert.acknowledged", "alert.reopened"]);
+    await expect(D.unacknowledge(t.actor, al.id)).rejects.toThrow(/ne peut plus être annulée/);
+  });
+
+  it("un refus certain, refermé par la prise en compte, se rouvre aussi", async () => {
+    const t = await makeTenant("al-annule-refus");
+    const al = (await raise(t.tenantId, "WRITE_FAILED"))!;
+    await D.acknowledge(t.actor, al.id);
+    expect((await alertsOf(t.tenantId))[0].status).toBe("RESOLVED");
+    await D.unacknowledge(t.actor, al.id);
+    expect((await alertsOf(t.tenantId))[0]).toMatchObject({ status: "OPEN", resolution: null, resolvedAt: null });
+  });
+
+  it("refusé si une autre personne l'a prise en compte, si elle a été résolue autrement, ou si une plus récente a pris sa place", async () => {
+    const t = await makeTenant("al-annule-trop-tard");
+    const al = (await raise(t.tenantId, "DRIFT"))!;
+    await D.acknowledge(t.actor, al.id);
+    const collegue = newId("usr");
+    await db.insert(schema.users).values({ id: collegue, tenantId: t.tenantId, email: `${collegue}@test.local`, name: "Collègue", passwordHash: "x", role: "OWNER" });
+    await expect(D.unacknowledge({ ...t.actor, id: collegue }, al.id)).rejects.toThrow(/ne peut plus être annulée/);
+    await db.update(executionAlerts).set({ status: "RESOLVED", resolution: "Retour arrière effectué.", resolvedAt: new Date() }).where(eq(executionAlerts.id, al.id));
+    await expect(D.unacknowledge(t.actor, al.id)).rejects.toThrow(/ne peut plus être annulée/);
+
+    const t2 = await makeTenant("al-annule-remplacee");
+    const ancienne = (await raise(t2.tenantId, "WRITE_FAILED"))!;
+    await D.acknowledge(t2.actor, ancienne.id);
+    expect(await raise(t2.tenantId, "WRITE_FAILED", "nouveau motif")).not.toBeNull();
+    await expect(D.unacknowledge(t2.actor, ancienne.id)).rejects.toThrow(/ne peut plus être annulée/);
+    expect((await events(t2.tenantId)).filter((e) => e === "alert.reopened")).toHaveLength(0);
+  });
+});
+
 describe("dérive, retour arrière, action bloquée", () => {
   it("vérification en écart : alerte critique unique, résolue dès que PriceLabs redevient conforme", async () => {
     const { t, prop, read } = await setup("al-verif");

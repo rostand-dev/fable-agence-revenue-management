@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page, type Route } from "@playwright/test";
 
 /** La notification affichée qui contient ce texte. */
 export const annonce = (page: Page, texte: string | RegExp) => page.getByTestId("toast").filter({ hasText: texte });
@@ -16,3 +16,17 @@ export async function couper(page: Page) {
   });
   return { tentatives: () => tentatives, retablir: () => { coupe = false; } };
 }
+
+const estAction = (route: Route) => route.request().method() === "POST" && !!route.request().headers()["next-action"];
+
+/** Retient les envois d'actions serveur jusqu'à `liberer` ; les suivants repartent librement après `ouvrir`. */
+export async function retenirActions(page: Page) {
+  const envois: Route[] = [];
+  let ouvert = false;
+  await page.route("**/*", async (route) => { if (!ouvert && estAction(route)) { envois.push(route); return; } await route.fallback(); });
+  const liberer = async () => { for (const r of envois.splice(0)) await r.fallback(); };
+  return { nombre: () => envois.length, liberer, ouvrir: async () => { ouvert = true; await liberer(); } };
+}
+
+/** Attend que l'élément soit pris en charge par la page : avant cela, un clic partirait en envoi natif. */
+export const pret = (el: Locator) => expect.poll(() => el.evaluate((e) => Object.keys(e).some((k) => k.startsWith("__reactProps"))), { message: "page prête" }).toBe(true);

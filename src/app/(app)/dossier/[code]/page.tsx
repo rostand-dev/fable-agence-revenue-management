@@ -9,6 +9,8 @@ import { AgentChat } from "@/components/AgentChat";
 import { canVerifyManual, REREAD_MIN_HOURS } from "@/lib/promotions/lifecycle";
 import { approveAction, deferAction, executeAction, rejectAction, reopenAction, rollbackAction, verifyAction } from "@/app/actions/decisions";
 import { ActionForm, Submit } from "@/components/forms";
+import { OptimisticOutcome, OptimisticScope } from "@/components/optimistic";
+import { WriteProgress } from "@/components/WriteProgress";
 import { Icon } from "@/components/Icon";
 import { Page } from "@/components/Page";
 import { decisionOptions, needsComment, approvePendingLabel } from "@/lib/situation";
@@ -368,11 +370,13 @@ export default async function Dossier({ params, searchParams }: { params: Promis
       <section className="section" aria-labelledby="dec-h" id="decision">
         <h2 id="dec-h">Décision</h2>
         {open ? (
+          <OptimisticScope>
           <ActionScope className="decision">
             <h3>{c.type === "NO_ACTION" ? "Ne rien faire et réévaluer" : c.label}</h3>
             {decisionNotes}
+            <OptimisticOutcome />
             {readOnlyBanner ?? rejectedBanner ?? (
-              <ActionForm action={approveAction} hidden={{ opportunityId: o.id, candidate: idx }}>
+              <ActionForm action={approveAction} hidden={{ opportunityId: o.id, candidate: idx }} className="opt-out" intent={c.type === "NO_ACTION" ? "inaction" : "approved"}>
                 {needsComment(c, o.playbook) && (
                   <div className="field" style={{ marginBottom: 14 }}>
                     <label htmlFor="comment">Commentaire d'approbation <span className="req" aria-hidden="true">*</span></label>
@@ -391,12 +395,13 @@ export default async function Dossier({ params, searchParams }: { params: Promis
                 </div>
               </ActionForm>
             )}
-            {may.reject && <div className="decision-secondary">
-              <ActionForm action={rejectAction} hidden={{ opportunityId: o.id, comment: "" }} className="inline"><Submit className="btn btn-danger" icon="cross" pendingLabel="Rejet…">Rejeter la proposition</Submit></ActionForm>
-              {may.defer && <ActionForm action={deferAction} hidden={{ opportunityId: o.id }} className="inline"><Submit className="btn btn-ghost" icon="clock" pendingLabel="Report…">Différer de 3 jours</Submit></ActionForm>}
+            {may.reject && <div className="decision-secondary opt-out">
+              <ActionForm action={rejectAction} hidden={{ opportunityId: o.id, comment: "" }} className="inline" intent="rejected" undo={reopenAction}><Submit className="btn btn-danger" icon="cross" pendingLabel="Rejet…">Rejeter la proposition</Submit></ActionForm>
+              {may.defer && <ActionForm action={deferAction} hidden={{ opportunityId: o.id }} className="inline" intent="deferred" undo={reopenAction}><Submit className="btn btn-ghost" icon="clock" pendingLabel="Report…">Différer de 3 jours</Submit></ActionForm>}
             </div>}
             <p className="decision-note">{canDecide ? <>Une seule commande primaire. {o.veto ? "Un dossier sous veto ne peut pas être différé." : "Rejeter et différer sont consignés au journal."}</> : readOnlyNote}</p>
           </ActionScope>
+          </OptimisticScope>
         ) : (
           <>
             {outcomeBanner}
@@ -435,7 +440,10 @@ export default async function Dossier({ params, searchParams }: { params: Promis
                 {action.status === "APPROVED" && canExec && !blocked && mode === "API_PRICELABS" && (
                   <>
                     <Banner role="attention" title="Recontrôle avant écriture">La grille est relue au moment de l'envoi : si une nuit a été réservée depuis la simulation, l'écriture est abandonnée.</Banner>
-                    <ActionForm action={executeAction} hidden={{ actionId: action.id }}><Submit icon="search" pendingLabel="Recontrôle puis écriture…">Recontrôler puis écrire</Submit></ActionForm>
+                    <ActionForm action={executeAction} hidden={{ actionId: action.id }} replay={false}>
+                      <Submit icon="search" pendingLabel="Recontrôle puis écriture…">Recontrôler puis écrire</Submit>
+                      <WriteProgress label={p.isDemo ? "Écriture simulée en cours" : "Écriture vers PriceLabs en cours"} steps={p.isDemo ? ["La grille est recontrôlée", "L'écriture est simulée sur le logement de démonstration"] : ["La grille PriceLabs est relue", "L'écriture est envoyée si rien n'a changé", "PriceLabs est relu pour la confirmer"]} />
+                    </ActionForm>
                   </>
                 )}
                 {action.status === "APPROVED" && canExec && !blocked && mode !== "API_PRICELABS" && (
@@ -538,9 +546,10 @@ export default async function Dossier({ params, searchParams }: { params: Promis
               <summary><Icon name="undo" />Retour arrière</summary>
               <div className="fold-body">
                 <p className="muted" style={{ marginTop: 0 }}>Plan : {action.rollbackPlan} {exec?.mode === "MANUAL_DECLARED" && "Pour une procédure manuelle, effectuez d'abord l'opération inverse dans l'extranet."}{(exec?.mode === "PRICELABS_API" || exec?.writeId) && "Sur un logement réel, le retour arrière remet chez PriceLabs les valeurs d'avant (relues ensuite). Il est refusé si quelqu'un a modifié ces valeurs depuis, ou si le coupe-circuit est actif : les valeurs d'avant sont alors données pour les remettre à la main."}</p>
-                <ActionForm action={rollbackAction} hidden={{ actionId: action.id }}>
+                <ActionForm action={rollbackAction} hidden={{ actionId: action.id }} replay={!(exec?.mode === "PRICELABS_API" || exec?.writeId)}>
                   <div className="field" style={{ marginBottom: 12 }}><label htmlFor="reason">Motif</label><input id="reason" name="reason" type="text" /></div>
                   <Submit className="btn btn-danger" icon="undo" pendingLabel="Retour arrière en cours…">Annuler l'action</Submit>
+                  {(exec?.mode === "PRICELABS_API" || exec?.writeId) && <WriteProgress label="Retour arrière chez PriceLabs en cours" steps={["Les valeurs actuelles sont relues", "Les valeurs d'avant sont remises si rien n'a changé depuis", "PriceLabs est relu pour confirmer"]} />}
                 </ActionForm>
               </div>
             </details>

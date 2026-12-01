@@ -29,7 +29,7 @@ export const ACTION_RIGHTS: Record<string, Right> = {
   toggleRunbookStepAction: { service: "Guide pas-à-pas : le droit est contrôlé par lib/services/runbook.ts." },
   // actions/decisions.ts
   approveAction: decisions, rejectAction: decisions, deferAction: decisions, reopenAction: decisions, executeAction: decisions, verifyAction: decisions,
-  rollbackAction: decisions, acknowledgeAlertAction: decisions, interruptStuckAction: decisions, reviewAction: decisions,
+  rollbackAction: decisions, acknowledgeAlertAction: decisions, unacknowledgeAlertAction: decisions, interruptStuckAction: decisions, reviewAction: decisions,
   resetDemoAction: workspace,
   chatAction: { open: "Question posée à un agent : consultation, aucune décision ni réglage n'est modifié." },
   // actions/llm.ts

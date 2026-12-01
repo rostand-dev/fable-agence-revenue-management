@@ -93,14 +93,36 @@ export async function resolveAlerts(tenantId: string, actionId: string, resoluti
   } catch (e) { console.error("[alertes] résolution impossible", e instanceof Error ? e.message : e); return 0; }
 }
 
+/** Motif d'une alerte refermée par sa seule prise en compte : il la distingue d'une résolution constatée, qui ne s'annule pas. */
+const CLOSED_BY_ACK = "Prise en compte : rien n'avait été modifié.";
+
 /** Prise en compte par une personne : l'alerte reste visible, l'e-mail n'est pas renvoyé, et elle n'est pas relevée de nouveau pour le même écart. */
 export async function acknowledgeAlert(tenantId: string, id: string, userId: string): Promise<Alert | null> {
   // un refus certain (rien n'a été modifié) ou une précondition non remplie n'a plus d'objet une fois vue : elle se referme
   const [cur] = await db.select({ kind: executionAlerts.kind }).from(executionAlerts).where(and(eq(executionAlerts.id, id), eq(executionAlerts.tenantId, tenantId)));
   const informative = cur?.kind === "WRITE_FAILED" || cur?.kind === "PRECONDITION_FAILED";
-  const [row] = await db.update(executionAlerts).set({ status: informative ? "RESOLVED" : "ACKNOWLEDGED", acknowledgedBy: userId, acknowledgedAt: new Date(), ...(informative ? { resolvedAt: new Date(), resolution: "Prise en compte : rien n'avait été modifié." } : {}) })
+  const [row] = await db.update(executionAlerts).set({ status: informative ? "RESOLVED" : "ACKNOWLEDGED", acknowledgedBy: userId, acknowledgedAt: new Date(), ...(informative ? { resolvedAt: new Date(), resolution: CLOSED_BY_ACK } : {}) })
     .where(and(eq(executionAlerts.id, id), eq(executionAlerts.tenantId, tenantId), eq(executionAlerts.status, "OPEN"))).returning();
   return row ?? null;
+}
+
+/**
+ * Retour sur une prise en compte, par la personne qui l'a faite : l'alerte redevient « à traiter », sans nouvel e-mail.
+ * Rend null si elle a changé entre-temps (résolue, rouverte avec un nouveau motif, ou remplacée par une alerte plus récente sur le même sujet).
+ */
+export async function unacknowledgeAlert(tenantId: string, id: string, userId: string): Promise<Alert | null> {
+  try {
+    const [row] = await db.update(executionAlerts).set({ status: "OPEN", acknowledgedBy: null, acknowledgedAt: null, resolvedAt: null, resolution: null })
+      .where(and(eq(executionAlerts.id, id), eq(executionAlerts.tenantId, tenantId), eq(executionAlerts.acknowledgedBy, userId),
+        or(eq(executionAlerts.status, "ACKNOWLEDGED"), and(eq(executionAlerts.status, "RESOLVED"), eq(executionAlerts.resolution, CLOSED_BY_ACK)))))
+      .returning();
+    return row ?? null;
+  } catch (e) {
+    // une seule alerte non résolue par sujet (index unique) : une plus récente a pris la place
+    const code = (e as { code?: string; cause?: { code?: string } }).code ?? (e as { cause?: { code?: string } }).cause?.code;
+    if (code === "23505") return null;
+    throw e;
+  }
 }
 
 export async function getAlert(tenantId: string, id: string): Promise<Alert | null> {
