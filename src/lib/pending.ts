@@ -4,6 +4,9 @@
  * pour qu'une action rapide ne fasse pas clignoter l'interface.
  */
 export const PENDING_DELAY_MS = 300;
+/** Au-delà, le bouton dit que l'attente est anormale : l'action n'est ni perdue ni à relancer. */
+export const SLOW_AFTER_MS = 20_000;
+export const SLOW_LABEL = "Ça prend plus longtemps que prévu…";
 
 /** Appelle `reveal` après le délai ; la fonction rendue annule l'attente (action terminée avant). */
 export function scheduleReveal(reveal: () => void, ms: number = PENDING_DELAY_MS): () => void {

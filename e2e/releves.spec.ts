@@ -4,6 +4,7 @@ import { expectNoHorizontalOverflow } from "./helpers/layout";
 import { useCreated } from "./helpers/properties";
 import { superhoteGappedRaw, superhoteRaw } from "../src/test/statements-sample";
 import { AIRBNB_TWO_LISTINGS_REFUND, airbnbFile, bookingFile, csvFile, insertSourceReservations } from "./helpers/statements";
+import { annonce, focusPlace } from "./helpers/toasts";
 import { VERSION_COMPLETE } from "./helpers/view";
 
 // US-054 (2/2) : import des relevés, choix de l'annonce, écarts, remboursement confirmé, attestation calculée. Bureau, 390 et 360 px.
@@ -59,7 +60,7 @@ test.describe("version complète", () => {
     await file.setInputFiles(airbnbFile(AIRBNB_TWO_LISTINGS_REFUND));
     await page.getByRole("checkbox", { name: /Studio fictif/ }).check();
     await send.click();
-    await expect(form.getByRole("status")).toContainText("Relevé Airbnb importé : 10 réservations lues.");
+    await expect(annonce(page, "Relevé Airbnb importé : 10 réservations lues.")).toBeVisible();
     await expect(page.getByTestId("statement-listings")).toHaveCount(0); // formulaire remis à zéro
     await expect(page.getByTestId("statement-AIRBNB")).toContainText("10 réservations lues");
     await expect(page.getByTestId("statement-ignored")).toContainText("réservations d'autres annonces (3)");
@@ -86,9 +87,8 @@ test.describe("version complète", () => {
     // remboursement confirmé : déduit, écart levé, rapprochement attesté
     await expect(gap.getByTestId("refund-offer")).toHaveAttribute("data-mismatch", "false");
     await gap.getByRole("button", { name: "Confirmer le remboursement de 129,00 €" }).click();
-    const feedback = page.getByTestId("section-feedback");
-    await expect(feedback).toContainText("Remboursement enregistré et déduit du revenu.");
-    await expect(feedback).toBeFocused();
+    await expect(annonce(page, "Remboursement enregistré et déduit du revenu.")).toBeVisible();
+    await focusPlace(page);
     await expect(state).toContainText("attesté");
     await expect(state).toContainText("réservations rapprochées");
     await expect(page.getByTestId("refunds")).toContainText("129,00 €");
@@ -121,9 +121,7 @@ test.describe("version complète", () => {
     await expectNoHorizontalOverflow(page, "/validations confirmation de retrait");
     await removal.getByRole("button", { name: "Confirmer le retrait" }).click();
     await expect(page.getByTestId("statement-AIRBNB")).toHaveCount(0);
-    await expect(feedback).toContainText("Relevé retiré.");
-    await booking.getByRole("button", { name: "Enregistrer l'encaissement" }).click(); // un autre envoi efface la confirmation précédente
-    await expect(feedback).not.toContainText("Relevé retiré.");
+    await expect(annonce(page, "Relevé retiré.")).toBeVisible();
     await expect(page.getByTestId("statement-missing")).toContainText("Aucun relevé Airbnb importé");
     await expect(state).toContainText("insuffisant");
     await expectNoHorizontalOverflow(page, "/validations après retraits");
@@ -135,7 +133,7 @@ test.describe("version complète", () => {
     const errors: string[] = []; page.on("pageerror", (e) => errors.push(e.message));
     const id = await property(page, info, superhoteGappedRaw());
     await page.goto(`/logements/${id}/validations`);
-    const state = page.getByTestId("validation-reconciliation"), form = page.getByTestId("statement-import"), feedback = page.getByTestId("section-feedback"), summary = page.getByTestId("statement-summary");
+    const state = page.getByTestId("validation-reconciliation"), form = page.getByTestId("statement-import"), summary = page.getByTestId("statement-summary");
     const booking = page.getByTestId("booking-collection");
     await booking.getByLabel("Booking.com me verse (virement ou carte virtuelle)").check();
     await booking.getByRole("button", { name: "Enregistrer l'encaissement" }).click();
@@ -156,8 +154,8 @@ test.describe("version complète", () => {
     await expect(page.getByTestId("confirmation")).toHaveCount(0);
     await tax.getByRole("checkbox").check();
     await tax.getByRole("button", { name: "Confirmer la taxe de 53,10 €" }).click();
-    await expect(feedback).toContainText("Taxe de séjour confirmée");
-    await expect(feedback).toBeFocused();
+    await expect(annonce(page, "Taxe de séjour confirmée")).toBeVisible();
+    await focusPlace(page);
     const second = row("9000000008").getByTestId("tax-offer");
     await second.getByRole("checkbox").check();
     await second.getByRole("button", { name: "Confirmer la taxe de 49,68 €" }).click();
@@ -175,7 +173,7 @@ test.describe("version complète", () => {
     await field.fill("35,82");
     await zero.getByRole("checkbox").check();
     await zero.getByRole("button", { name: "Reprendre les montants du relevé" }).click();
-    await expect(feedback).toContainText("Montants repris du relevé");
+    await expect(annonce(page, "Montants repris du relevé")).toBeVisible();
     await expect(summary).toContainText("23 réservations comparées : 23 conformes, 0 en écart. 0 non comparable, 2 hors échantillon.");
     await expect(state).toContainText("attesté");
     await expect(page.getByTestId("confirmation")).toHaveCount(3);
@@ -190,7 +188,7 @@ test.describe("version complète", () => {
 
     // retraits
     await page.getByTestId("confirmation").filter({ hasText: "9000000012" }).getByRole("button", { name: "Retirer cette confirmation" }).click();
-    await expect(feedback).toContainText("Confirmation retirée.");
+    await expect(annonce(page, "Confirmation retirée.")).toBeVisible();
     await expect(page.getByTestId("confirmation")).toHaveCount(2);
     await expect(row("9000000012").getByTestId("amounts-offer")).toBeVisible();
     await expect(state).toContainText("insuffisant");
@@ -207,7 +205,7 @@ test.describe("version complète", () => {
     const errors: string[] = []; page.on("pageerror", (e) => errors.push(e.message));
     const id = await property(page, info, superhoteRaw().filter((r) => r.external_id !== "9000000012"));
     await page.goto(`/logements/${id}/validations`);
-    const state = page.getByTestId("validation-reconciliation"), form = page.getByTestId("statement-import"), feedback = page.getByTestId("section-feedback"), summary = page.getByTestId("statement-summary");
+    const state = page.getByTestId("validation-reconciliation"), form = page.getByTestId("statement-import"), summary = page.getByTestId("statement-summary");
     const booking = page.getByTestId("booking-collection");
     await booking.getByLabel("Booking.com me verse (virement ou carte virtuelle)").check();
     await booking.getByRole("button", { name: "Enregistrer l'encaissement" }).click();
@@ -229,8 +227,8 @@ test.describe("version complète", () => {
     await expectNoHorizontalOverflow(page, "/validations ajout proposé");
     await offer.getByRole("checkbox").check();
     await offer.getByRole("button", { name: "Ajouter la réservation" }).click();
-    await expect(feedback).toContainText("Réservation ajoutée d'après le relevé");
-    await expect(feedback).toBeFocused();
+    await expect(annonce(page, "Réservation ajoutée d'après le relevé")).toBeVisible();
+    await focusPlace(page);
     await expect(summary).toContainText("23 réservations comparées : 23 conformes, 0 en écart. 0 non comparable, 2 hors échantillon.");
     await expect(state).toContainText("attesté");
     const confirmation = page.getByTestId("confirmation");
@@ -240,7 +238,7 @@ test.describe("version complète", () => {
     await page.reload();
     await expect(state).toContainText("attesté");
     await confirmation.getByRole("button", { name: "Retirer cette confirmation" }).click();
-    await expect(feedback).toContainText("Confirmation retirée.");
+    await expect(annonce(page, "Confirmation retirée.")).toBeVisible();
     await expect(confirmation).toHaveCount(0);
     await expect(offer).toBeVisible();
     await expect(state).toContainText("insuffisant");

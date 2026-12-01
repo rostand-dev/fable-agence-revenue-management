@@ -3,6 +3,7 @@ import { expectNoHorizontalOverflow } from "./helpers/layout";
 import pg from "pg";
 import { createRoleUser, deleteUser, hasDatabase } from "./helpers/roles";
 import { VERSION_COMPLETE } from "./helpers/view";
+import { annonce } from "./helpers/toasts";
 
 // onglets de la fiche réservés à l'ordinateur en mode poche
 test.use(VERSION_COMPLETE);
@@ -51,7 +52,7 @@ test("Registre des promotions : déclarer, modifier, vérifier, terminer", async
   await add.getByLabel("Identifiant dans l'extranet").fill("BK-E2E-1");
   await expectNoHorizontalOverflow(page, "formulaire de déclaration ouvert");
   await add.getByRole("button", { name: "Ajouter au registre" }).click();
-  await expect(add.getByText("Promotion ajoutée au registre.")).toBeVisible();
+  await expect(annonce(page, "Promotion ajoutée au registre.")).toBeVisible();
 
   const card = registry.getByTestId("promo-card").filter({ has: page.getByRole("heading", { name }) });
   await expect(card).toHaveCount(1);
@@ -130,7 +131,7 @@ test("Registre des promotions : un cumul inconnu est signalé", async ({ page },
   await add.getByLabel("Séjours à partir du").fill(iso(60));
   await add.getByLabel(/Séjours jusqu'au/).fill(iso(70));
   await add.getByRole("button", { name: "Ajouter au registre" }).click();
-  await expect(add.getByText("Promotion ajoutée au registre.")).toBeVisible();
+  await expect(annonce(page, "Promotion ajoutée au registre.")).toBeVisible();
   const cm = registry.getByTestId("promo-card").filter({ has: page.getByRole("heading", { name: m }) });
   await expect(cm).toContainText("Cumul inconnu avec");
   await expect(cm).toContainText("« Genius »");

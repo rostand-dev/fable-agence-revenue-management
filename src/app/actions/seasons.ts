@@ -24,7 +24,7 @@ export async function saveSeasonsAction(_: FormState, fd: FormData): Promise<For
   try {
     const r = await saveSeasons(u, txt(fd, "propertyId"), rows);
     revalidatePath("/", "layout");
-    return { ok: r.version ? `Saisons enregistrées (version ${r.version} du modèle économique). Les planchers sont à valider de nouveau.` : "Aucun changement." };
+    return { ok: r.version ? `Saisons enregistrées (version ${r.version} du modèle économique) : planchers à revalider.` : "Aucun changement." };
   } catch (e) {
     if (e instanceof PortfolioError) return { error: e.message };
     console.error("[saisons]", e instanceof Error ? e.message : e);

@@ -3,13 +3,13 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useFormStatus } from "react-dom";
 import { scheduleReveal } from "@/lib/pending";
 
-/** Vrai seulement quand `active` dure depuis plus de 300 ms (voir lib/pending). */
-export function useDelayed(active: boolean): boolean {
+/** Vrai seulement quand `active` dure depuis plus de `ms` (300 ms par défaut, voir lib/pending). */
+export function useDelayed(active: boolean, ms?: number): boolean {
   const [shown, setShown] = useState(false);
   useEffect(() => {
     if (!active) { setShown(false); return; }
-    return scheduleReveal(() => setShown(true));
-  }, [active]);
+    return scheduleReveal(() => setShown(true), ms);
+  }, [active, ms]);
   return active && shown;
 }
 

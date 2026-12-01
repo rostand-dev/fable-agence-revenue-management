@@ -15,7 +15,7 @@ const listing = (fd: FormData) => ({ channel: txt(fd, "channel"), externalId: tx
 async function run(fn: () => Promise<string | void>, okMessage?: string): Promise<FormState> {
   let to: string | void;
   try { to = await fn(); } catch (e) {
-    if (e instanceof PortfolioError) return { error: e.message };
+    if (e instanceof PortfolioError) return { error: e.message, field: e.field };
     console.error("[portefeuille]", e instanceof Error ? e.message : e);
     return { error: "Erreur technique : rien n'a été modifié." };
   }
@@ -37,7 +37,7 @@ export async function updateOwnerAction(_: FormState, fd: FormData): Promise<For
 export async function deleteOwnerAction(_: FormState, fd: FormData): Promise<FormState> {
   const u = await requireUser();
   const no = await refused(u, "property.manage"); if (no) return no;
-  return run(async () => { await deleteOwner(u, txt(fd, "ownerId")); });
+  return run(async () => { await deleteOwner(u, txt(fd, "ownerId")); }, "Propriétaire supprimé.");
 }
 
 export async function saveListingAction(_: FormState, fd: FormData): Promise<FormState> {
@@ -51,12 +51,12 @@ export async function setListingStatusAction(_: FormState, fd: FormData): Promis
   const no = await refused(u, "property.manage", fd.get("propertyId")); if (no) return no;
   const status = txt(fd, "status");
   if (status !== "ACTIVE" && status !== "ARCHIVED") return { error: "Statut inconnu." };
-  return run(async () => { await setListingStatus(u, txt(fd, "propertyId"), txt(fd, "listingId"), status); });
+  return run(async () => { await setListingStatus(u, txt(fd, "propertyId"), txt(fd, "listingId"), status); }, status === "ARCHIVED" ? "Annonce archivée." : "Annonce réactivée.");
 }
 export async function deleteListingAction(_: FormState, fd: FormData): Promise<FormState> {
   const u = await requireUser();
   const no = await refused(u, "property.manage", fd.get("propertyId")); if (no) return no;
-  return run(async () => { await deleteListing(u, txt(fd, "propertyId"), txt(fd, "listingId")); });
+  return run(async () => { await deleteListing(u, txt(fd, "propertyId"), txt(fd, "listingId")); }, "Annonce supprimée.");
 }
 
 /** Suppression d'un logement : le nom est ressaisi pour confirmer. Retour à la liste des logements. */

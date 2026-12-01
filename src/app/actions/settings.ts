@@ -94,7 +94,7 @@ export async function updatePropertyAction(_: FormState, fd: FormData): Promise<
   const { plError, shError } = await connectKeys(u.tenantId, p.id, "user:" + u.id, plKey, shKey);
   revalidatePath("/", "layout");
   if (plKey || shKey) redirect(landing(p.id, plKey, shKey, plError, shError));
-  if (draft) return { ok: "Saisie enregistrée. Vous pouvez fermer cette page et la reprendre plus tard depuis Logements." };
+  if (draft) return { ok: "Saisie enregistrée : à reprendre depuis Logements." };
   if (missingEconomics(p.economics as EconomicModel).length) redirect(`/logements/${p.id}/couts`);
   redirect(`/logements/${p.id}`);
 }

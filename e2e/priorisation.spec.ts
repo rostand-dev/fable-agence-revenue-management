@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { expectNoHorizontalOverflow } from "./helpers/layout";
 import { VERSION_COMPLETE } from "./helpers/view";
 import { deplierDossier } from "./helpers/dossier";
+import { annonce } from "./helpers/toasts";
 
 // écrans réservés à l'ordinateur : testés en version complète à toutes les largeurs
 test.use(VERSION_COMPLETE);
@@ -43,7 +44,7 @@ test("Priorisation : « Rétablir » remet les champs aux valeurs enregistrées,
   const s = page.getByTestId("priorisation"), poids = s.locator('input[name="w-PB-01"]');
   await poids.fill("3");
   await s.getByRole("button", { name: "Rétablir les valeurs par défaut" }).click();
-  await expect(s.getByRole("status")).toContainText("Aucun changement");
+  await expect(annonce(page, "Aucun changement")).toBeVisible();
   await expect(poids).toHaveValue("1");
 });
 

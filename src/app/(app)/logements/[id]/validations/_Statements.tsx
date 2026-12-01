@@ -1,6 +1,5 @@
 import { ActionScope } from "@/components/pending";
 import { confirmRefundAction, confirmStatementAmountsAction, confirmTaxAction, importStatementAction, removeConfirmationAction, removeRefundAction, removeStatementAction } from "@/app/actions/validations";
-import { FeedbackForm, FeedbackRegion } from "@/components/Feedback";
 import { ActionForm, Submit } from "@/components/forms";
 import { StatementFile } from "@/components/StatementFile";
 import { State } from "@/components/ui";
@@ -41,7 +40,7 @@ function RefundOffer({ row, refund, propertyId, canEdit }: { row: ComparedRow; r
       {mismatch && <p style={{ margin: "0 0 8px", color: "var(--amber-ink)" }} data-testid="refund-mismatch">Attention : l'écart avec le relevé ({euro(remainingCents, true)}) est inférieur à la retenue. La source des réservations en a peut-être déjà retiré une partie, ou une autre cause explique l'écart (commission, frais). Vérifiez la réservation avant de confirmer.</p>}
       {!mismatch && remainingCents > amountCents && <p className="section-note" style={{ margin: "0 0 8px" }}>L'écart ({euro(remainingCents, true)}) dépasse ce montant : un écart restera après confirmation.</p>}
       {canEdit && (
-        <FeedbackForm need="property.manage" action={confirmRefundAction} hidden={{ propertyId, channel: row.channel, reference: row.reference, amountCents }}>
+        <ActionForm need="property.manage" action={confirmRefundAction} hidden={{ propertyId, channel: row.channel, reference: row.reference, amountCents }}>
           {mismatch && (
             <label className="option" style={{ cursor: "pointer", gridTemplateColumns: "auto minmax(0,1fr)", alignItems: "start", columnGap: 12, minHeight: 44, marginBottom: 10 }}>
               <input type="checkbox" name="checked" value="oui" required style={{ marginTop: 3, width: 18, height: 18 }} />
@@ -49,7 +48,7 @@ function RefundOffer({ row, refund, propertyId, canEdit }: { row: ComparedRow; r
             </label>
           )}
           <Submit icon="check" pendingLabel="Enregistrement…">{label}</Submit>
-        </FeedbackForm>
+        </ActionForm>
       )}
     </div>
   );
@@ -67,10 +66,10 @@ function TaxOffer({ row, offer, propertyId, canEdit }: { row: ComparedRow; offer
       <p className="section-note" style={{ margin: "0 0 8px" }}>Une taxe de séjour ne pèse d'ordinaire qu'une petite part du séjour : une différence importante signale plutôt un montant manquant dans la source.</p>
       {offer.matchedBy === "DATES" && <p style={{ margin: "0 0 8px", color: "var(--amber-ink)" }}>Réservation retrouvée par ses seules dates : vérifiez qu'il s'agit bien de ce séjour.</p>}
       {canEdit && (
-        <FeedbackForm need="property.manage" action={confirmTaxAction} hidden={{ propertyId, channel: row.channel, reference: row.reference, taxCents: offer.taxCents }}>
+        <ActionForm need="property.manage" action={confirmTaxAction} hidden={{ propertyId, channel: row.channel, reference: row.reference, taxCents: offer.taxCents }}>
           <Checked>J'ai vérifié sur la fiche {channelName(row.channel)} que ces {euro(offer.taxCents, true)} sont la taxe de séjour.</Checked>
           <Submit icon="check" pendingLabel="Enregistrement…">Confirmer la taxe de {euro(offer.taxCents, true)}</Submit>
-        </FeedbackForm>
+        </ActionForm>
       )}
     </div>
   );
@@ -85,7 +84,7 @@ function AmountsOffer({ row, offer, propertyId, canEdit }: { row: ComparedRow; o
       <p className="section-note" style={{ margin: "0 0 8px" }}>{add ? "L'ajouter" : "Reprendre ces montants"} : le montant moins la taxe de séjour devient l'hébergement (ménage compris, le relevé ne le détaille pas), les nuits comptent comme vendues. La réservation sort alors de la comparaison.{add && " Elle s'efface dès que la source transmet ce séjour ou occupe ses nuits. Sa date de réservation, inconnue, n'entre dans aucun délai de réservation."}</p>
       {offer.kind === "AMOUNTS" && offer.matchedBy === "DATES" && <p style={{ margin: "0 0 8px", color: "var(--amber-ink)" }}>Réservation retrouvée par ses seules dates : vérifiez qu'il s'agit bien de ce séjour, et non d'un blocage de votre part.</p>}
       {canEdit && (
-        <FeedbackForm need="property.manage" action={confirmStatementAmountsAction} hidden={{ propertyId, channel: row.channel, reference: row.reference, amountCents: offer.amountCents }}>
+        <ActionForm need="property.manage" action={confirmStatementAmountsAction} hidden={{ propertyId, channel: row.channel, reference: row.reference, amountCents: offer.amountCents }}>
           <div className="field" style={{ marginBottom: 10 }}>
             <label htmlFor={field}>Taxe de séjour comprise dans ce montant (en euros)</label>
             <input id={field} name="tax" type="text" inputMode="decimal" autoComplete="off" required readOnly={offer.withheldTaxCents !== null} defaultValue={offer.withheldTaxCents === null ? "" : (offer.withheldTaxCents / 100).toFixed(2).replace(".", ",")} aria-describedby={field + "-h"} style={{ maxWidth: 200 }} />
@@ -93,7 +92,7 @@ function AmountsOffer({ row, offer, propertyId, canEdit }: { row: ComparedRow; o
           </div>
           <Checked>J'ai vérifié sur la fiche {channelName(row.channel)} que ce séjour a eu lieu et le montant de sa taxe de séjour.</Checked>
           <Submit icon="check" pendingLabel="Enregistrement…">{add ? "Ajouter la réservation" : "Reprendre les montants du relevé"}</Submit>
-        </FeedbackForm>
+        </ActionForm>
       )}
     </div>
   );
@@ -120,9 +119,9 @@ function Confirmations({ list, propertyId, canEdit }: { list: StatementsView["co
             </p>
             <p className="section-note" style={{ margin: "4px 0 0" }}>{EFFECT[c.effect][c.kind]}{c.lineAbsent ? " Sa ligne ne figure pas dans le relevé importé actuellement." : ""}</p>
             {canEdit && (
-              <FeedbackForm need="property.manage" action={removeConfirmationAction} hidden={{ propertyId, confirmationId: c.id }} style={{ marginTop: 8 }}>
+              <ActionForm need="property.manage" action={removeConfirmationAction} hidden={{ propertyId, confirmationId: c.id }} style={{ marginTop: 8 }}>
                 <Submit className="btn btn-ghost btn-sm" pendingLabel="Retrait…">Retirer cette confirmation</Submit>
-              </FeedbackForm>
+              </ActionForm>
             )}
           </ActionScope>
         ))}
@@ -209,7 +208,6 @@ export function Statements({ propertyId, view, canEdit }: { propertyId: string; 
   const gaps = rows.filter((r) => r.gap.status === "GAP").length, ok = rows.filter((r) => r.gap.status === "OK").length;
   return (
     <>
-      <FeedbackRegion />
       {canEdit && (
         <div className="card" style={{ padding: 16, marginBottom: 16 }} data-testid="statement-import">
           <h3 style={{ margin: "0 0 8px" }}>Importer un relevé</h3>
@@ -231,9 +229,9 @@ export function Statements({ propertyId, view, canEdit }: { propertyId: string; 
               <summary>Retirer le relevé {channelName(x.channel)}…</summary>
               <div className="fold-body">
                 <p style={{ marginTop: 0 }}>Ses réservations ne seront plus comparées et le rapprochement sera recalculé. Les remboursements enregistrés sont conservés ; les confirmations tirées de ce relevé sont retirées.</p>
-                <FeedbackForm need="property.manage" action={removeStatementAction} hidden={{ propertyId, channel: x.channel }}>
+                <ActionForm need="property.manage" action={removeStatementAction} hidden={{ propertyId, channel: x.channel }}>
                   <Submit className="btn btn-ghost btn-sm" pendingLabel="Retrait…">Confirmer le retrait</Submit>
-                </FeedbackForm>
+                </ActionForm>
               </div>
             </details>
           )}
@@ -260,9 +258,9 @@ export function Statements({ propertyId, view, canEdit }: { propertyId: string; 
                 <p style={{ margin: 0, ...wrap }}><strong>{euro(r.amountCents, true)}</strong> sur {channelName(r.channel)} {r.reference}, confirmé par {r.confirmedByName} le {stamp(r.createdAt)}.</p>
                 <p className="section-note" style={{ margin: "4px 0 0" }}>{refundEffect(r)}</p>
                 {canEdit && (
-                  <FeedbackForm need="property.manage" action={removeRefundAction} hidden={{ propertyId, externalId: r.externalId }} style={{ marginTop: 8 }}>
+                  <ActionForm need="property.manage" action={removeRefundAction} hidden={{ propertyId, externalId: r.externalId }} style={{ marginTop: 8 }}>
                     <Submit className="btn btn-ghost btn-sm" pendingLabel="Retrait…">Retirer ce remboursement</Submit>
-                  </FeedbackForm>
+                  </ActionForm>
                 )}
               </ActionScope>
             ))}

@@ -64,9 +64,9 @@ export async function saveLlmKeyAction(_: FormState, fd: FormData): Promise<Form
   return run(async () => {
     const prov = provider(fd), label = PROVIDER_LABEL[prov];
     const key = txt(fd, "apiKey");
-    if (key.length < 20) return { error: `La clé semble incomplète. Copiez-la en entier depuis ${CONSOLE[prov]}.` };
+    if (key.length < 20) return { error: `La clé semble incomplète. Copiez-la en entier depuis ${CONSOLE[prov]}.`, field: "apiKey" };
     const models = await listProviderModels(prov, key);
-    if (!models.length) return { error: `Cette clé est valide mais ne donne accès à aucun modèle. Vérifiez son espace de travail dans ${CONSOLE[prov]}.` };
+    if (!models.length) return { error: `Cette clé est valide mais ne donne accès à aucun modèle. Vérifiez son espace de travail dans ${CONSOLE[prov]}.`, field: "apiKey" };
     const enc = encryptSecret(key), now = new Date();
     const row = { apiKeyEnc: enc, keyHint: secretHint(key), models, modelsFetchedAt: now, verifiedAt: now, updatedAt: now };
     await db.insert(schema.llmCredentials).values({ tenantId: u.tenantId, provider: prov, ...row }).onConflictDoUpdate({ target: [schema.llmCredentials.tenantId, schema.llmCredentials.provider], set: row });

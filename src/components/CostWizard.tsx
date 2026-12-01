@@ -10,6 +10,10 @@ import { Avatar } from "./Avatar";
 import { Icon } from "./Icon";
 import { useDelayed, useFocusBack } from "./pending";
 import { moveToTop } from "./StepTop";
+import { navActive } from "@/lib/nav-progress";
+import { isUnreachable, OFFLINE_ERROR, OFFLINE_TOAST } from "@/lib/network";
+import { SLOW_AFTER_MS, SLOW_LABEL } from "@/lib/pending";
+import { toast } from "@/lib/toasts";
 
 export type CostHints = {
   ines: string;
@@ -130,18 +134,21 @@ export function CostWizard({ propertyId, propertyName, initial, hints, startAt, 
   // chaque changement de question ramène en haut, focus sur « Étape X sur 8 » (pas au premier affichage)
   const here = useRef<HTMLParagraphElement>(null), firstStep = useRef(true);
   useEffect(() => { if (firstStep.current) { firstStep.current = false; return; } moveToTop(here.current); }, [step]);
-  const [msg, setMsg] = useState<{ error?: string; ok?: string } | null>(null);
+  // refus d'enregistrement : affiché jusqu'à la saisie suivante ; la réussite s'annonce par une notification
+  const [msg, setMsg] = useState<{ error: string; offline?: boolean } | null>(null);
   const [pending, start] = useTransition();
   // « en cours » ne concerne que le bouton cliqué ; le reste de l'assistant est seulement verrouillé, sans changer d'aspect les 300 premières ms
   const [asked, setAsked] = useState<"next" | "final" | "later" | "quit">("next");
-  const shown = useDelayed(pending);
+  const shown = useDelayed(pending), slow = useDelayed(pending, SLOW_AFTER_MS);
+  const waitLabel = (label = "Enregistrement…") => (slow ? SLOW_LABEL : label);
   const body = useRef<HTMLDivElement>(null);
   const keepFocus = useFocusBack(pending);
   const running = (k: typeof asked) => pending && asked === k;
   const router = useRouter();
-  const set = (k: keyof CostAnswers, v: string) => setA((s) => ({ ...s, [k]: v }));
+  const go = (i: number) => { setMsg(null); setStep(i); };
+  const set = (k: keyof CostAnswers, v: string) => { setMsg(null); setA((s) => ({ ...s, [k]: v })); };
   const prov = a.provisional ?? [];
-  const toggle = (k: string) => setA((s) => ({ ...s, provisional: prov.includes(k) ? prov.filter((x) => x !== k) : [...prov, k] }));
+  const toggle = (k: string) => (setMsg(null), setA((s) => ({ ...s, provisional: prov.includes(k) ? prov.filter((x) => x !== k) : [...prov, k] })));
 
   const model = modelFromAnswers(a);
   const miss = missingEconomics(model);
@@ -149,16 +156,33 @@ export function CostWizard({ propertyId, propertyName, initial, hints, startAt, 
   const v = variablePerNight(a), fixed = fixedMonthly(a), nightsM = parseNum(a.nightsMonth);
   const monthly = hints.nightsSold !== null && hints.monthsCovered ? Math.round(hints.nightsSold / hints.monthsCovered) : null;
 
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+
+  // « Réessayer » rejoue le dernier enregistrement avec la saisie du moment
+  const retry = useRef(() => {});
   const save = (final: boolean, then?: () => void, resumeAt = step) => {
+    retry.current = () => latest.current(final, then, resumeAt);
     keepFocus(body.current);
     start(async () => {
       setMsg(null);
-      const r = await saveCostsAction(propertyId, a, final, resumeAt);
-      if (r.error) return setMsg({ error: r.error });
-      if (r.done) return router.push(doneHref ?? `/logements/${propertyId}?tab=economie`);
-      if (then) then(); else setMsg({ ok: "Réponses enregistrées. Vous pouvez reprendre plus tard, à cette étape." });
+      let r: Awaited<ReturnType<typeof saveCostsAction>>;
+      try { r = await saveCostsAction(propertyId, a, final, resumeAt); }
+      catch (e) {
+        if (!isUnreachable(e)) throw e;
+        toast({ kind: "error", text: OFFLINE_TOAST, action: { label: "Réessayer", run: () => retry.current() } });
+        return setMsg({ error: OFFLINE_ERROR, offline: true });
+      }
+      // la personne est partie pendant l'envoi : le résultat s'annonce, et on ne la ramène nulle part
+      const away = !alive.current || navActive();
+      if (r.error) { if (away) toast({ kind: "error", text: r.error }); return setMsg({ error: r.error }); }
+      if (r.done && !away) return router.push(doneHref ?? `/logements/${propertyId}?tab=economie`);
+      if (then && !away) then(); else toast({ text: r.done ? "Coûts enregistrés." : "Réponses enregistrées : reprise possible à cette étape." });
     });
   };
+
+  const latest = useRef(save);
+  latest.current = save;
 
   const tax = touristTaxPct(a);
   return (
@@ -171,7 +195,7 @@ export function CostWizard({ propertyId, propertyName, initial, hints, startAt, 
           <p className="wiz-here" ref={here}><span className="mono">Étape {step + 1} sur {STEPS.length}</span> · <strong>{STEPS[step]}</strong></p>
           <ol>
             {STEPS.map((s, i) => (
-              <li key={s}><button type="button" className={i < step ? "is-done" : i === step ? "is-here" : ""} aria-current={i === step ? "step" : undefined} aria-label={`Étape ${i + 1} : ${s}`} title={s} onClick={() => setStep(i)}>{i < step ? <Icon name="check" /> : i + 1}</button></li>
+              <li key={s}><button type="button" className={i < step ? "is-done" : i === step ? "is-here" : ""} aria-current={i === step ? "step" : undefined} aria-label={`Étape ${i + 1} : ${s}`} title={s} onClick={() => go(i)}>{i < step ? <Icon name="check" /> : i + 1}</button></li>
             ))}
           </ol>
         </nav>
@@ -289,13 +313,12 @@ export function CostWizard({ propertyId, propertyName, initial, hints, startAt, 
           </>)}
         </>)}
 
-        {msg?.error && <div className="banner banner-attention" role="alert" style={{ marginTop: 16 }}><Icon name="alert" /><div><p className="banner-title">Je ne peux pas valider</p><p className="banner-body">{msg.error}</p></div></div>}
-        {msg?.ok && <div className="banner banner-sain" role="status" style={{ marginTop: 16 }}><Icon name="check" /><div><p className="banner-title">{msg.ok}</p></div></div>}
+        {msg?.error && <div className="banner banner-attention" role="alert" style={{ marginTop: 16 }}><Icon name="alert" /><div><p className="banner-title">{msg.offline ? "Connexion perdue" : "Je ne peux pas valider"}</p><p className="banner-body">{msg.error}</p></div></div>}
         <div className="row-wrap" style={{ marginTop: 22 }}>
-          {step > 0 && <button type="button" className="btn btn-ghost" onClick={() => setStep(step - 1)}><Icon name="back" />Précédent</button>}
-          {step < LAST && <button type="button" className="btn btn-primary" aria-busy={running("next") || undefined} data-pending={running("next") ? "" : undefined} onClick={() => { setAsked("next"); save(false, () => setStep(step + 1), step + 1); }}><Icon name={running("next") && shown ? "spin" : "arrow"} spinning={running("next") && shown} />{running("next") && shown ? "Enregistrement…" : "Enregistrer et continuer"}</button>}
-          {step === LAST && <button type="button" className="btn btn-primary" disabled={miss.length > 0} aria-busy={running("final") || undefined} data-pending={running("final") ? "" : undefined} onClick={() => { setAsked("final"); save(true); }}><Icon name={running("final") && shown ? "spin" : "check"} spinning={running("final") && shown} />{running("final") && shown ? (doneHref ? "Enregistrement…" : "Validation et première revue…") : doneHref ? "Valider et passer à la vérification" : "Valider mes coûts et seuils"}</button>}
-          {!quitHref && <button type="button" className="btn btn-ghost btn-sm" aria-busy={running("later") || undefined} data-pending={running("later") ? "" : undefined} onClick={() => { setAsked("later"); save(false); }}><Icon name={running("later") && shown ? "spin" : "clock"} spinning={running("later") && shown} />{running("later") && shown ? "Enregistrement…" : "Enregistrer et reprendre plus tard"}</button>}
+          {step > 0 && <button type="button" className="btn btn-ghost" onClick={() => go(step - 1)}><Icon name="back" />Précédent</button>}
+          {step < LAST && <button type="button" className="btn btn-primary" aria-busy={running("next") || undefined} data-pending={running("next") ? "" : undefined} onClick={() => { setAsked("next"); save(false, () => setStep(step + 1), step + 1); }}><Icon name={running("next") && shown ? "spin" : "arrow"} spinning={running("next") && shown} />{running("next") && shown ? waitLabel() : "Enregistrer et continuer"}</button>}
+          {step === LAST && <button type="button" className="btn btn-primary" disabled={miss.length > 0} aria-busy={running("final") || undefined} data-pending={running("final") ? "" : undefined} onClick={() => { setAsked("final"); save(true); }}><Icon name={running("final") && shown ? "spin" : "check"} spinning={running("final") && shown} />{running("final") && shown ? waitLabel(doneHref ? "Enregistrement…" : "Validation et première revue…") : doneHref ? "Valider et passer à la vérification" : "Valider mes coûts et seuils"}</button>}
+          {!quitHref && <button type="button" className="btn btn-ghost btn-sm" aria-busy={running("later") || undefined} data-pending={running("later") ? "" : undefined} onClick={() => { setAsked("later"); save(false); }}><Icon name={running("later") && shown ? "spin" : "clock"} spinning={running("later") && shown} />{running("later") && shown ? waitLabel() : "Enregistrer et reprendre plus tard"}</button>}
         </div>
         </fieldset>
       </div>

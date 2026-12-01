@@ -27,7 +27,7 @@ export async function draftReportAction(_: FormState, fd: FormData): Promise<For
  */
 export async function saveReportAction(_: FormState, fd: FormData): Promise<FormState> {
   if (str(fd, "intent") === "certify") {
-    if (str(fd, "confirm") !== "1") return { error: "Cochez la case de relecture pour certifier : une certification est définitive." };
+    if (str(fd, "confirm") !== "1") return { error: "Cochez la case de relecture pour certifier : une certification est définitive.", field: "confirm" };
     return run((u) => certifyReport(u, str(fd, "reportId"), str(fd, "narrative")), "Rapport certifié.");
   }
   return run((u) => saveReport(u, str(fd, "reportId"), str(fd, "narrative")), "Texte enregistré.");

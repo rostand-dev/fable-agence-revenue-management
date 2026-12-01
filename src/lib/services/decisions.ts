@@ -30,7 +30,8 @@ type Actor = { id: string; name: string; tenantId: string; role: Role };
 type Exec = Pick<typeof db, "insert" | "update" | "select">;
 /** `kind` : de quel ordre est le refus (l'API en déduit le code HTTP) ; par défaut, l'état courant ne permet pas l'opération. */
 export type DecisionErrorKind = "CONFLICT" | "VALIDATION" | "NOT_FOUND" | "FORBIDDEN";
-export class DecisionError extends Error { constructor(message: string, readonly kind: DecisionErrorKind = "CONFLICT") { super(message); } }
+/** `field` : champ de formulaire en cause, sous lequel l'écran affiche le refus. */
+export class DecisionError extends Error { constructor(message: string, readonly kind: DecisionErrorKind = "CONFLICT", readonly field?: string) { super(message); } }
 /** Refus pour droits insuffisants (HTTP 403 côté API). */
 export class ForbiddenError extends DecisionError { constructor(message: string) { super(message, "FORBIDDEN"); } }
 
@@ -86,7 +87,7 @@ export async function approve(actor: Actor, opportunityId: string, candidateInde
   if (!c) throw new DecisionError("Option inconnue.", "VALIDATION");
   if (c.audit.verdict === "REJECT") throw new DecisionError("Cette option est rejetée par l'auditeur : elle ne peut pas être approuvée.");
   const need = approvalRequirement(c, o.playbook);
-  if (need.commentRequired && comment.trim().length < MIN_COMMENT_LENGTH) throw new DecisionError(`Un commentaire est obligatoire pour cette option (${need.reasons.join(" ; ")}).`, "VALIDATION");
+  if (need.commentRequired && comment.trim().length < MIN_COMMENT_LENGTH) throw new DecisionError(`Un commentaire est obligatoire pour cette option (${need.reasons.join(" ; ")}).`, "VALIDATION", "comment");
   if (c.type === "NO_ACTION") {
     await db.transaction(async (tx) => {
       await moveOpp(tx, actor.tenantId, o.id, ["OPEN"], { status: "DECIDED", decidedAt: new Date(), decision: "NO_ACTION", selected: candidateIndex, deferUntil: c.reviewAt ?? null });
