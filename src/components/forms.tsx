@@ -1,21 +1,22 @@
 "use client";
 import { startTransition, useActionState, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
-import { createPortal, useFormStatus } from "react-dom";
+import { createPortal, requestFormReset, useFormStatus } from "react-dom";
 import { rememberSurroundings } from "@/lib/focus-after";
 import { navActive } from "@/lib/nav-progress";
-import { isUnreachable, OFFLINE_ERROR, OFFLINE_TOAST } from "@/lib/network";
+import { isUnreachable, OFFLINE_CHECK_ERROR, OFFLINE_CHECK_TOAST, OFFLINE_ERROR, OFFLINE_TOAST } from "@/lib/network";
 import { isSubmitter, SLOW_AFTER_MS, SLOW_LABEL, submitState } from "@/lib/pending";
 import type { Permission } from "@/lib/rbac";
 import { Icon } from "./Icon";
 import { LockContext, ScopeContext, useDelayed, useFocusBack, useReportBusy } from "./pending";
 import { useRefusal } from "./Rights";
-import { toast } from "@/lib/toasts";
+import { dismissRetries, dismissToast, toast } from "@/lib/toasts";
 
 /**
  * `reauth` : l'action demande le mot de passe (session rétablie par « Rester connecté »). Le formulaire affiche alors le champ `confirmPassword`.
  * `field` : nom du champ en cause ; l'erreur s'affiche sous lui. `offline` : le serveur n'a pas répondu.
+ * `note` : information à garder sous les yeux après une réussite ; elle reste dans le formulaire jusqu'à l'envoi suivant.
  */
-export type FormState = { error?: string; ok?: string; reauth?: boolean; field?: string; offline?: boolean } | null;
+export type FormState = { error?: string; ok?: string; note?: string; reauth?: boolean; field?: string; offline?: boolean } | null;
 type ServerAction = (prev: FormState, fd: FormData) => Promise<FormState>;
 
 /**
@@ -46,31 +47,43 @@ export function Submit({ children, className = "btn btn-primary", icon, pendingL
  */
 /** `resetOnOk` : formulaire d'ajout. Après un succès, les champs reviennent à leur valeur initiale (vide) au lieu de garder la saisie, pour ne pas ajouter deux fois la même chose. */
 /** `need` : droit exigé par l'action ; sans lui, les champs restent lisibles mais verrouillés (le serveur refuse de toute façon). */
+/** `replay={false}` : l'envoi crée quelque chose sans protection contre les doublons ; une connexion perdue ne propose pas « Réessayer ». */
 /** `resetOnField` : nom d'un bouton d'envoi (ex. « Rétablir les valeurs par défaut ») après lequel les champs reprennent les valeurs enregistrées au lieu de la saisie. */
-export function ActionForm({ action, children, hidden, style, className, id, resetOnOk, resetOnField, need }: { need?: Permission; action: ServerAction; children: React.ReactNode; hidden?: Record<string, string | number>; style?: React.CSSProperties; className?: string; id?: string; resetOnOk?: boolean; resetOnField?: string }) {
+export function ActionForm({ action, children, hidden, style, className, id, resetOnOk, resetOnField, need, replay = true }: { replay?: boolean; need?: Permission; action: ServerAction; children: React.ReactNode; hidden?: Record<string, string | number>; style?: React.CSSProperties; className?: string; id?: string; resetOnOk?: boolean; resetOnField?: string }) {
   const ref = useRef<HTMLFormElement>(null), sent = useRef<FormData | null>(null);
-  const button = useRef<HTMLElement | null>(null), refocus = useRef<(() => void) | null>(null);
+  const refocus = useRef<(() => void) | null>(null), offered = useRef(0);
   // l'annonce se fait ici, au retour de l'action : elle a lieu même si le formulaire a disparu entre-temps
   const run = async (prev: FormState, fd: FormData): Promise<FormState> => {
     let r: FormState;
     try { r = await action(prev, fd); }
     catch (e) {
       if (!isUnreachable(e)) throw e;
-      toast({ kind: "error", text: OFFLINE_TOAST, action: { label: "Réessayer", run: () => retry(fd) } });
-      return { error: OFFLINE_ERROR, offline: true };
+      offered.current = toast(replay ? { kind: "error", text: OFFLINE_TOAST, action: { label: "Réessayer", run: () => retry(fd) }, retry: true } : { kind: "error", text: OFFLINE_CHECK_TOAST });
+      // le mot de passe redemandé le reste : le champ ne doit pas disparaître avec la coupure
+      return { error: replay ? OFFLINE_ERROR : OFFLINE_CHECK_ERROR, offline: true, reauth: prev?.reauth };
     }
     if (r?.ok) { toast({ text: r.ok }); refocus.current?.(); }
     // formulaire disparu, ou page en train de changer (React applique alors le refus en même temps qu'il retire le formulaire) : le refus s'annonce
     else if (r?.error && (navActive() || !ref.current?.isConnected)) toast({ kind: "error", text: r.error });
     return r;
   };
-  // même envoi : par le formulaire s'il est encore là (bouton en attente, champs verrouillés), directement sinon
+  // « Réessayer » renvoie exactement ce qui était parti, jamais une relecture du formulaire : React l'a vidé entre-temps,
+  // et un formulaire verrouillé n'enverrait que ses champs cachés (ce qui effacerait des réglages)
   const retry = (fd: FormData) => {
-    const form = ref.current, b = button.current;
+    const form = ref.current;
     if (!form?.isConnected) { startTransition(async () => { await run(null, fd); }); return; }
-    form.requestSubmit(b?.isConnected ? b : undefined);
+    if (locked.current) return;
+    sent.current = fd;
+    keepFocus(form);
+    refocus.current = rememberSurroundings(form);
+    setReplayed(latest.current);
+    startTransition(() => { requestFormReset(form); formAction(fd); });
   };
   const [state, formAction, isPending] = useActionState(run, null);
+  // réponse sur laquelle un « Réessayer » est parti : tant qu'elle est là et que l'envoi court, le bouton d'origine attend
+  const [replayed, setReplayed] = useState<FormState | undefined>(undefined);
+  const latest = useRef<FormState>(state), locked = useRef(false);
+  latest.current = state;
   const reauthId = useId(), errorId = useId();
   const refused = useRefusal(need) !== null;
   // verrouillage ciblé : ce formulaire pendant son envoi, et pendant celui d'un voisin de la même carte (ActionScope)
@@ -78,13 +91,14 @@ export function ActionForm({ action, children, hidden, style, className, id, res
   useReportBusy(useId(), isPending);
   const busy = isPending || scope.busy;
   const shown = useDelayed(busy);
+  locked.current = busy || refused;
+  const replaying = isPending && replayed !== undefined && replayed === state;
   const [submitter, setSubmitter] = useState<string | null>(null);
-  const lock = useMemo(() => ({ pending: false, busy, hold: busy && !shown, submitter }), [busy, shown, submitter]);
+  const lock = useMemo(() => ({ pending: replaying, busy, hold: busy && !shown, submitter }), [replaying, busy, shown, submitter]);
   const keepFocus = useFocusBack(busy);
   const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
-    const by = (e.nativeEvent as SubmitEvent).submitter;
-    button.current = by;
-    setSubmitter(by?.getAttribute("data-submit") ?? null);
+    dismissRetries();
+    setSubmitter((e.nativeEvent as SubmitEvent).submitter?.getAttribute("data-submit") ?? null);
     keepFocus(e.currentTarget);
     refocus.current = rememberSurroundings(e.currentTarget);
   };
@@ -94,7 +108,15 @@ export function ActionForm({ action, children, hidden, style, className, id, res
   // une erreur s'efface dès que la personne modifie un champ
   const [read, setRead] = useState<FormState>(null);
   const error = state?.error && read !== state ? state.error : null;
-  const onEdit = () => { if (state?.error && read !== state) setRead(state); };
+  const onEdit = () => {
+    if (!state?.error || read === state) return;
+    setRead(state);
+    // la saisie change : « Réessayer » renverrait l'ancienne
+    if (state.offline) dismissToast(offered.current);
+  };
+  // une valeur cachée tenue par la page (commentaire de la barre de décision) change : c'est aussi une saisie
+  const carried = JSON.stringify(hidden ?? {}), before = useRef(carried);
+  useEffect(() => { if (before.current !== carried) { before.current = carried; onEdit(); } });
   // bloc du champ désigné par l'action ; `undefined` : pas encore cherché, `null` : introuvable (l'erreur reste sous le formulaire)
   const [under, setUnder] = useState<HTMLElement | null | undefined>(undefined);
   const field = error ? state?.field : undefined;
@@ -121,10 +143,12 @@ export function ActionForm({ action, children, hidden, style, className, id, res
     const seen: Record<string, number> = {};
     for (const el of Array.from(form.elements)) {
       if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) || !el.name) continue;
+      // serveur injoignable : les cases et les choix reviennent aussi à ce qui était parti (un fichier, lui, ne se rétablit pas)
+      if (el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio")) { if (state.offline) el.checked = fd.getAll(el.name).includes(el.value); continue; }
       const i = (seen[el.name] = (seen[el.name] ?? -1) + 1);
       const v = fd.getAll(el.name)[i];
       if (typeof v !== "string") continue;
-      if (el instanceof HTMLInputElement && ["checkbox", "radio", "hidden", "file", "submit", "button"].includes(el.type)) continue;
+      if (el instanceof HTMLInputElement && ["hidden", "file", "submit", "button"].includes(el.type)) continue;
       if (el.value !== v) el.value = v;
     }
   }, [state, resetOnOk, resetOnField]);
@@ -144,6 +168,7 @@ export function ActionForm({ action, children, hidden, style, className, id, res
       </fieldset>
       </LockContext.Provider>
       {field && under && createPortal(<p id={errorId} className="field-error" role="alert">{error}</p>, under)}
+      {state?.ok && state.note && !isPending && <div className="banner banner-tech" data-testid="form-note" style={{ marginTop: 12 }}><Icon name="info" /><div><p className="banner-body">{state.note}</p></div></div>}
       {error && (!field || under === null) && <div className="banner banner-attention" role="alert" style={{ marginTop: 12 }}><Icon name="alert" /><div><p className="banner-title">{state?.offline ? "Connexion perdue" : "Action refusée"}</p><p className="banner-body">{error}</p></div></div>}
     </form>
   );

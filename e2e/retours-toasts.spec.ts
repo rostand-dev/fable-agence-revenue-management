@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
 import { expectNoHorizontalOverflow } from "./helpers/layout";
-import { annonce, focusPlace } from "./helpers/toasts";
+import { annonce, couper, focusPlace } from "./helpers/toasts";
 import { VERSION_COMPLETE } from "./helpers/view";
 import { useCreated } from "./helpers/properties";
 
@@ -25,13 +25,6 @@ async function retenirActions(page: Page) {
   await page.route("**/*", async (route) => { if (estAction(route)) { envois.push(route); return; } await route.fallback(); });
   return { nombre: () => envois.length, liberer: async () => { for (const r of envois.splice(0)) await r.fallback(); } };
 }
-/** Coupe la connexion au moment des actions ; `retablir` la rend. */
-async function couper(page: Page) {
-  let coupe = true, tentatives = 0;
-  await page.route("**/*", async (route) => { if (coupe && estAction(route)) { tentatives++; await route.abort("internetdisconnected"); return; } await route.fallback(); });
-  return { tentatives: () => tentatives, retablir: () => { coupe = false; } };
-}
-
 const boite = async (el: Locator) => (await el.boundingBox())!;
 
 /** La notification est entièrement visible, à sa place, sans couvrir les bandes de bas d'écran ; ses boutons restent assez grands au doigt. */
@@ -45,6 +38,7 @@ async function bienPlacee(page: Page, toast: Locator) {
   if (width >= 768) {
     expect(t.x + t.width, "à droite").toBeGreaterThan(width - 40);
     expect(t.y, "en haut").toBeLessThan(180);
+    for (const bande of await page.locator(".topbar:visible, .fn-top:visible").all()) { const b = await boite(bande); expect(t.y, "sous l'en-tête").toBeGreaterThanOrEqual(b.y + b.height - 0.5); }
   } else {
     expect(t.y + t.height, "en bas").toBeGreaterThan(height * 0.6);
     for (const bande of await page.locator(".bottombar:visible, .pk-bar:visible").all()) expect(t.y + t.height, "au-dessus de la barre basse").toBeLessThanOrEqual((await boite(bande)).y + 0.5);
@@ -89,6 +83,8 @@ test.describe("Version complète", () => {
   test("La notification reste tant qu'on s'y arrête, et se ferme à la demande", async ({ page }) => {
     const { champ } = await nomEspace(page);
     await champ.press("Enter");
+    // le champ est rendu : fermer la notification y ramènera
+    await expect(champ).toBeFocused();
     const toast = annonce(page, "Nom de l'espace enregistré."), fermer = toast.getByRole("button", { name: "Fermer la notification" });
     await fermer.focus();
     await page.waitForTimeout(6_500);
@@ -184,12 +180,39 @@ test.describe("Version complète", () => {
     await bienPlacee(page, toast);
     await capture(page, "retours-connexion-perdue");
     reseau.retablir();
+    // le renvoi se voit comme un envoi : bouton en attente, un seul départ
+    const actions = await retenirActions(page);
     await toast.getByRole("button", { name: "Réessayer" }).click();
+    await expect.poll(() => actions.nombre()).toBe(1);
+    await expect(formulaire.locator("button[data-pending]")).toContainText("Enregistrement…");
+    await expect(champ).toBeDisabled();
+    await actions.liberer();
     await expect(annonce(page, "Nom de l'espace enregistré.")).toBeVisible();
+    await expect(champ).toHaveValue(initial);
     await expect(toast).toHaveCount(0);
     await expect(formulaire.getByRole("alert")).toHaveCount(0);
     expect(reseau.tentatives()).toBe(1);
     expect(erreurs, "erreurs JavaScript").toEqual([]);
+  });
+
+  test("« Réessayer » disparaît dès que la saisie change ou qu'un autre envoi part", async ({ page }) => {
+    const { champ, bouton } = await nomEspace(page);
+    const initial = await champ.inputValue();
+    const reseau = await couper(page);
+    await bouton.click();
+    const toast = annonce(page, "Connexion perdue");
+    await expect(toast).toBeVisible();
+    await champ.fill(`${initial} bis`);
+    await expect(toast).toHaveCount(0);
+    await champ.fill(initial);
+    await bouton.click();
+    await expect(toast).toBeVisible();
+    // nouvel envoi, retenu : la proposition précédente ne peut plus doubler celui-ci
+    const actions = await retenirActions(page);
+    await bouton.click();
+    await expect.poll(() => actions.nombre()).toBe(1);
+    await expect(toast).toHaveCount(0);
+    expect(reseau.tentatives()).toBe(2);
   });
 
   test("Après 20 s sans réponse, le bouton dit que c'est plus long que prévu", async ({ page }) => {

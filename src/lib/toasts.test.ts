@@ -18,6 +18,15 @@ describe("notifications éphémères", () => {
     expect(textes(t)).toEqual([]);
   });
 
+  it("retire les propositions « Réessayer » quand un autre envoi part, sans toucher au reste", async () => {
+    const t = await charger();
+    t.toast({ text: "enregistré" });
+    t.toast({ kind: "error", text: "coupure", action: { label: "Réessayer", run: () => {} }, retry: true });
+    t.toast({ text: "à annuler", action: { label: "Annuler", run: () => {} } });
+    t.dismissRetries();
+    expect(textes(t)).toEqual(["enregistré", "à annuler"]);
+  });
+
   it("en empile trois au plus : la plus ancienne part", async () => {
     const t = await charger();
     for (const x of ["un", "deux", "trois", "quatre"]) t.toast({ text: x });

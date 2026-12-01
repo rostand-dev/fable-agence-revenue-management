@@ -14,7 +14,8 @@ export function proxy(req: NextRequest) {
     const headers = { "Cache-Control": "no-store" };
     // les clients de l'API (assistant d'équipe) affichent le champ « error » tel quel
     if (req.nextUrl.pathname.startsWith("/api/")) return NextResponse.json({ error: DEMO_READONLY_MESSAGE }, { status: 403, headers });
-    return new NextResponse(DEMO_READONLY_MESSAGE, { status: 403, headers });
+    // type exact « text/plain » : Next.js remet alors ce message à l'appelant d'une action serveur
+    return new NextResponse(DEMO_READONLY_MESSAGE, { status: 403, headers: { ...headers, "Content-Type": "text/plain" } });
   }
   // toujours réécrit ici : une valeur envoyée par le navigateur est ignorée
   const headers = new Headers(req.headers);

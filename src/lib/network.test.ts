@@ -3,7 +3,7 @@ import { isUnreachable } from "./network";
 
 describe("serveur injoignable", () => {
   it("reconnaît une requête qui n'aboutit pas, quel que soit le navigateur", () => {
-    for (const m of ["Failed to fetch", "NetworkError when attempting to fetch resource.", "Load failed"]) expect(isUnreachable(new TypeError(m)), m).toBe(true);
+    for (const m of ["Failed to fetch", "NetworkError when attempting to fetch resource.", "Load failed", "network error"]) expect(isUnreachable(new TypeError(m)), m).toBe(true);
     expect(isUnreachable(new Error("An unexpected response was received from the server."))).toBe(true);
   });
   it("laisse passer les autres erreurs : redirection, erreur du serveur, défaut du code", () => {

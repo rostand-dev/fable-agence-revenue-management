@@ -259,6 +259,6 @@ export async function benchModelAction(_: FormState, fd: FormData): Promise<Form
     }
     await audit(u.tenantId, u.id, "llm.bench_run", `${u.name} teste ${m.label} : ${okN} tâche${okN > 1 ? "s" : ""} qualifiée${okN > 1 ? "s" : ""} sur ${out.results.length}.${eur}`, { modelId: m.modelId, results: out.results, costUsd });
     revalidatePath("/", "layout");
-    return { ok: `Test terminé : ${okN} tâche${okN > 1 ? "s" : ""} qualifiée${okN > 1 ? "s" : ""} sur ${out.results.length}.${eur}` };
+    return { ok: `Test terminé : ${okN} tâche${okN > 1 ? "s" : ""} qualifiée${okN > 1 ? "s" : ""} sur ${out.results.length}.`, note: eur.trim() || undefined };
   });
 }

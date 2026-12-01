@@ -10,7 +10,8 @@ export const TOAST_MAX = 3;
 const RESUME_MIN_MS = 1_500;
 
 export type ToastAction = { label: string; run: () => void };
-export type Toast = { id: number; kind: "ok" | "error"; text: string; action?: ToastAction };
+/** `retry` : propose de renvoyer une saisie ; la proposition tombe dès qu'autre chose est envoyé (`dismissRetries`). */
+export type Toast = { id: number; kind: "ok" | "error"; text: string; action?: ToastAction; retry?: boolean };
 
 const NONE: readonly Toast[] = [];
 let list = NONE, last = 0, paused = false;
@@ -42,16 +43,24 @@ export function dismissToast(id: number) {
 }
 
 /** Ajoute une notification ; la même, encore affichée, est remplacée, et la plus ancienne part au-delà de `TOAST_MAX`. */
-export function toast({ kind = "ok", text, action }: { kind?: Toast["kind"]; text: string; action?: ToastAction }): number {
+export function toast({ kind = "ok", text, action, retry }: { kind?: Toast["kind"]; text: string; action?: ToastAction; retry?: boolean }): number {
   const same = list.find((x) => x.kind === kind && x.text === text);
   if (same) drop(same.id);
   const id = ++last;
-  list = [...list, { id, kind, text, action }];
+  list = [...list, { id, kind, text, action, retry }];
   timers.set(id, { left: action ? TOAST_ACTION_MS : TOAST_MS, since: 0 });
   while (list.length > TOAST_MAX) drop(list[0].id);
   if (!paused) arm(id);
   emit();
   return id;
+}
+
+/** Un nouvel envoi rend caduques les propositions « Réessayer » : rejouées plus tard, elles écraseraient une saisie plus récente. */
+export function dismissRetries() {
+  const old = list.filter((x) => x.retry);
+  if (!old.length) return;
+  old.forEach((x) => drop(x.id));
+  emit();
 }
 
 export function setToastsPaused(next: boolean) {

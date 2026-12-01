@@ -13,7 +13,8 @@ import { moveToTop } from "./StepTop";
 import { navActive } from "@/lib/nav-progress";
 import { isUnreachable, OFFLINE_ERROR, OFFLINE_TOAST } from "@/lib/network";
 import { SLOW_AFTER_MS, SLOW_LABEL } from "@/lib/pending";
-import { toast } from "@/lib/toasts";
+import { DEMO_READONLY_MESSAGE } from "@/lib/demo-mode";
+import { dismissRetries, dismissToast, toast } from "@/lib/toasts";
 
 export type CostHints = {
   ines: string;
@@ -145,10 +146,10 @@ export function CostWizard({ propertyId, propertyName, initial, hints, startAt, 
   const keepFocus = useFocusBack(pending);
   const running = (k: typeof asked) => pending && asked === k;
   const router = useRouter();
-  const go = (i: number) => { setMsg(null); setStep(i); };
-  const set = (k: keyof CostAnswers, v: string) => { setMsg(null); setA((s) => ({ ...s, [k]: v })); };
+  const go = (i: number) => { withdraw(); setMsg(null); setStep(i); };
+  const set = (k: keyof CostAnswers, v: string) => { withdraw(); setMsg(null); setA((s) => ({ ...s, [k]: v })); };
   const prov = a.provisional ?? [];
-  const toggle = (k: string) => (setMsg(null), setA((s) => ({ ...s, provisional: prov.includes(k) ? prov.filter((x) => x !== k) : [...prov, k] })));
+  const toggle = (k: string) => (withdraw(), setMsg(null), setA((s) => ({ ...s, provisional: prov.includes(k) ? prov.filter((x) => x !== k) : [...prov, k] })));
 
   const model = modelFromAnswers(a);
   const miss = missingEconomics(model);
@@ -159,18 +160,23 @@ export function CostWizard({ propertyId, propertyName, initial, hints, startAt, 
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
-  // « Réessayer » rejoue le dernier enregistrement avec la saisie du moment
-  const retry = useRef(() => {});
+  // « Réessayer » rejoue le dernier enregistrement ; la proposition tombe dès que la saisie ou la question change, ou que la page est quittée
+  const offered = useRef(0);
+  const withdraw = () => dismissToast(offered.current);
+  useEffect(() => () => dismissToast(offered.current), []);
   const save = (final: boolean, then?: () => void, resumeAt = step) => {
-    retry.current = () => latest.current(final, then, resumeAt);
+    const again = () => { if (alive.current) latest.current(final, then, resumeAt); };
+    dismissRetries();
     keepFocus(body.current);
     start(async () => {
       setMsg(null);
       let r: Awaited<ReturnType<typeof saveCostsAction>>;
       try { r = await saveCostsAction(propertyId, a, final, resumeAt); }
       catch (e) {
+        if (e instanceof Error && e.message === DEMO_READONLY_MESSAGE) return setMsg({ error: e.message });
         if (!isUnreachable(e)) throw e;
-        toast({ kind: "error", text: OFFLINE_TOAST, action: { label: "Réessayer", run: () => retry.current() } });
+        if (!alive.current || navActive()) toast({ kind: "error", text: OFFLINE_TOAST });
+        else offered.current = toast({ kind: "error", text: OFFLINE_TOAST, action: { label: "Réessayer", run: again }, retry: true });
         return setMsg({ error: OFFLINE_ERROR, offline: true });
       }
       // la personne est partie pendant l'envoi : le résultat s'annonce, et on ne la ramène nulle part

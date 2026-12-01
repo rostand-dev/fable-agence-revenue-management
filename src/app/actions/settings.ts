@@ -156,7 +156,7 @@ export async function killSwitchAction(_: FormState, fd: FormData): Promise<Form
   await recordAudit(tx, { tenantId: u.tenantId, actor: userActor(u.id), type: on ? "integration.kill_switch_on" : "integration.kill_switch_off", entity: "Integration", entityId: provider, summary: `${u.name} ${on ? "active" : "lève"} le coupe-circuit ${PROVIDER_INFO[provider].name}.`, payload: { provider, on } });
   });
   revalidatePath("/", "layout");
-  return null;
+  return { ok: on ? "Coupe-circuit activé." : "Coupe-circuit levé." };
 }
 
 /** Active ou désactive une fonction à un niveau (propriétaire, logement, intégration) : US-013, journalisé dans la même transaction. */

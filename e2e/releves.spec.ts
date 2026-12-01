@@ -4,7 +4,7 @@ import { expectNoHorizontalOverflow } from "./helpers/layout";
 import { useCreated } from "./helpers/properties";
 import { superhoteGappedRaw, superhoteRaw } from "../src/test/statements-sample";
 import { AIRBNB_TWO_LISTINGS_REFUND, airbnbFile, bookingFile, csvFile, insertSourceReservations } from "./helpers/statements";
-import { annonce, focusPlace } from "./helpers/toasts";
+import { annonce, couper, focusPlace } from "./helpers/toasts";
 import { VERSION_COMPLETE } from "./helpers/view";
 
 // US-054 (2/2) : import des relevés, choix de l'annonce, écarts, remboursement confirmé, attestation calculée. Bureau, 390 et 360 px.
@@ -126,6 +126,27 @@ test.describe("version complète", () => {
     await expect(state).toContainText("insuffisant");
     await expectNoHorizontalOverflow(page, "/validations après retraits");
     expect(errors).toEqual([]);
+  });
+
+  test("Relevés : connexion perdue, « Réessayer » enregistre le choix fait et non l'ancien", async ({ page }, info) => {
+    test.skip(!process.env.DATABASE_URL, "Logement mis en observation en base : DATABASE_URL requis.");
+    const id = await property(page, info);
+    await page.goto(`/logements/${id}/validations`);
+    const booking = page.getByTestId("booking-collection"), bouton = booking.getByRole("button", { name: "Enregistrer l'encaissement" });
+    const choix = booking.getByLabel("Booking.com me verse (virement ou carte virtuelle)");
+    await expect.poll(() => bouton.evaluate((e) => Object.keys(e).some((k) => k.startsWith("__reactProps"))), { message: "page prête" }).toBe(true);
+    const reseau = await couper(page);
+    await choix.check();
+    await bouton.click();
+    const toast = annonce(page, "Connexion perdue");
+    await expect(toast).toBeVisible();
+    await expect(choix, "le choix reste affiché").toBeChecked();
+    reseau.retablir();
+    await toast.getByRole("button", { name: "Réessayer" }).click();
+    await expect(annonce(page, "Mode d'encaissement enregistré.")).toBeVisible();
+    await expect(choix).toBeChecked();
+    await page.reload();
+    await expect(choix, "c'est bien le choix fait qui est enregistré").toBeChecked();
   });
 
   test("Relevés : taxe de séjour absente et réservation à 0 € confirmées d'après le relevé, puis retirées", async ({ page }, info) => {
