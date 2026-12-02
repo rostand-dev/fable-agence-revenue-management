@@ -133,3 +133,12 @@ Constaté sur les données réelles : SuperHote ne transmet pas toujours la lign
 **Limites** : Airbnb non concerné (cas non observé) ; la différence proposée comme taxe n'est pas plafonnée (l'écran en affiche la part et invite à vérifier) ; une reprise ne vaut que pour les réservations lues chez SuperHote (détacher SuperHote puis relire depuis PriceLabs la suspend) ; l'historique des changements d'une réservation ne note pas la reprise (le journal d'audit la trace) ; le rythme de réservation compte une nuit reprise à la date de réservation connue de la source. La date de réservation d'un séjour **ajouté** est inconnue : il est écarté des délais et du rythme de prise utilisés par les revues ; la courbe de rythme et les références des expériences, qui comptent des nuits, le placent à son jour d'arrivée ; l'historique des changements ne note pas non plus un ajout.
 
 **Tests** : `statement-confirmations.db.test.ts`, `input.test.ts`, E2E `releves.spec.ts`.
+
+### Positionnement : ce que ferait une agence de revenue management
+
+Question posée à la fin de la réconciliation de Châtillon : une agence ferait-elle ce rapprochement ? Probablement pas séjour par séjour à ±1 %.
+
+- **Pratique courante** : contrôles de cohérence (total mensuel du PMS ou du channel manager contre les virements reçus, nuits sans chevauchement), suivi par exception (annulation, remboursement, litige, virement manquant), réconciliation de relevés seulement quand elle sert le compte-rendu ou la compta du propriétaire.
+- **Pourquoi elles s'en passent** : le revenu pilote les prix à quelques pourcents près, un écart de taxe ou de commission sur un séjour ne change aucune décision tarifaire, et le coût est élevé (exports manuels, plusieurs plateformes, formats qui changent).
+- **Pourquoi c'était utile ici** : une fiche « Direct » importée à la main doublait un séjour Booking, ce qui fausse le revenu et l'occupation par canal donc les recommandations de prix ; l'attestation du rapprochement est une promesse du produit, qu'une agence classique n'a pas à prouver ; le contrôle a révélé des défauts de la source (taxe de séjour absente de l'API, fiches « Direct » créées à la main).
+- **Décision de cadrage (recommandation, à confirmer)** : garder le rapprochement détaillé comme contrôle d'échantillon sur les logements pilotes (Châtillon, puis Évry) pour valider la qualité des données, puis ne le faire tourner en continu que sur les écarts. Exiger des exports manuels de relevés à chaque client ne passerait pas à l'échelle.
