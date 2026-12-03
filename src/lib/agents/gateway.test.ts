@@ -240,8 +240,17 @@ describe("fournisseurs réels contre un faux serveur HTTP", () => {
     if (r.ok) expect(r.meta.outputTokens).toBeGreaterThan(0);
   });
 
-  it("Agnes AI : mode JSON refusé (400) = un seul nouvel essai sans lui, puis plus jamais redemandé pour ce modèle", async () => {
-    srv = await startFakeLlmServer((req) => (req.body.response_format ? { status: 400 } : good));
+  it("Agnes AI : un 400 sans rapport avec le mode JSON est réessayé sans lui, mais ne le coupe pas pour la suite", async () => {
+    srv = await startFakeLlmServer((req) => (req.body.response_format && srv.requests.length === 1 ? { status: 400 } : good));
+    process.env.AGNES_API_BASE = srv.url + "/agnes";
+    const t: GatewayTarget = { provider: agnesProvider, apiKey: "agnes-cle-de-test-0123456789", model: "agnes-3.0-flash", source: "utilisateur" };
+    expect((await generateJson([t], call)).ok).toBe(true);
+    expect((await generateJson([t], call)).ok).toBe(true);
+    expect(srv.requests.map((q) => !!q.body.response_format)).toEqual([true, false, true]);
+  });
+
+  it("Agnes AI : mode JSON refusé (400 qui cite response_format) = un seul nouvel essai sans lui, puis plus jamais redemandé pour ce modèle", async () => {
+    srv = await startFakeLlmServer((req) => (req.body.response_format ? { status: 400, body: { error: { message: "response_format is not supported" } } } : good));
     process.env.AGNES_API_BASE = srv.url + "/agnes";
     const t: GatewayTarget = { provider: agnesProvider, apiKey: "agnes-cle-de-test-0123456789", model: "agnes-3.0-pro", source: "utilisateur" };
     const r1 = await generateJson([t], call);
@@ -258,6 +267,14 @@ describe("fournisseurs réels contre un faux serveur HTTP", () => {
     const r = await generateJson([{ provider: agnesProvider, apiKey: "agnes-cle-de-test-0123456789", model: "agnes-3.0-flash", source: "utilisateur" }], call);
     expect(r).toMatchObject({ ok: false, kind: "PROVIDER_ERROR" });
     expect(srv.requests).toHaveLength(2);
+  });
+
+  it("Agnes AI : 422 traité comme 400 ; solde épuisé (402) = message clair", async () => {
+    srv = await startFakeLlmServer((req) => (req.body.response_format ? { status: 422 } : { status: 402 }));
+    process.env.AGNES_API_BASE = srv.url + "/agnes";
+    const r = await generateJson([{ provider: agnesProvider, apiKey: "agnes-cle-de-test-0123456789", model: "agnes-3.0-flash", source: "utilisateur" }], call);
+    expect(r.ok ? "" : r.message).toContain("Solde ou quota épuisé");
+    expect(srv.requests.map((q) => !!q.body.response_format)).toEqual([true, false]);
   });
 
   it("Agnes AI : clé refusée (401) = erreur claire sans la clé, aucun nouvel essai", async () => {

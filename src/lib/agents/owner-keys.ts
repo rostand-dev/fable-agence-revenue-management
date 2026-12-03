@@ -19,7 +19,7 @@ const compatBase = (p: "openai" | "mistral") => p === "openai" ? (process.env.OP
 export async function listProviderModels(provider: ProviderKey, apiKey: string): Promise<LlmModelInfo[]> {
   if (provider === "anthropic") return listAnthropicModels(apiKey);
   // Agnes : liste des modèles non documentée, sondage du catalogue si elle n'existe pas (voir agnes.ts)
-  if (provider === "agnes") return (await listAgnesModels(apiKey)).map((m) => ({ id: m.id, name: m.id, createdAt: m.createdAt }));
+  if (provider === "agnes") return (await listAgnesModels(apiKey)).models.map((m) => ({ id: m.id, name: m.id, createdAt: m.createdAt }));
   const label = PROVIDER_LABEL[provider], ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 15000);
   let res: Response;
   try {

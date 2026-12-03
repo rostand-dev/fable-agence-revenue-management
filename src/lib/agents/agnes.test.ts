@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { listAgnesModels } from "./agnes";
+import { AGNES_PROBE, listAgnesModels } from "./agnes";
 
 const KEY = "agnes-cle-de-test-0123456789";
+const IDS = ["agnes-3.0-flash", "agnes-3.0-pro", "agnes-2.5-pro"];
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status });
+const pong = () => json({ choices: [{ message: { content: "pong" } }] });
 type Handler = (url: string, body: any) => Response | Promise<Response>;
 /** fetch factice : consigne les appels (adresse, modèle sondé, redirection demandée) */
 function fake(h: Handler) {
@@ -16,24 +18,26 @@ function fake(h: Handler) {
 }
 const deps = (f: typeof fetch, env: Record<string, string> = {}) => ({ fetchImpl: f, env });
 const isList = (u: string) => u.endsWith("/v1/models");
+/** liste absente (404), puis une réponse par modèle sondé */
+const probe = (byModel: (model: string) => Response) => fake((u, b) => (isList(u) ? json({}, 404) : byModel(b.model)));
 
 describe("listAgnesModels : liste officielle quand elle existe", () => {
-  it("lit la liste (forme OpenAI) et ne sonde rien ; aucune redirection suivie", async () => {
-    const { f, calls } = fake(() => json({ data: [{ id: "agnes-3.0-flash", created: 1767225600 }, { id: "agnes-3.0-pro" }, { nope: 1 }] }));
+  it("lit la liste (forme OpenAI), ne garde que les modèles Agnes, ne sonde rien ; aucune redirection suivie", async () => {
+    const { f, calls } = fake(() => json({ data: [{ id: "agnes-3.0-flash", created: 1767225600 }, { id: "agnes-3.0-pro" }, { id: "gpt-6-luna" }, { nope: 1 }] }));
     const r = await listAgnesModels(KEY, deps(f));
-    expect(r).toEqual([{ id: "agnes-3.0-flash", createdAt: "2026-01-01T00:00:00.000Z" }, { id: "agnes-3.0-pro", createdAt: null }]);
+    expect(r).toEqual({ source: "liste", absent: [], models: [{ id: "agnes-3.0-flash", createdAt: "2026-01-01T00:00:00.000Z" }, { id: "agnes-3.0-pro", createdAt: null }] });
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({ url: "https://apihub.agnes-ai.com/v1/models", redirect: "error" });
   });
 
   it("AGNES_API_BASE remplace l'adresse (faux serveur), barre finale tolérée", async () => {
-    const { f, calls } = fake(() => json({ data: [] }));
+    const { f, calls } = fake(() => json({ data: [{ id: "agnes-3.0-flash" }] }));
     await listAgnesModels(KEY, deps(f, { AGNES_API_BASE: "http://127.0.0.1:4011/agnes/" }));
     expect(calls[0].url).toBe("http://127.0.0.1:4011/agnes/v1/models");
   });
 
-  it("clé refusée (401, 403) ou quota (429) : erreur claire en français, sans la clé", async () => {
-    for (const [status, text] of [[401, "Clé API refusée par Agnes AI"], [403, "Accès refusé par Agnes AI"], [429, "Trop de requêtes vers Agnes AI"]] as const) {
+  it("clé refusée (401, 403), quota (429) ou solde (402) : erreur claire en français, sans la clé", async () => {
+    for (const [status, text] of [[401, "Clé API refusée par Agnes AI"], [403, "Accès refusé par Agnes AI"], [429, "Trop de requêtes vers Agnes AI"], [402, "Solde ou quota épuisé"]] as const) {
       const { f } = fake(() => json({}, status));
       const e = await listAgnesModels(KEY, deps(f)).catch((x) => x);
       expect(e.message).toContain(text);
@@ -43,51 +47,61 @@ describe("listAgnesModels : liste officielle quand elle existe", () => {
 });
 
 describe("listAgnesModels : sondage du catalogue sans liste officielle", () => {
-  it("404 sur la liste : chaque modèle du catalogue est sondé par un « ping » synthétique ; ceux qui répondent sont rendus", async () => {
+  it("404 sur la liste : chaque modèle est sondé par la sonde synthétique ; introuvable (404) = absent explicite", async () => {
     const bodies: any[] = [];
     const { f, calls } = fake((u, b) => {
       if (isList(u)) return json({}, 404);
       bodies.push(b);
-      return b.model === "agnes-2.5-pro" ? json({ error: { message: "The model `agnes-2.5-pro` does not exist" } }, 400) : json({ choices: [{ message: { content: "pong" } }] });
+      return b.model === "agnes-2.5-pro" ? json({}, 404) : pong();
     });
     const r = await listAgnesModels(KEY, deps(f));
-    expect(r.map((m) => m.id)).toEqual(["agnes-3.0-flash", "agnes-3.0-pro"]);
-    expect(calls.map((c) => c.model).filter(Boolean)).toEqual(["agnes-3.0-flash", "agnes-3.0-pro", "agnes-2.5-pro"]);
+    expect(r).toEqual({ source: "sondage", models: [{ id: "agnes-3.0-flash", createdAt: null }, { id: "agnes-3.0-pro", createdAt: null }], absent: ["agnes-2.5-pro"] });
+    expect(calls.map((c) => c.model).filter(Boolean).sort()).toEqual([...IDS].sort());
     for (const b of bodies) {
-      expect(b.messages).toEqual([{ role: "user", content: "ping" }]);
-      expect(b.max_tokens).toBeLessThanOrEqual(16);
+      expect(b.messages).toEqual([{ role: "user", content: AGNES_PROBE.content }]);
+      expect(b.max_tokens).toBe(AGNES_PROBE.maxTokens);
     }
     expect(calls.every((c) => c.redirect === "error")).toBe(true);
   });
 
-  it("405, page HTML ou objet sans liste : la liste n'existe pas vraiment, sondage aussi", async () => {
-    for (const listReply of [() => json({}, 405), () => new Response("<html>accueil</html>", { status: 200 }), () => json({ object: "autre chose" })]) {
-      const { f } = fake((u) => (isList(u) ? listReply() : json({ choices: [] })));
-      expect((await listAgnesModels(KEY, deps(f))).map((m) => m.id)).toEqual(["agnes-3.0-flash", "agnes-3.0-pro", "agnes-2.5-pro"]);
+  it("405, page HTML, objet sans liste ou liste sans aucun modèle Agnes : la liste n'est pas crédible, sondage", async () => {
+    for (const listReply of [() => json({}, 405), () => new Response("<html>accueil</html>", { status: 200 }), () => json({ object: "autre chose" }), () => json({ data: [] }), () => json({ data: [{ id: "gpt-6-luna" }] })]) {
+      const { f } = fake((u) => (isList(u) ? listReply() : pong()));
+      expect(await listAgnesModels(KEY, deps(f))).toMatchObject({ source: "sondage", models: IDS.map((id) => ({ id })) });
     }
   });
 
-  it("un modèle refusé (403) ou introuvable (404) est simplement absent ; tous refusés (403) = la clé n'a aucun droit", async () => {
-    const one = fake((u, b) => (isList(u) ? json({}, 404) : b.model === "agnes-3.0-pro" ? json({}, 403) : b.model === "agnes-2.5-pro" ? json({}, 404) : json({ choices: [] })));
-    expect((await listAgnesModels(KEY, deps(one.f))).map((m) => m.id)).toEqual(["agnes-3.0-flash"]);
-    const all = fake((u) => (isList(u) ? json({}, 404) : json({}, 403)));
-    await expect(listAgnesModels(KEY, deps(all.f))).rejects.toThrow("Accès refusé par Agnes AI");
+  it("400 avec le code « model_not_found » = absent ; un 403 isolé = ni vu ni absent (peut-être un blocage réseau)", async () => {
+    const { f } = probe((m) => (m === "agnes-3.0-pro" ? json({ error: { code: "model_not_found", message: "x" } }, 400) : m === "agnes-2.5-pro" ? json({}, 403) : pong()));
+    expect(await listAgnesModels(KEY, deps(f))).toEqual({ source: "sondage", models: [{ id: "agnes-3.0-flash", createdAt: null }], absent: ["agnes-3.0-pro"] });
   });
 
-  it("clé refusée (401) pendant le sondage : arrêt immédiat, erreur claire", async () => {
-    const { f, calls } = fake((u) => (isList(u) ? json({}, 404) : json({}, 401)));
-    await expect(listAgnesModels(KEY, deps(f))).rejects.toThrow("Clé API refusée par Agnes AI");
-    expect(calls).toHaveLength(2);
+  it("tous refusés (403) = la clé n'a aucun droit ; clé refusée (401) l'emporte sur tout", async () => {
+    await expect(listAgnesModels(KEY, deps(probe(() => json({}, 403)).f))).rejects.toThrow("Accès refusé par Agnes AI");
+    await expect(listAgnesModels(KEY, deps(probe((m) => (m === "agnes-3.0-pro" ? json({}, 401) : json({}, 500))).f))).rejects.toThrow("Clé API refusée par Agnes AI");
   });
 
-  it("jamais de liste partielle : une panne (500, 429, délai) ou un 400 qui ne parle pas du modèle lève une erreur", async () => {
-    const replies: (() => Response)[] = [() => json({}, 500), () => json({}, 429), () => json({ error: { message: "messages: field required" } }, 400)];
+  it("aucune réponse positive (tout en 404 : adresse mal réglée, chemin changé) = erreur, jamais « tous les modèles ont disparu »", async () => {
+    await expect(listAgnesModels(KEY, deps(probe(() => json({}, 404)).f))).rejects.toThrow("ne reconnaît aucun de ses modèles");
+  });
+
+  it("jamais de liste partielle : panne (500, 429), 400 ambigu ou 200 sans réponse de modèle lèvent une erreur", async () => {
+    const replies: (() => Response)[] = [
+      () => json({}, 500), () => json({}, 429),
+      () => json({ error: { message: "invalid max_tokens for this model" } }, 400), // le texte parle du modèle, mais ce n'est pas une absence
+      () => json({ error: { message: "model is temporarily not available" } }, 422),
+      () => json({ error: { message: "quota" } }, 200), // passerelle « compatible » : 200 avec une erreur dans le corps
+    ];
     for (const reply of replies) {
-      let n = 0;
-      const { f } = fake((u) => (isList(u) ? json({}, 404) : n++ === 1 ? reply() : json({ choices: [] })));
+      const { f } = probe((m) => (m === "agnes-3.0-pro" ? reply() : pong()));
       await expect(listAgnesModels(KEY, deps(f))).rejects.toThrow(/Agnes AI/);
     }
-    const f = (async (u: string, init: RequestInit) => new Promise<Response>((_, ko) => init.signal?.addEventListener("abort", () => ko(Object.assign(new Error("abort"), { name: "AbortError" }))))) as unknown as typeof fetch;
-    await expect(listAgnesModels(KEY, { fetchImpl: f, env: {}, timeoutMs: 20 })).rejects.toThrow("n'a pas répondu à temps");
+  });
+
+  it("délai global : liste et sondes partagent un seul délai, erreur claire", async () => {
+    const f = (async (_u: string, init: RequestInit) => new Promise<Response>((_, ko) => init.signal?.addEventListener("abort", () => ko(Object.assign(new Error("abort"), { name: "AbortError" }))))) as unknown as typeof fetch;
+    const t0 = Date.now();
+    await expect(listAgnesModels(KEY, { fetchImpl: f, env: {}, timeoutMs: 30 })).rejects.toThrow("n'a pas répondu à temps");
+    expect(Date.now() - t0).toBeLessThan(2000);
   });
 });

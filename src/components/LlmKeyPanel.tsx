@@ -50,7 +50,7 @@ export function LlmKeyPanel({ status }: { status: LlmStatus }) {
             <ActionScope as="section" key={p} data-provider={p} style={{ marginTop: i ? 20 : 0, paddingTop: i ? 16 : 0, borderTop: i ? "1px solid var(--line, rgba(128,128,128,.25))" : undefined }} aria-label={`Clé ${label}`}>
               <h4 style={{ margin: "0 0 8px", display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>{label} <State role={k ? "sain" : "neutre"}>{k ? "Votre clé" : "Pas de clé"}</State></h4>
               {WARNING[p] && (
-                <div className="banner banner-attention" role="note" data-warning={p} style={{ margin: "0 0 12px" }}>
+                <div className="banner banner-attention" role="note" id={`llm-warn-${p}`} data-warning={p} style={{ margin: "0 0 12px" }}>
                   <Icon name="alert" />
                   <div><p className="banner-title">{WARNING[p]!.title}</p><p className="banner-body">{WARNING[p]!.body}</p></div>
                 </div>
@@ -63,8 +63,8 @@ export function LlmKeyPanel({ status }: { status: LlmStatus }) {
               <ActionForm need="workspace.manage" action={saveLlmKeyAction} hidden={{ provider: p }} style={{ marginTop: 12 }}>
                 <div className="field" style={{ marginBottom: 12, maxWidth: 560 }}>
                   <label htmlFor={`llm-apiKey-${p}`}>{k ? `Remplacer ma clé API ${label}` : `Ma clé API ${label}`}</label>
-                  <input id={`llm-apiKey-${p}`} name="apiKey" type="password" autoComplete="off" spellCheck={false} required minLength={20} aria-describedby={`llm-apiKey-${p}-h`} />
-                  <span className="help" id={`llm-apiKey-${p}-h`}>Vérifiée auprès de {label}, puis chiffrée. Jamais réaffichée en entier. La facturation des appels reste sur votre compte {label}.</span>
+                  <input id={`llm-apiKey-${p}`} name="apiKey" type="password" autoComplete="off" spellCheck={false} required minLength={20} aria-describedby={WARNING[p] ? `llm-warn-${p} llm-apiKey-${p}-h` : `llm-apiKey-${p}-h`} />
+                  <span className="help" id={`llm-apiKey-${p}-h`}>Vérifiée auprès de {label}, puis chiffrée. Jamais réaffichée en entier. La facturation des appels reste sur votre compte {label}.{p === "agnes" ? " Agnes ne publiant pas la liste de ses modèles, la vérification appelle brièvement chacun d'eux : quelques jetons, facturés sur votre compte." : ""}</span>
                 </div>
                 <Submit icon="plug" pendingLabel="Vérification de la clé…">{k ? "Vérifier et remplacer" : "Vérifier et enregistrer"}</Submit>
               </ActionForm>

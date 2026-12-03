@@ -15,7 +15,7 @@
 import { z } from "zod";
 import { maskPii } from "../privacy/pii";
 import { callLlm, LlmError } from "./llm";
-import { AGNES_LABEL } from "./agnes";
+import { AGNES_LABEL, agnesHttpError } from "./agnes";
 import { agnesBase } from "../llm-registry/config";
 import type { ProviderKey } from "../llm-registry/catalog";
 
@@ -131,11 +131,16 @@ export const agnesProvider: LlmProvider = {
     let res = await send(jsonMode);
     // mode JSON non documenté chez Agnes : une requête refusée (400 / 422) est renvoyée une fois sans lui
     if (jsonMode && (res.status === 400 || res.status === 422)) {
-      await res.body?.cancel().catch(() => undefined);
+      const why = await res.text().catch(() => "");
       res = await send(false);
-      if (res.ok) agnesNoJsonMode.add(req.model);
+      // mémorisé seulement si le refus visait bien le mode JSON (un prompt trop long, par exemple, ne doit pas le couper pour tout le monde)
+      if (res.ok && /response_format|json_object|json mode/i.test(why)) agnesNoJsonMode.add(req.model);
     }
-    if (!res.ok) { clearTimeout(timer); throw new LlmError(res.status === 401 ? `Clé API refusée par ${AGNES_LABEL}.` : res.status === 429 ? `Trop de requêtes vers ${AGNES_LABEL} (quota de votre offre atteint ?).` : `${AGNES_LABEL} a répondu par une erreur (HTTP ${res.status}).`, res.status); }
+    if (!res.ok) {
+      clearTimeout(timer);
+      await res.body?.cancel().catch(() => undefined);
+      throw res.status === 401 ? new LlmError(`Clé API refusée par ${AGNES_LABEL}.`, 401) : res.status === 403 ? new LlmError(`Accès refusé par ${AGNES_LABEL} pour ce modèle (offre ou droits de la clé).`, 403) : agnesHttpError(res.status);
+    }
     let data: any;
     try { data = await res.json(); } catch { throw new LlmError(`Réponse ${AGNES_LABEL} illisible ou trop lente.`); } finally { clearTimeout(timer); }
     const choice = data?.choices?.[0], content = choice?.message?.content;

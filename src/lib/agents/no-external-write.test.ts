@@ -63,7 +63,7 @@ const EXTRA: Record<string, string[]> = {
   // Agnes AI : catalogue (identifiants des modèles à sonder) et adresse de l'API (AGNES_API_BASE), en lecture seule, purs
   "agnes.ts": ["../llm-registry/catalog", "../llm-registry/config"],
   "gateway.ts": ["../llm-registry/catalog", "../llm-registry/config"],
-  "fake-llm-server.ts": ["node:http", "node:net"],
+  "fake-llm-server.ts": ["node:http", "node:net", "../llm-registry/catalog"],
 };
 /** Seuls ces fichiers contactent le réseau, et seulement ces hôtes. */
 const NETWORK = ["gateway.ts", "llm.ts", "owner-keys.ts", "agnes.ts"];

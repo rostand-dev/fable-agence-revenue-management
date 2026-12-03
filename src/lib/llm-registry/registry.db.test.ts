@@ -130,6 +130,15 @@ describe("registre LLM : prix (base réelle)", () => {
     expect((await loadPriceBook()).get("agnes-3.0-pro")!.price).toMatchObject({ inputPerMtok: 0.1, outputPerMtok: 0.3 });
   });
 
+  it("prix officiel face à un prix validé venu du fichier (le fichier ne publie plus le modèle) : signalé, jamais appliqué sans validation", async () => {
+    await seedCatalog();
+    await syncPrices(deps(fakeFetch({ prices: () => json(litellm({ "agnes/agnes-3.0-pro": { input_cost_per_token: 2e-7, output_cost_per_token: 6e-7 } })) }).f));
+    expect((await loadPriceBook()).get("agnes-3.0-pro")!.price).toMatchObject({ inputPerMtok: 0.2, outputPerMtok: 0.6 });
+    const s = await syncPrices(deps(fakeFetch({ prices: () => json(litellm()) }).f));
+    expect(s.flagged).toContain("agnes-3.0-pro");
+    expect((await loadPriceBook()).get("agnes-3.0-pro")!.price).toMatchObject({ inputPerMtok: 0.2, outputPerMtok: 0.6 });
+  });
+
   it("une surcharge posée par l'exploitant s'applique directement, sans validation, même si le prix change", async () => {
     await seedCatalog();
     await syncPrices(deps(fakeFetch({ prices: () => json(litellm()) }).f));
@@ -240,7 +249,7 @@ describe("registre LLM : disponibilité (base réelle)", () => {
     await expect(refreshAvailabilityForKey("anthropic", "sk-ant-test-0123456789012345", deps(fakeFetch({ anthropic: () => { throw new Error("réseau"); } }).f))).resolves.toBeUndefined();
   });
 
-  it("Agnes sans liste des modèles (404) : sondage des 3 modèles du catalogue, un modèle refusé (403) passe en ABSENT", async () => {
+  it("Agnes sans liste des modèles (404) : sondage du catalogue ; introuvable (404) passe en ABSENT, un refus isolé (403) ne change rien pour les autres", async () => {
     await seedCatalog();
     const probed: { model: string; auth: string }[] = [];
     const f = (async (url: string | URL, init?: RequestInit) => {
@@ -253,17 +262,49 @@ describe("registre LLM : disponibilité (base réelle)", () => {
         // la sonde ne contient aucune donnée : un « ping » synthétique, quelques jetons au plus
         expect(body.messages).toEqual([{ role: "user", content: "ping" }]);
         expect(body.max_tokens).toBeLessThanOrEqual(16);
-        return body.model === "agnes-2.5-pro" ? new Response("{}", { status: 403 }) : json({ choices: [{ message: { content: "pong" } }] });
+        return body.model === "agnes-2.5-pro" ? new Response("{}", { status: 404 }) : body.model === "agnes-3.0-pro" ? new Response("{}", { status: 403 }) : json({ choices: [{ message: { content: "pong" } }] });
       }
       return new Response("{}", { status: 404 });
     }) as unknown as typeof fetch;
     const s = await syncLlmRegistry(deps(f, { keys: async () => ({ agnes: ["agnes-cle-proprietaire-0123456789"] }) }));
-    expect(s.availability.agnes).toMatchObject({ ok: true, seen: ["agnes-3.0-flash", "agnes-3.0-pro"], absent: ["agnes-2.5-pro"] });
-    expect(probed.map((p) => p.model)).toEqual(["agnes-3.0-flash", "agnes-3.0-pro", "agnes-2.5-pro"]);
+    expect(s.availability.agnes).toMatchObject({ ok: true, seen: ["agnes-3.0-flash"], absent: ["agnes-2.5-pro"] });
+    expect(probed.map((p) => p.model).sort()).toEqual(["agnes-2.5-pro", "agnes-3.0-flash", "agnes-3.0-pro"]);
     expect(new Set(probed.map((p) => p.auth))).toEqual(new Set(["Bearer agnes-cle-proprietaire-0123456789"]));
     const lc = async (id: string) => (await db.select().from(schema.llmModels).where(eq(schema.llmModels.modelId, id)))[0].lifecycle;
     expect(await lc("agnes-3.0-flash")).toBe("ACTIVE");
     expect(await lc("agnes-2.5-pro")).toBe("ABSENT");
+    expect(await lc("agnes-3.0-pro")).toBe("UNKNOWN");
+  });
+
+  it("Agnes : une seule clé sondée par le job (appels facturés), même si plusieurs propriétaires en ont une", async () => {
+    await seedCatalog();
+    const auths = new Set<string>();
+    const f = (async (url: string | URL, init?: RequestInit) => {
+      const u = String(url);
+      if (u.includes("model_prices")) return json(litellm());
+      if (u.endsWith("/v1/models")) return new Response("{}", { status: 404 });
+      auths.add(String((init?.headers as Record<string, string>).authorization));
+      return json({ choices: [] });
+    }) as unknown as typeof fetch;
+    await syncLlmRegistry(deps(f, { keys: async () => ({ agnes: ["agnes-cle-a-0123456789012345", "agnes-cle-b-0123456789012345"] }) }));
+    expect([...auths]).toEqual(["Bearer agnes-cle-a-0123456789012345"]);
+  });
+
+  it("Agnes : tout en 404 (adresse mal réglée) = lecture en erreur, aucun modèle déclaré absent", async () => {
+    await seedCatalog();
+    const f = (async (url: string | URL) => (String(url).includes("model_prices") ? json(litellm()) : new Response("{}", { status: 404 }))) as unknown as typeof fetch;
+    const s = await syncLlmRegistry(deps(f, { keys: async () => ({ agnes: ["agnes-cle-a-0123456789012345"] }) }));
+    expect(s.availability.agnes).toMatchObject({ ok: false });
+    for (const id of ["agnes-3.0-flash", "agnes-3.0-pro", "agnes-2.5-pro"]) expect((await db.select().from(schema.llmModels).where(eq(schema.llmModels.modelId, id)))[0].lifecycle).toBe("UNKNOWN");
+  });
+
+  it("enregistrement d'une clé Agnes : la liste déjà vérifiée est réutilisée, aucun nouveau sondage", async () => {
+    await seedCatalog();
+    const { f, calls } = fakeFetch({});
+    await refreshAvailabilityForKey("agnes", "agnes-cle-a-0123456789012345", deps(f), ["agnes-3.0-flash"]);
+    expect(calls).toEqual([]);
+    expect((await db.select().from(schema.llmModels).where(eq(schema.llmModels.modelId, "agnes-3.0-flash")))[0].lifecycle).toBe("ACTIVE");
+    expect((await db.select().from(schema.llmModels).where(eq(schema.llmModels.modelId, "agnes-3.0-pro")))[0].lifecycle).toBe("UNKNOWN");
   });
 
   it("Agnes : une panne pendant le sondage (HTTP 500) ne déclare aucun modèle absent", async () => {

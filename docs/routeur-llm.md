@@ -22,7 +22,7 @@ Plan de référence : `plan-routeur-llm.md` (version 5, document du projet Claud
 
 ## Variables d'environnement ajoutées
 
-Décrites une à une dans `.env.example` et `docker-compose.yml` : `MISTRAL_API_BASE`, `LLM_PRICES_URL`, `LLM_PRICE_OVERRIDES`, `LLM_SYNC_INTERVAL_HOURS` (0 = job coupé, utilisé en CI), `LLM_USD_EUR_RATE`.
+Décrites une à une dans `.env.example` et `docker-compose.yml` : `MISTRAL_API_BASE`, `AGNES_API_BASE` (ajoutée avec Agnes AI, voir plus bas), `LLM_PRICES_URL`, `LLM_PRICE_OVERRIDES`, `LLM_SYNC_INTERVAL_HOURS` (0 = job coupé, utilisé en CI), `LLM_USD_EUR_RATE`.
 
 ## Limites connues de cette PR
 
@@ -37,7 +37,7 @@ Décrites une à une dans `.env.example` et `docker-compose.yml` : `MISTRAL_API_
 ## PR 2 : routeur, clés par fournisseur, aptitude
 
 ### Ce que fait le routeur
-- **Plus aucune clé de modèle sur le serveur** : `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` et `OPENAI_MODEL` sont supprimées (code, `.env.example`, `docker-compose.yml`, CI). Chaque propriétaire saisit **sa** clé par fournisseur (Anthropic, OpenAI, Mistral ; chiffrées avec `APP_SECRET`). Ses données ne partent que vers un fournisseur pour lequel il a saisi sa clé ; sans clé : mode déterministe, message clair (Intégrations).
+- **Plus aucune clé de modèle sur le serveur** : `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` et `OPENAI_MODEL` sont supprimées (code, `.env.example`, `docker-compose.yml`, CI). Chaque propriétaire saisit **sa** clé par fournisseur (Anthropic, OpenAI, Mistral, Agnes AI ; chiffrées avec `APP_SECRET`). Ses données ne partent que vers un fournisseur pour lequel il a saisi sa clé ; sans clé : mode déterministe, message clair (Intégrations).
 - **Choix de la cible** (fonction pure `route()`) : choix manuel de l'agent (prioritaire, une cible) → candidats = modèles routables (ni alias, ni retiré, ni sans prix), listés par la clé du propriétaire, du niveau de la tâche et **qualifiés** → coût estimé (jetons typiques × prix validé) → coût effectif (+ risque d'échec × coût de la montée de niveau) → tri (égalité : le plus fiable, puis le plus rapide) → au plus 3 cibles de niveaux croissants → plafond mensuel.
 - **Profils** : Lina, Elias, Hugo, Noor = économique d'abord avec montée de niveau ; Victor (audit) = premium, jamais rétrogradé ; chat = économique, sans montée, Anthropic seulement (flux).
 - **Démarrage sans régression** : aucun modèle qualifié pour la tâche → `ANTHROPIC_MODEL` avec la clé Anthropic du propriétaire. Sans clé Anthropic : mode déterministe (jamais un autre fournisseur à l'insu du propriétaire).
@@ -80,3 +80,17 @@ Rubriques (menu Paramètres, IA & modèles) :
 **Réservé à l'exploitant** : valider un prix et lancer un test modifient des données partagées par tous les comptes ; seules les adresses de `LLM_ADMIN_EMAILS` (nouvelle variable, vide par défaut = personne) peuvent le faire. Le plafond est réservé aux rôles propriétaire et administrateur, avec mot de passe redemandé après « Rester connecté ». Un test en cours ou interrompu compte dans le plafond pour son estimation maximale (corrections comprises) ; contrôles et pose de la trace sont atomiques par espace. Un prix refusé n'est pas re-signalé tant que le fichier de prix ne change pas.
 
 **Avant déploiement** : renseigner `LLM_ADMIN_EMAILS` dans Coolify (sinon aucun prix ne peut être validé ni aucun modèle testé). Aucune migration. Limites : la qualification issue d'un test est partagée par tous les espaces ; le test est synchrone (quelques minutes avec de vrais modèles) ; le plafond est contrôlé avant le lancement au pire cas, pas pendant ; la colonne « Appels » de la ligne « Tests de modèles » compte un test pour un appel et ses jetons n'entrent pas dans le budget journalier.
+
+## Agnes AI, 4e fournisseur (décembre 2026)
+
+Plan de référence : `plan-provider-agnes.md` (document du projet Claude). Agnes AI (Sapiens AI, Singapour) expose une API **compatible OpenAI** (`https://apihub.agnes-ai.com/v1/chat/completions`, `Authorization: Bearer`).
+
+- **Catalogue** : `agnes-3.0-flash` (0,05 / 0,15 $ par million de jetons), `agnes-3.0-pro` (0,10 / 0,30), `agnes-2.5-pro` (0,45 / 0,90), gamme économique. `agnes-2.5-flash` (retiré le 30/11/2026), `agnes-2.0-flash` et `agnes-1.5-flash` (sans prix publié) n'y sont pas.
+- **Prix** : Agnes n'est pas dans le fichier LiteLLM ; les prix officiels sont relevés dans le catalogue (`officialPrice`, daté et sourcé), enregistrés avec la source `OFFICIEL`. Ordre : `LLM_PRICE_OVERRIDES`, puis fichier LiteLLM, puis prix officiel. Un prix officiel ne remplace directement qu'un prix officiel ; face à un prix venu d'ailleurs, il est **signalé et attend une validation**.
+- **Disponibilité** : la liste des modèles n'est pas documentée. Si `GET /v1/models` répond avec des modèles Agnes, elle fait foi (les modèles tiers éventuels sont ignorés). Sinon, chaque modèle du catalogue est **sondé** par un appel minimal synthétique (`AGNES_PROBE` : « ping », 16 jetons au plus, aucune donnée de logement), en parallèle, sous un délai global de 20 s. Absent seulement sur signal explicite (404, code `model_not_found`) ; un 403 isolé n'exclut le modèle que pour cette clé ; aucune réponse positive = erreur, jamais « tous les modèles ont disparu ».
+- **Coût du sondage** (quelques jetons, facturés au propriétaire) : une seule clé Agnes sondée par le job quotidien ; à l'enregistrement d'une clé, la liste vérifiée est réutilisée (pas de second sondage) ; « Actualiser les modèles » ne relance pas de sondage avant 10 minutes. L'aide de la carte le signale.
+- **Mode JSON** : non documenté. La passerelle le demande ; sur un refus (400 ou 422), un seul nouvel essai sans lui. Il n'est désactivé pour la suite (jusqu'au redémarrage) que si le refus cite `response_format` ; la consigne JSON du prompt et la validation par schéma restent la garantie.
+- **Confidentialité** : avertissement affiché avant la saisie de la clé (offre gratuite : échanges pouvant servir à l'entraînement ; données traitées hors UE, notamment Singapour et États-Unis). Le masquage des données personnelles s'applique comme pour les autres fournisseurs.
+- **Variable** : `AGNES_API_BASE` (défaut `https://apihub.agnes-ai.com`), pour les tests avec le faux serveur (sous `/agnes`, sans liste des modèles pour exercer le sondage). Aucune clé Agnes côté serveur. Aucune migration : la colonne `provider` est du texte.
+- **Limites** : le chat reste Anthropic seulement. Un modèle Agnes n'est routé qu'avec la clé Agnes du propriétaire, un prix connu et une qualification (« Tester ce modèle »).
+

@@ -7,9 +7,11 @@
  */
 import http from "node:http";
 import type { AddressInfo } from "node:net";
+import { AGNES_PROBE } from "./agnes";
+import { CATALOG } from "../llm-registry/catalog";
 
 export type FakeLlmRequest = { provider: "anthropic" | "openai" | "mistral" | "agnes"; apiKey: string; model: string; system: string; user: string; body: any };
-export type FakeLlmReply = string | { status: number } | { text: string; stopReason?: string };
+export type FakeLlmReply = string | { status: number; /** corps JSON de l'erreur (défaut {}) */ body?: unknown } | { text: string; stopReason?: string };
 export type FakeLlmServer = { url: string; requests: FakeLlmRequest[]; close: () => Promise<void> };
 
 export async function startFakeLlmServer(respond: (req: FakeLlmRequest, index: number) => FakeLlmReply | Promise<FakeLlmReply>, port = 0): Promise<FakeLlmServer> {
@@ -39,15 +41,15 @@ export async function startFakeLlmServer(respond: (req: FakeLlmRequest, index: n
       const system = anthropic ? String(body.system ?? "") : String(body.messages?.find((m: any) => m.role === "system")?.content ?? "");
       const apiKey = anthropic ? String(req.headers["x-api-key"] ?? "") : String(req.headers.authorization ?? "").replace(/^Bearer /, "");
       // sondage d'un modèle Agnes (vérification d'une clé) : réponse immédiate, sans passer par la fonction de réponse ; un modèle hors catalogue n'existe pas
-      if (agnes && body.max_tokens <= 16 && body.messages?.length === 1 && body.messages[0]?.content === "ping") {
-        const known = ["agnes-3.0-flash", "agnes-3.0-pro", "agnes-2.5-pro"].includes(String(body.model));
+      if (agnes && body.max_tokens === AGNES_PROBE.maxTokens && body.messages?.length === 1 && body.messages[0]?.content === AGNES_PROBE.content) {
+        const known = CATALOG.some((m) => m.provider === "agnes" && m.modelId === String(body.model));
         res.writeHead(known ? 200 : 404, { "content-type": "application/json" }).end(JSON.stringify(known ? { choices: [{ message: { content: "pong" }, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1 } } : { error: { message: "model not found" } }));
         return;
       }
       const call: FakeLlmRequest = { provider: anthropic ? "anthropic" : mistral ? "mistral" : agnes ? "agnes" : "openai", apiKey, model: String(body.model ?? ""), system, user, body };
       requests.push(call);
       const out = await respond(call, requests.length - 1);
-      if (typeof out === "object" && "status" in out) { res.writeHead(out.status, { "content-type": "application/json" }).end("{}"); return; }
+      if (typeof out === "object" && "status" in out) { res.writeHead(out.status, { "content-type": "application/json" }).end(JSON.stringify(out.body ?? {})); return; }
       const text = typeof out === "string" ? out : out.text, stop = typeof out === "string" ? undefined : out.stopReason;
       if (anthropic && body.stream) {
         // flux SSE minimal, tel que l'API Anthropic l'envoie : début, morceaux de texte, fin avec la raison d'arrêt
