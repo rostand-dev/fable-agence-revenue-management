@@ -119,22 +119,68 @@ export function mapReservation(r: any): ShReservation | null {
   };
 }
 
-export type ObservedCommission = { pct: number; n: number; from: ISODate; to: ISODate; excluded: number };
+export type ObservedCommission = {
+  pct: number; n: number; from: ISODate; to: ISODate; excluded: number;
+  /** Ancien barème écarté (présent seulement si le barème a changé) : taux, nombre de réservations et séjours concernés. */
+  previous?: { pct: number; n: number; from: ISODate; to: ISODate };
+};
+/**
+ * Écart minimal (en points) entre deux barèmes successifs pour conclure à un changement de barème, et non à une variation ordinaire.
+ * Réglé sur la bascule Airbnb (≈ 3,6 % → ≈ 18,6 % TVA comprise) ; les variations Booking.com (Preferred, Genius, boosters) restent en dessous.
+ */
+export const REGIME_GAP_PTS = 5;
+/** Nombre minimal de réservations de chaque côté d'un changement de barème. */
+export const REGIME_MIN_ROWS = 3;
+/** Nombre de taux plus proches de leur barème (`mine`) que de l'autre (`other`). */
+const closerTo = (xs: number[], mine: number, other: number) => xs.filter((x) => Math.abs(x - mine) < Math.abs(x - other)).length;
+const median = (xs: number[]): number => { const s = [...xs].sort((a, b) => a - b), m = Math.floor(s.length / 2); return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+/**
+ * Point de bascule d'un barème à un autre dans une suite de taux rangés par date d'arrivée : l'indice du premier taux du nouveau barème, ou null.
+ * Exemple : Airbnb est passé de 3 % (+ TVA) à la commission unique de 15,5 % (+ TVA). Une moyenne sur tout l'historique donnerait un taux qui n'a jamais existé.
+ * Le découpage retenu est celui qui colle le mieux aux deux médianes (somme des écarts absolus la plus faible) ; il n'est accepté que si les deux
+ * médianes diffèrent d'au moins `REGIME_GAP_PTS` points et que chaque côté compte au moins `REGIME_MIN_ROWS` réservations plus proches de sa médiane que de l'autre.
+ */
+export function regimeSplit(rates: number[]): number | null {
+  if (rates.length < 2 * REGIME_MIN_ROWS) return null;
+  let best: { k: number; cost: number } | null = null;
+  for (let k = REGIME_MIN_ROWS; k <= rates.length - REGIME_MIN_ROWS; k++) {
+    const l = rates.slice(0, k), r = rates.slice(k), ml = median(l), mr = median(r);
+    // chaque côté doit compter assez de taux réellement proches de SON barème (un ancien taux isolé ne fait pas un barème)
+    if (closerTo(l, ml, mr) < REGIME_MIN_ROWS || closerTo(r, mr, ml) < REGIME_MIN_ROWS) continue;
+    const cost = l.reduce((a, x) => a + Math.abs(x - ml), 0) + r.reduce((a, x) => a + Math.abs(x - mr), 0);
+    if (!best || cost < best.cost) best = { k, cost };
+  }
+  if (!best) return null;
+  return Math.abs(median(rates.slice(0, best.k)) - median(rates.slice(best.k))) * 100 >= REGIME_GAP_PTS ? best.k : null;
+}
 /**
  * Taux de commission réellement retenus par les plateformes, lus chez SuperHote (source de vérité des réservations).
  * Taux = total des lignes `host_fees` ÷ montant payé hors taxe de séjour, réduction payée par Airbnb réintégrée (`hostBaseCents` ; la commission ne porte pas sur la taxe de séjour).
  * Les lignes `host_fees` sont explicites (frais de plateforme, TVA hôte) : le versement n'est PAS utilisé comme contrôle, car il retire aussi d'autres montants
  * (sur Booking, environ 1 % de plus que total − taxe − commission). Seul un taux supérieur à `maxPct` (40 %) est jugé invraisemblable : la réservation est écartée et comptée (`excluded`).
+ * Si le barème a changé en cours d'historique (voir `regimeSplit`, réservations rangées par date d'arrivée : la date de création SuperHote d'un historique importé est celle de l'import, pas de la réservation), seul le barème le plus récent est retenu (séjours d'après la bascule réservés à l'ancien taux compris dans l'ancien) :
+ * c'est lui qui s'appliquera aux prochaines réservations. L'ancien est rendu à part (`previous`) pour l'expliquer au propriétaire.
  */
 export function observedCommission(rows: ShReservation[], maxPct = 40): Partial<Record<"AIRBNB" | "BOOKING", ObservedCommission>> {
   const out: Partial<Record<"AIRBNB" | "BOOKING", ObservedCommission>> = {};
+  const summary = (set: ShReservation[]) => {
+    const base = set.reduce((a, r) => a + hostBaseCents(r), 0), days = set.map((r) => r.checkIn).sort();
+    return { pct: Math.round((set.reduce((a, r) => a + r.hostFeesCents!, 0) / base) * 1000) / 10, n: set.length, from: days[0], to: days[days.length - 1] };
+  };
   for (const ch of ["AIRBNB", "BOOKING"] as const) {
     const live = rows.filter((r) => !r.canceled && r.channel === ch && (r.hostFeesCents ?? 0) > 0 && (r.totalCents ?? 0) > 0);
-    const ok = live.filter((r) => r.hostFeesCents! / hostBaseCents(r) <= maxPct / 100 && hostBaseCents(r) > 0);
-    const base = ok.reduce((a, r) => a + hostBaseCents(r), 0);
-    if (ok.length === 0 || base <= 0) continue;
-    const days = ok.map((r) => r.checkIn).sort();
-    out[ch] = { pct: Math.round((ok.reduce((a, r) => a + r.hostFeesCents!, 0) / base) * 1000) / 10, n: ok.length, from: days[0], to: days[days.length - 1], excluded: live.length - ok.length };
+    const ok = live.filter((r) => hostBaseCents(r) > 0 && r.hostFeesCents! / hostBaseCents(r) <= maxPct / 100)
+      .sort((a, b) => a.checkIn.localeCompare(b.checkIn) || a.id.localeCompare(b.id));
+    if (ok.length === 0) continue;
+    const rate = (r: ShReservation) => r.hostFeesCents! / hostBaseCents(r);
+    const k = regimeSplit(ok.map(rate));
+    if (k === null) { out[ch] = { ...summary(ok), excluded: live.length - ok.length }; continue; }
+    // Airbnb applique le barème en vigueur à la DATE DE RÉSERVATION : un séjour réservé avant la bascule mais qui a lieu après garde l'ancien taux.
+    // Rangés par date d'arrivée, ces séjours tombent du côté récent : ils rejoignent l'ancien barème au lieu de tirer le taux actuel vers le bas.
+    const mOld = median(ok.slice(0, k).map(rate)), mNew = median(ok.slice(k).map(rate));
+    const isNew = (r: ShReservation) => Math.abs(rate(r) - mNew) < Math.abs(rate(r) - mOld);
+    const current = ok.slice(k).filter(isNew), previous = [...ok.slice(0, k), ...ok.slice(k).filter((r) => !isNew(r))];
+    out[ch] = { ...summary(current), excluded: live.length - ok.length, previous: summary(previous) };
   }
   return out;
 }

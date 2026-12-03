@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { channelHints, compareReservations, comparePriceSeries, lastPage, listOf, mapCalendar, mapPlatform, mapRental, mapReservation, observedCommission, observedPaymentFee, ShapeError, unwrap } from "./superhote-map";
+import { channelHints, compareReservations, comparePriceSeries, lastPage, listOf, mapCalendar, mapPlatform, mapRental, mapReservation, observedCommission, observedPaymentFee, regimeSplit, ShapeError, unwrap } from "./superhote-map";
 
 const resa = (o: any = {}) => ({ id: "901", external_id: "HM123", rental_id: "12345", platform_name: "Airbnb.com", status_label: "CONFIRMED", canceled_at: null, checkin: "2026-12-03", checkout: "2026-12-06", nights: 3, ...o });
 
@@ -172,6 +172,66 @@ describe("taux de commission relevé chez SuperHote", () => {
   it("ignore annulées, sans frais, sans total et canaux hors Airbnb/Booking", () => {
     const rows = [mapReservation(money({ canceled_at: "2026-11-01T00:00:00Z" }))!, mapReservation(money({ id: "3", host_fees: [] }))!, mapReservation(money({ id: "4", total_price: null }))!, mapReservation(money({ id: "5", platform_name: "Direct" }))!, mapReservation(resa({ id: "6" }))!];
     expect(observedCommission(rows)).toEqual({});
+  });
+  describe("changement de barème (Airbnb : 3 % partagé → 15,5 % unique, TVA comprise)", () => {
+    // base 350 € hors taxe : 3,6 % = 12,60 € ; 18,6 % = 65,10 €
+    const stay = (i: number, fee: number, checkin: string, o: any = {}) => mapReservation(money({ id: `80${i}`, checkin, checkout: checkin, host_fees: [{ type: "host_platform_commission", total: fee }], ...o }))!;
+    const day = (i: number) => `2025-${String(1 + (i % 12)).padStart(2, "0")}-${String(1 + Math.floor(i / 12)).padStart(2, "0")}`;
+    const old = Array.from({ length: 30 }, (_, i) => stay(i, 12.6, `2024-${String(1 + (i % 12)).padStart(2, "0")}-${String(10 + Math.floor(i / 12)).padStart(2, "0")}`));
+    const now = Array.from({ length: 17 }, (_, i) => stay(100 + i, 65.1, `2026-${String(1 + (i % 11)).padStart(2, "0")}-${String(10 + Math.floor(i / 11)).padStart(2, "0")}`));
+    it("ne retient que le barème actuel au lieu d'une moyenne qui n'a jamais existé", () => {
+      const r = observedCommission([...now, ...old]).AIRBNB!;
+      expect(r.pct).toBe(18.6);
+      expect(r).toMatchObject({ n: 17, from: "2026-01-10", to: "2026-11-10", excluded: 0 });
+      expect(r.previous).toEqual({ pct: 3.6, n: 30, from: "2024-01-10", to: "2024-12-11" });
+    });
+    it("tolère quelques taux dispersés autour de chaque barème", () => {
+      const noisy = [...old.slice(0, 10), stay(200, 22.75, "2024-03-15"), ...now.slice(0, 10), stay(201, 59.5, "2026-12-01")];
+      const r = observedCommission(noisy).AIRBNB!;
+      expect(r.previous?.n).toBe(11);
+      expect(r.n).toBe(11);
+      expect(r.pct).toBe(18.5); // (10 × 65,10 + 59,50) ÷ 3 850 = 18,45 %
+    });
+    it("séjours réservés avant la bascule mais qui ont lieu après : rangés dans l'ancien barème", () => {
+      const late = [stay(400, 12.6, "2026-01-02"), stay(401, 12.6, "2026-01-20"), stay(402, 12.6, "2026-02-14"), stay(403, 12.6, "2026-03-05")];
+      const r = observedCommission([...old, ...now, ...late]).AIRBNB!;
+      expect(r.pct).toBe(18.6);
+      expect(r.n).toBe(17);
+      expect(r.previous).toEqual({ pct: 3.6, n: 34, from: "2024-01-10", to: "2026-03-05" });
+    });
+    it("trois barèmes successifs : seul le dernier est retenu", () => {
+      const ten = Array.from({ length: 10 }, (_, i) => stay(500 + i, 35, `2023-${String(1 + i).padStart(2, "0")}-01`));
+      const r = observedCommission([...ten, ...old.slice(0, 10), ...now.slice(0, 10)]).AIRBNB!;
+      expect(r.pct).toBe(18.6);
+      expect(r.n).toBe(10);
+    });
+    it("Booking.com sans changement de barème : taux pondéré, pas d'ancien barème", () => {
+      const bk = Array.from({ length: 12 }, (_, i) => stay(600 + i, [52.5, 56, 59.5][i % 3], day(i), { platform_name: "Booking.com" }));
+      const r = observedCommission(bk).BOOKING!;
+      expect(r.pct).toBe(16);
+      expect(r.previous).toBeUndefined();
+    });
+    it("aller-retour A → B → A : le barème le plus récent (retour à A) est retenu", () => {
+      const r = observedCommission([...old.slice(0, 5), ...now.slice(0, 5).map((x, i) => ({ ...x, checkIn: `2024-08-0${i + 1}` })), ...old.slice(20, 25).map((x, i) => ({ ...x, checkIn: `2024-12-2${i}` }))]).AIRBNB!;
+      expect(r).toMatchObject({ pct: 3.6, n: 5 });
+      expect(r.previous?.n).toBe(10);
+    });
+    it("une variation ordinaire (< 5 points) n'est pas un changement de barème", () => {
+      const mixed = Array.from({ length: 10 }, (_, i) => stay(300 + i, i < 5 ? 59.5 : 65.1, day(i)));
+      const r = observedCommission(mixed).AIRBNB!;
+      expect(r.n).toBe(10);
+      expect(r.previous).toBeUndefined();
+    });
+    it("moins de 3 réservations d'un côté : pas de découpage", () => {
+      const r = observedCommission([...old.slice(0, 10), now[0], now[1]]).AIRBNB!;
+      expect(r.n).toBe(12);
+      expect(r.previous).toBeUndefined();
+    });
+  });
+  it("regimeSplit : indice du premier taux du nouveau barème", () => {
+    expect(regimeSplit([0.036, 0.035, 0.037, 0.036, 0.186, 0.185, 0.187])).toBe(4);
+    expect(regimeSplit([0.17, 0.18, 0.175, 0.178, 0.172, 0.18])).toBeNull();
+    expect(regimeSplit([0.036, 0.186])).toBeNull();
   });
   it("sépare Airbnb et Booking", () => {
     const r = observedCommission([mapReservation(money())!, mapReservation(money({ id: "7", platform_name: "Booking.com" }))!]);

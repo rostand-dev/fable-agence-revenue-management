@@ -6,6 +6,7 @@ import { fixedMonthly, modelFromAnswers, parseNum, touristTaxPct, variablePerNig
 import { breakEvenNights, breakEvenPriceCents, hardFloorCents, missingEconomics, NIGHTS_PER_MONTH, strategyFloorCents } from "@/lib/engine/economics";
 import { CHANNEL_LABEL, type Channel, type EconomicModel } from "@/lib/engine/types";
 import { euro } from "@/lib/format";
+import type { ObservedCommission } from "@/lib/integrations/superhote-map";
 import { Avatar } from "./Avatar";
 import { Icon } from "./Icon";
 import { useDelayed, useFocusBack } from "./pending";
@@ -23,7 +24,7 @@ export type CostHints = {
   /** Frais de paiement Booking.com relevés chez SuperHote (écart de versement), null = inconnus */
   observedFeeSh: { pct: number; n: number; from: string; to: string } | null;
   /** Taux relevés chez SuperHote, source de vérité, avec la période des séjours utilisés */
-  observedSh: Record<string, { pct: number; n: number; from: string; to: string; excluded: number }>;
+  observedSh: Record<string, ObservedCommission>;
   nightsSold: number | null; monthsCovered: number | null; avgStay: number | null;
   minPriceCents: number | null;
 };
@@ -33,6 +34,7 @@ const frDate = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.sl
 /** Suggestion de commission : SuperHote d'abord (avec sa période), sinon PriceLabs signalé comme plus approximatif. */
 function commissionSuggest(sh: CostHints["observedSh"][string] | undefined, pl: CostHints["observed"][string] | undefined): { label: string; value: string } | undefined {
   const plural = (n: number) => `réservation${n > 1 ? "s" : ""}`;
+  if (sh?.previous) return { label: `Reprendre ${fr(sh.pct, 1)} % — barème actuel, relevé sur ${sh.n} ${plural(sh.n)} SuperHote depuis le ${frDate(sh.from)}`, value: fr(sh.pct, 1) };
   if (sh) return { label: `Reprendre ${fr(sh.pct, 1)} % — relevé sur ${sh.n} ${plural(sh.n)} SuperHote, séjours du ${frDate(sh.from)} au ${frDate(sh.to)}`, value: fr(sh.pct, 1) };
   if (pl) return { label: `Reprendre ${fr(pl.pct, 1)} % — relevé sur ${pl.n} ${plural(pl.n)} via PriceLabs (moins fiable que SuperHote)`, value: fr(pl.pct, 1) };
   return undefined;
@@ -213,6 +215,7 @@ export function CostWizard({ propertyId, propertyName, initial, hints, startAt, 
             <Field k="bookingPct" label="Commission Booking.com" unit="%" provKey="bookingPct" suggest={commissionSuggest(hints.observedSh.BOOKING, hints.observed.BOOKING)} />
             <Field k="bookingFeePct" label="Frais de paiement Booking.com" unit="%" help="Seulement si Booking.com encaisse pour vous. Sinon, laissez vide." suggest={hints.observedFeeSh ? { label: `Reprendre ${fr(hints.observedFeeSh.pct, 1)} % — écart de versement relevé sur ${hints.observedFeeSh.n} réservation${hints.observedFeeSh.n > 1 ? "s" : ""} Booking.com SuperHote, séjours du ${frDate(hints.observedFeeSh.from)} au ${frDate(hints.observedFeeSh.to)}`, value: fr(hints.observedFeeSh.pct, 1) } : undefined} />
           </div>
+          {Object.entries(hints.observedSh).filter(([, v]) => v.previous).map(([ch, v]) => <p key={`${ch}-prev`} className="kpi-note">{CHANNEL_LABEL[ch as Channel] ?? ch} a changé de barème : {v.previous!.n} réservation{v.previous!.n > 1 ? "s" : ""} à l'ancien taux ({fr(v.previous!.pct, 1)} %, séjours du {frDate(v.previous!.from)} au {frDate(v.previous!.to)}) ne {v.previous!.n > 1 ? "sont" : "est"} plus représentative{v.previous!.n > 1 ? "s" : ""} et {v.previous!.n > 1 ? "sont écartées" : "est écartée"}.</p>)}
           {Object.entries(hints.observedSh).filter(([, v]) => v.excluded > 0).map(([ch, v]) => <p key={ch} className="kpi-note">{CHANNEL_LABEL[ch as Channel] ?? ch} : {v.excluded} réservation{v.excluded > 1 ? "s" : ""} SuperHote écartée{v.excluded > 1 ? "s" : ""} du calcul, car {v.excluded > 1 ? "leur" : "son"} taux serait invraisemblable (plus de 40 %).</p>)}
           {hints.observedSh.BOOKING ? <p className="kpi-note">Le taux SuperHote de Booking.com est la commission seule : les frais de paiement sont relevés à part, dans leur champ.</p> : hints.observed.BOOKING && <p className="kpi-note">Le taux relevé via PriceLabs sur Booking.com peut déjà contenir les frais de paiement : dans ce cas, laissez le champ « frais de paiement » vide.</p>}
         </>)}
