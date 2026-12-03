@@ -32,14 +32,14 @@ test("Validations : les planchers périmés d'un logement actif se revalident", 
   await page.goto(`/logements/${id}/validations`);
   await expect(page.getByRole("heading", { level: 1, name: "Validations avant activation" })).toBeVisible();
   await expect(page.getByTestId("validation-floors")).toContainText("à valider de nouveau");
-  await expect(page.getByText("Planchers en lecture seule")).toHaveCount(0);
+  await expect(page.getByText("Planchers pas encore validables")).toHaveCount(0);
   const bouton = page.getByRole("button", { name: "Valider de nouveau les planchers" });
   await expect(bouton).toBeVisible();
   await expectNoHorizontalOverflow(page, "/validations logement actif périmé");
   await page.screenshot({ path: `test-results/validations-actif-${info.project.name}-avant.png`, fullPage: true });
 
   await bouton.click();
-  await expect(page.getByTestId("validation-floors")).toContainText("validés");
+  await expect(page.getByTestId("validation-floors")).toContainText(/^\s*validés/);
   await expect(page.getByTestId("validation-floors")).not.toContainText("à valider de nouveau");
   await expectNoHorizontalOverflow(page, "/validations logement actif revalidé");
   await page.screenshot({ path: `test-results/validations-actif-${info.project.name}-apres.png`, fullPage: true });
@@ -48,8 +48,8 @@ test("Validations : les planchers périmés d'un logement actif se revalident", 
   const q = await (await page.request.get(`/api/v1/properties/${id}/quality`)).json();
   expect(q.status).toBe("ACTIVE");
   expect(q.blockers).not.toContain("floors");
-  const apres = await (await page.request.get(`/api/v1/properties/${id}/validations`)).json();
+  expect((await (await page.request.get(`/api/v1/properties/${id}/validations`)).json()).floors.status).toBe("OK");
+  // une empreinte qui n'est pas celle de la grille courante reste refusée (409)
   expect((await page.request.post(`/api/v1/properties/${id}/validations/floors`, { data: { fingerprint: "0".repeat(32) } })).status()).toBe(409);
-  expect(apres.fingerprint).toBeTruthy();
   expect(errors).toEqual([]);
 });

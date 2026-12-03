@@ -120,6 +120,7 @@ describe("validations avant activation (US-024)", () => {
     const st = (await db.select().from(schema.properties).where(eq(schema.properties.id, id)))[0].status;
     expect(st).toBe("ACTIVE");
     expect(r[0].status).toBe("fulfilled");
+    expect(await rows(a, id, "FLOORS")).toHaveLength(3); // les deux premières et celle faite pendant l'activation
     expect(r[1].status).toBe("fulfilled"); // avant ou après l'activation, la validation passe : les planchers se revalident aussi sur un logement actif
   });
   it("coûts modifiés pendant la validation : la grille périmée est refusée ou la validation devient périmée, jamais valide à tort", async () => {

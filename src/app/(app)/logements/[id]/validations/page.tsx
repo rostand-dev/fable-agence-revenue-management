@@ -40,10 +40,10 @@ export default async function Validations({ params }: { params: Promise<{ id: st
       <p style={{ margin: "0 0 16px" }}><Link className="btn btn-ghost btn-sm" href={`/logements/${id}/qualite`}><Icon name="back" />Retour à la checklist</Link></p>
       <div className="page-head">
         <h1>Validations avant activation</h1>
-        <p>Trois conditions précèdent le passage à « Actif » : {minDays === 0 ? "l'observation lancée (aucun délai minimum configuré)" : `une observation d'au moins ${minDays} jour${minDays > 1 ? "s" : ""}`}, des planchers validés par une personne et un échantillon de réservations rapproché.</p>
+        {v.status === "ACTIVE" ? <p>Ce logement est actif. Si les coûts ou les commissions changent, les planchers sont à valider de nouveau ici ; le rapprochement et les relevés restent modifiables.</p> : <p>Trois conditions précèdent le passage à « Actif » : {minDays === 0 ? "l'observation lancée (aucun délai minimum configuré)" : `une observation d'au moins ${minDays} jour${minDays > 1 ? "s" : ""}`}, des planchers validés par une personne et un échantillon de réservations rapproché.</p>}
       </div>
       <RightsNotice need="property.manage" />
-      {!editable && <Banner role="tech" title={v.isDemo ? "Validations en lecture seule" : "Planchers en lecture seule"} style={{ marginBottom: 16 }}>{v.isDemo ? "Un logement de démonstration ne se valide pas." : "Les planchers se valident une fois l'observation lancée. Les relevés et les remboursements restent modifiables."}</Banner>}
+      {!editable && <Banner role="tech" title={v.isDemo ? "Validations en lecture seule" : "Planchers pas encore validables"} style={{ marginBottom: 16 }}>{v.isDemo ? "Un logement de démonstration ne se valide pas." : "Les planchers se valident une fois l'observation lancée. Les relevés et les remboursements restent modifiables."}</Banner>}
 
       <section aria-labelledby="va-shadow">
         <h2 id="va-shadow">Observation</h2>
