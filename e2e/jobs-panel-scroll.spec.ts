@@ -88,3 +88,28 @@ test("Bandeau des tâches : mode poche (téléphone)", async ({ page }, info) =>
   await expect(page.getByTestId("tache")).toHaveCount(2);
   for (const y of [0, 150]) await check(page, `poche, défilement ${y}`, y, true);
 });
+
+const jobsH = (page: Page) => page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--jobs-h")) || 0);
+
+test("Bandeau des tâches : la hauteur est publiée, et les éléments collants de la page se placent sous lui", async ({ page }, info) => {
+  test.skip(!!info.project.use.isMobile, "barre d'outils du Glossaire collante dès 1024 px : projet bureau seulement");
+  await start(page, info, true);
+  await seed(["PRICELABS_SYNC", "REPORT"]);
+  await page.goto("/glossaire");
+  await expect(page.getByTestId("tache")).toHaveCount(2);
+  const panel = page.getByTestId("taches-panneau");
+  const h = (await panel.boundingBox())!.height;
+  expect(Math.abs((await jobsH(page)) - h), "--jobs-h suit la hauteur réelle du bandeau (à 1 px près)").toBeLessThanOrEqual(1);
+  await page.evaluate(() => window.scrollTo(0, 400));
+  await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBeGreaterThan(100);
+  const g = await page.evaluate(() => {
+    const tools = document.querySelector<HTMLElement>(".gloss-tools")!.getBoundingClientRect();
+    const p = document.querySelector<HTMLElement>("[data-testid=taches-panneau]")!.getBoundingClientRect();
+    return { toolsTop: tools.top, panelBottom: p.bottom };
+  });
+  expect(g.toolsTop, JSON.stringify(g)).toBeGreaterThanOrEqual(g.panelBottom - 1);
+  // fin des tâches (annoncée et vue) : le bandeau disparaît, la hauteur retombe à 0
+  await sql("update background_jobs set status = 'SUCCEEDED', message = 'ok', finished_at = now(), seen_at = now() where tenant_id = $1", [tenant]);
+  await expect(page.getByTestId("tache")).toHaveCount(0, { timeout: 30_000 });
+  expect(await jobsH(page)).toBe(0);
+});

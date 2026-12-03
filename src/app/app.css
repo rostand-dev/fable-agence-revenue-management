@@ -150,7 +150,7 @@ a.cal-day:focus-visible, a.cal-day[aria-current="date"] { outline: 2px solid var
 
 /* ===================== glossaire ===================== */
 .gloss-tools { display: grid; gap: 12px; margin-bottom: 8px; padding: 4px 0 8px; }
-@media (min-width: 1024px) { .gloss-tools { position: sticky; top: calc(var(--topbar-h, 0px) + var(--nav-h, 0px) + var(--crumbs-h, 0px)); z-index: 5; padding-top: 12px; background: var(--space-900); } }
+@media (min-width: 1024px) { .gloss-tools { position: sticky; top: calc(var(--topbar-h, 0px) + var(--nav-h, 0px) + var(--crumbs-h, 0px) + var(--jobs-h, 0px)); z-index: 5; padding-top: 12px; background: var(--space-900); } }
 .gloss-search { position: relative; }
 .gloss-search input { padding-left: 40px; }
 .gloss-search-icon { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--faint); display: grid; pointer-events: none; }
@@ -737,7 +737,7 @@ html[data-splash="on"] .splash { display: block; }
 .opt-scope { display: contents; }
 .opt-scope[data-optimistic] .opt-out { display: none !important; }
 .opt-outcome:empty { position: absolute; }
-.opt-outcome { scroll-margin: 150px 0 140px; }
+.opt-outcome { scroll-margin: calc(150px + var(--jobs-h, 0px)) 0 140px; }
 .opt-outcome p { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0; }
 .opt-wait { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--quiet); }
 .decision .opt-outcome p { margin-bottom: 12px; min-height: 88px; align-content: center; }
