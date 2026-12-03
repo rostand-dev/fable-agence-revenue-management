@@ -37,7 +37,9 @@ test("Validations : les planchers périmés d'un logement actif se revalident", 
   await expect(bouton).toBeVisible();
   await expectNoHorizontalOverflow(page, "/validations logement actif périmé");
   // espacements : le bouton ne colle pas au champ commentaire, ni le champ à la dernière carte de la grille
-  const champ = await page.getByLabel("Commentaire (facultatif)").boundingBox(), btn = await bouton.boundingBox(), derniere = await page.getByTestId("floor-AIRBNB").boundingBox();
+  const champ = await page.getByLabel("Commentaire (facultatif)").boundingBox();
+  const btn = await bouton.boundingBox();
+  const derniere = await page.locator('[data-testid^="floor-"]:not([data-testid="floor-seasons"])').last().boundingBox(); // dernière carte, quel que soit le nombre de canaux
   expect(btn!.y - (champ!.y + champ!.height)).toBeGreaterThanOrEqual(12);
   expect(champ!.y - (derniere!.y + derniere!.height)).toBeGreaterThanOrEqual(16);
   await page.screenshot({ path: `test-results/validations-actif-${info.project.name}-avant.png`, fullPage: true });
@@ -46,6 +48,9 @@ test("Validations : les planchers périmés d'un logement actif se revalident", 
   await bouton.click();
   await expect(page.getByTestId("validation-floors")).toContainText(/^\s*validés/);
   await expect(page.getByTestId("validation-floors")).not.toContainText("à valider de nouveau");
+  await expect(page.getByText("Planchers validés.")).toBeVisible(); // toast de succès, même si le formulaire a disparu
+  // le focus clavier n'est pas perdu avec le bouton retiré
+  await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).not.toBe("BODY");
   // validation en succès : le bouton et le champ commentaire disparaissent
   await expect(page.getByRole("button", { name: /Valider (de nouveau )?(ces|les) planchers/ })).toHaveCount(0);
   await expect(page.getByLabel("Commentaire (facultatif)")).toHaveCount(0);
@@ -59,5 +64,12 @@ test("Validations : les planchers périmés d'un logement actif se revalident", 
   expect((await (await page.request.get(`/api/v1/properties/${id}/validations`)).json()).floors.status).toBe("OK");
   // une empreinte qui n'est pas celle de la grille courante reste refusée (409)
   expect((await page.request.post(`/api/v1/properties/${id}/validations/floors`, { data: { fingerprint: "0".repeat(32) } })).status()).toBe(409);
+  // nouveau changement de coûts : les planchers redeviennent « à valider de nouveau » et le formulaire revient, vide
+  const c2 = new Client({ connectionString: process.env.DATABASE_URL }); await c2.connect();
+  try { await c2.query("update properties set economics = $2::jsonb where id = $1", [id, JSON.stringify({ ...ECON, cleaningCostCents: 4600 })]); } finally { await c2.end(); }
+  await page.reload();
+  await expect(page.getByTestId("validation-floors")).toContainText("à valider de nouveau");
+  await expect(page.getByRole("button", { name: "Valider de nouveau les planchers" })).toBeVisible();
+  await expect(page.getByLabel("Commentaire (facultatif)")).toHaveValue("");
   expect(errors).toEqual([]);
 });
