@@ -36,11 +36,19 @@ test("Validations : les planchers périmés d'un logement actif se revalident", 
   const bouton = page.getByRole("button", { name: "Valider de nouveau les planchers" });
   await expect(bouton).toBeVisible();
   await expectNoHorizontalOverflow(page, "/validations logement actif périmé");
+  // espacements : le bouton ne colle pas au champ commentaire, ni le champ à la dernière carte de la grille
+  const champ = await page.getByLabel("Commentaire (facultatif)").boundingBox(), btn = await bouton.boundingBox(), derniere = await page.getByTestId("floor-AIRBNB").boundingBox();
+  expect(btn!.y - (champ!.y + champ!.height)).toBeGreaterThanOrEqual(12);
+  expect(champ!.y - (derniere!.y + derniere!.height)).toBeGreaterThanOrEqual(16);
   await page.screenshot({ path: `test-results/validations-actif-${info.project.name}-avant.png`, fullPage: true });
 
+  await page.getByLabel("Commentaire (facultatif)").fill("Coûts de ménage mis à jour");
   await bouton.click();
   await expect(page.getByTestId("validation-floors")).toContainText(/^\s*validés/);
   await expect(page.getByTestId("validation-floors")).not.toContainText("à valider de nouveau");
+  // validation en succès : le bouton et le champ commentaire disparaissent
+  await expect(page.getByRole("button", { name: /Valider (de nouveau )?(ces|les) planchers/ })).toHaveCount(0);
+  await expect(page.getByLabel("Commentaire (facultatif)")).toHaveCount(0);
   await expectNoHorizontalOverflow(page, "/validations logement actif revalidé");
   await page.screenshot({ path: `test-results/validations-actif-${info.project.name}-apres.png`, fullPage: true });
 

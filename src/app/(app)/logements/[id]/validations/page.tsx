@@ -72,10 +72,11 @@ export default async function Validations({ params }: { params: Promise<{ id: st
                 </div>
               ))}
             </div>
-            {editable && (
-              <ActionForm need="property.manage" action={validateFloorsAction} hidden={{ propertyId: id, fingerprint: v.fingerprint ?? "" }}>
+            {/* Formulaire (commentaire + bouton) seulement tant qu'il y a quelque chose à valider : une validation en succès le retire, et il revient si les coûts changent (état « à valider de nouveau »). */}
+            {editable && v.floors.status !== "OK" && (
+              <ActionForm need="property.manage" action={validateFloorsAction} hidden={{ propertyId: id, fingerprint: v.fingerprint ?? "" }} className="stack" style={{ marginTop: 20, gap: 16 }}>
                 {field("note", "Commentaire (facultatif)", { type: "text", maxLength: 300, autoComplete: "off" })}
-                <Submit icon="check" pendingLabel="Validation…">{v.floors.status === "OK" || v.floors.status === "STALE" ? "Valider de nouveau les planchers" : "Valider ces planchers"}</Submit>
+                <Submit icon="check" pendingLabel="Validation…" style={{ justifySelf: "start" }}>{v.floors.status === "STALE" ? "Valider de nouveau les planchers" : "Valider ces planchers"}</Submit>
               </ActionForm>
             )}
           </>
