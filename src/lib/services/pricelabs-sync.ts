@@ -7,7 +7,7 @@ import type { EconomicModel, Strategy } from "../engine/types";
 import { horizon, priceLabsFor, PriceLabsError } from "../integrations/pricelabs";
 import { listingDrift, runConnectionCheck, type ConnectionReport } from "../integrations/pricelabs-check";
 import { mapChannel, mapMarket, mapPrices, mapReservations, type ChannelOverride } from "../integrations/pricelabs-map";
-import { channelHints, compareReservations, comparePriceSeries, observedCommission as shObservedCommission, observedPaymentFee } from "../integrations/superhote-map";
+import { channelHints, compareReservations, comparePriceSeries, observedCommission as shObservedCommission, observedPaymentFee, observedTouristTax } from "../integrations/superhote-map";
 import { decryptSecret, encryptSecret, secretHint } from "../secret";
 import { shReservations } from "../integrations/superhote-reservations";
 import { replaceReservations } from "./reservations-store";
@@ -144,7 +144,7 @@ export async function syncPriceLabs(tenantId: string, propertyId: string, opts: 
   const freeNights = days.filter((d) => d.state === "FREE").length;
   const priceSource: "SUPERHOTE" | "PRICELABS" = pricesFromSuperhote > 0 && pricesFromSuperhote >= freeNights / 2 ? "SUPERHOTE" : "PRICELABS";
   const shLastSync = !sh ? null : sh.ok
-    ? { ok: true, at: sh.at, reservations: sh.reservations.filter((r) => !r.canceled).length, nights: sh.calendar.length, autoChannels: Object.keys(hints).length, priceCheck: comparePriceSeries(sh.calendar, days.map((d) => ({ date: d.date, state: d.state, sentPriceCents: d.recommendedPriceCents ?? null }))), observedCommission: shObservedCommission(sh.reservations), observedPaymentFee: observedPaymentFee(sh.reservations), reservationCheck: compareReservations(sh.reservations, resaRows as any[], { from: h.histFrom, to: h.histTo }) }
+    ? { ok: true, at: sh.at, reservations: sh.reservations.filter((r) => !r.canceled).length, nights: sh.calendar.length, autoChannels: Object.keys(hints).length, priceCheck: comparePriceSeries(sh.calendar, days.map((d) => ({ date: d.date, state: d.state, sentPriceCents: d.recommendedPriceCents ?? null }))), observedCommission: shObservedCommission(sh.reservations), observedPaymentFee: observedPaymentFee(sh.reservations), observedTouristTax: observedTouristTax(sh.reservations, todayISO(new Date(sh.at))), reservationCheck: compareReservations(sh.reservations, resaRows as any[], { from: h.histFrom, to: h.histTo }) }
     : { ok: false, at: sh.at, error: sh.error };
   const bedrooms = p.bedrooms ?? listing.bedrooms;
   const mk = mapMarket(market, bedrooms, days);

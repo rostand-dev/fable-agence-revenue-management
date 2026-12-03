@@ -24,7 +24,9 @@ export function Economie({ user, p, input, today, model, strat, names, miss }: F
             [<Term key="m1" id="menage">Frais de ménage facturés</Term>, <Money key="1" cents={model.cleaningFeeChargedCents} />, true], ["Coût du ménage", <Money key="2" cents={model.cleaningCostCents} />, true], ["Coût du linge", <Money key="3" cents={model.linenCostCents} />, true],
             [<Term key="m2" id="couts-variables">Coûts variables par nuit</Term>, <Money key="4" cents={model.nightlyVariableCostCents} />, true],
             [<><Term id="plancher-absolu">Seuil de dérangement</Term> · par nuit (plancher absolu)</>, <Money key="5" cents={model.hardContributionPerNightCents} />, true], [<><Term id="charges-fixes">Charges fixes</Term> à couvrir · par nuit vendue (<Term id="plancher-strategique">plancher stratégique</Term>)</>, <Money key="6" cents={model.strategyContributionPerNightCents} />, true], [<><Term id="objectif-nuit">Objectif</Term> · par nuit vendue</>, <Money key="7" cents={model.targetContributionPerNightCents} />, true],
-            ["Taxe de séjour dans les montants", model.touristTaxPct === null || model.touristTaxPct === undefined ? <Vq key="t">inconnue : le revenu net affiché l'inclut</Vq> : `${String(model.touristTaxPct).replace(".", ",")} % retirés de chaque réservation`],
+            ["Taxe de séjour dans les montants", model.touristTaxPct === null || model.touristTaxPct === undefined ? <Vq key="t">inconnue : le revenu net affiché l'inclut</Vq>
+              : model.touristTaxPctByChannel && Object.keys(model.touristTaxPctByChannel).length ? `${(Object.entries(model.touristTaxPctByChannel) as [Channel, number][]).map(([c, v]) => `${CHANNEL_LABEL[c]} ${String(v).replace(".", ",")} %`).join(" · ")} · autres ${String(model.touristTaxPct).replace(".", ",")} %, retirés quand la taxe d'une réservation n'est pas connue`
+              : `${String(model.touristTaxPct).replace(".", ",")} % retirés de chaque réservation`],
             ["Origine", model.origin === "DEMO" ? "Valeurs de démonstration, à remplacer" : "Déclarées par vous, pas à pas"],
           ]} />
           {miss.length === 0 && (

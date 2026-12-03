@@ -6,7 +6,8 @@ import type { Channel, EconomicModel } from "./types";
  */
 export type CostAnswers = {
   airbnbPct?: string; bookingPct?: string; bookingFeePct?: string;
-  taxMode?: "calc" | "direct" | "none"; taxYear?: string; grossYear?: string; taxPct?: string;
+  /** `channels` : un taux par plateforme (mesuré par Inès, modifiable) ; `max` : un seul taux, le plus haut des deux. */
+  taxMode?: "calc" | "direct" | "none" | "channels" | "max"; taxYear?: string; grossYear?: string; taxPct?: string; taxAirbnb?: string; taxBooking?: string;
   cleaningFee?: string; cleaningCost?: string;
   linenMode?: "included" | "self" | "service" | ""; linenCost?: string;
   /** « included » : l'énergie, l'eau et les consommables sont déjà dans les charges du mois ; le coût par nuit est alors un zéro déclaré. */
@@ -53,9 +54,29 @@ export function variablePerNight(a: CostAnswers): number | null {
 /** Part de taxe de séjour dans le montant payé par le voyageur, en %. « Aucune » est un zéro déclaré. */
 export function touristTaxPct(a: CostAnswers): number | null {
   if (a.taxMode === "none") return 0;
+  if (a.taxMode === "channels" || a.taxMode === "max") {
+    const xs = Object.values(touristTaxPctByChannel({ ...a, taxMode: "channels" }) ?? {});
+    return xs.length ? Math.max(...xs) : null;
+  }
   if (a.taxMode === "direct") return parseNum(a.taxPct);
   const t = parseNum(a.taxYear), g = parseNum(a.grossYear);
   return t !== null && g ? Math.round((t / g) * 1000) / 10 : null;
+}
+
+/** Taux par canal saisis (choix « un taux par plateforme » seulement) ; null hors de ce choix. Un canal vide est absent. */
+export function touristTaxPctByChannel(a: CostAnswers): Partial<Record<"AIRBNB" | "BOOKING", number>> | null {
+  if (a.taxMode !== "channels") return null;
+  const out: Partial<Record<"AIRBNB" | "BOOKING", number>> = {};
+  const ab = parseNum(a.taxAirbnb), bk = parseNum(a.taxBooking);
+  if (ab !== null && ab >= 0) out.AIRBNB = ab;
+  if (bk !== null && bk >= 0) out.BOOKING = bk;
+  return out;
+}
+
+/** Part de taxe de séjour applicable à un canal : son taux propre s'il en a un, sinon le taux commun. */
+export function taxPctFor(model: Pick<EconomicModel, "touristTaxPct" | "touristTaxPctByChannel"> | null | undefined, channel: string): number | null {
+  const own = model?.touristTaxPctByChannel?.[channel as "AIRBNB" | "BOOKING"];
+  return own ?? model?.touristTaxPct ?? null;
 }
 
 const LABELS: Record<string, string> = {
@@ -79,7 +100,7 @@ export function modelFromAnswers(a: CostAnswers): EconomicModel {
     linenCostCents: a.linenMode === "included" ? 0 : cents(parseNum(a.linenCost)),
     nightlyVariableCostCents: v === null ? null : Math.round(v * 100),
     hardContributionPerNightCents: cents(hard), strategyContributionPerNightCents: strategy === null ? null : Math.round(strategy * 100), targetContributionPerNightCents: target === null ? null : Math.round(target * 100),
-    origin: "DECLARED", touristTaxPct: touristTaxPct(a), provisional: (a.provisional ?? []).filter((k) => LABELS[k] && !(k === "variable" && a.nightMode === "included") && !(k === "hard" && a.hardMode === "none")).map((k) => LABELS[k]), answers: a,
+    origin: "DECLARED", touristTaxPct: touristTaxPct(a), ...(() => { const byCh = touristTaxPctByChannel(a); return byCh && Object.keys(byCh).length ? { touristTaxPctByChannel: byCh } : {}; })(), provisional: (a.provisional ?? []).filter((k) => LABELS[k] && !(k === "variable" && a.nightMode === "included") && !(k === "hard" && a.hardMode === "none")).map((k) => LABELS[k]), answers: a,
   };
 }
 
@@ -93,6 +114,26 @@ export function answersFromModel(m: EconomicModel | null | undefined): CostAnswe
     airbnbPct: n(ch("AIRBNB")?.commissionPct), bookingPct: n(ch("BOOKING")?.commissionPct), bookingFeePct: ch("BOOKING") ? n(ch("BOOKING")!.paymentFeePct) : "",
     cleaningFee: e(m?.cleaningFeeChargedCents), cleaningCost: e(m?.cleaningCostCents), linenMode: m?.linenCostCents === 0 ? "included" : m?.linenCostCents ? "service" : "", linenCost: m?.linenCostCents ? e(m.linenCostCents) : "",
     nightMode: m?.nightlyVariableCostCents !== null && m?.nightlyVariableCostCents !== undefined ? "direct" : "calc", variableDirect: e(m?.nightlyVariableCostCents), hard: e(m?.hardContributionPerNightCents), provisional: [],
-    taxMode: m?.touristTaxPct === 0 ? "none" : m?.touristTaxPct ? "direct" : "calc", taxPct: m?.touristTaxPct ? n(m.touristTaxPct) : "",
+    ...(m?.touristTaxPctByChannel && Object.keys(m.touristTaxPctByChannel).length
+      ? { taxMode: "channels" as const, taxAirbnb: n(m.touristTaxPctByChannel.AIRBNB), taxBooking: n(m.touristTaxPctByChannel.BOOKING) }
+      : { taxMode: m?.touristTaxPct === 0 ? "none" as const : m?.touristTaxPct ? "direct" as const : "calc" as const, taxPct: m?.touristTaxPct ? n(m.touristTaxPct) : "" }),
   };
+}
+
+/** Part mesurée par Inès pour un canal (sous-ensemble de `ObservedTouristTax`). */
+type TaxMeasure = { pct: number };
+/**
+ * Mesure d'Inès proposée à l'affichage de l'étape 2 du parcours (jamais avant : une sauvegarde depuis une autre étape n'enregistre rien que le propriétaire n'ait vu).
+ * Seulement si rien n'a encore été choisi (choix par défaut « statistiques » laissé vide) : « un taux par plateforme » est présélectionné, valeurs
+ * mesurées reprises et modifiables. Un choix déjà fait, ou un champ vidé exprès, n'est jamais repris ; la mesure reste proposée par « Reprendre ».
+ * Une part nulle sur un canal alors que l'autre est taxé n'est pas reprise (taxe absente de l'API plutôt que vraiment nulle) : le canal prend le taux commun.
+ */
+export function withTaxMeasure(a: CostAnswers, observed: Partial<Record<string, TaxMeasure>> | undefined): CostAnswers {
+  const ab = observed?.AIRBNB, bk = observed?.BOOKING;
+  if (!ab && !bk) return a;
+  const untouched = (a.taxMode ?? "calc") === "calc" && !a.taxYear && !a.grossYear;
+  if (!untouched) return a;
+  const taxed = (ab?.pct ?? 0) > 0 || (bk?.pct ?? 0) > 0;
+  const keep = (o: TaxMeasure | undefined) => (o && (o.pct > 0 || !taxed) ? String(Math.round(o.pct * 10) / 10).replace(".", ",") : "");
+  return { ...a, taxMode: "channels", taxAirbnb: keep(ab), taxBooking: keep(bk) };
 }

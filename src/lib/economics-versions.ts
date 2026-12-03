@@ -29,6 +29,7 @@ export function diffEconomics(prev: EconomicModel | null | undefined, next: Econ
   const seasonText = (x?: { label: string; from: string; to: string; strategyContributionPerNightCents: number }) => (x ? `« ${x.label} » ${x.from} → ${x.to} : ${fmtEuro(x.strategyContributionPerNightCents)} par nuit` : null);
   for (const id of new Set([...ps.keys(), ...ns.keys()])) push(`seasons.${id}`, `Saison « ${(ns.get(id) ?? ps.get(id))!.label} »`, seasonText(ps.get(id)), seasonText(ns.get(id)));
   push("touristTaxPct", "Taxe de séjour dans les montants", fmtPct(prev?.touristTaxPct), fmtPct(next.touristTaxPct));
+  for (const c of ["AIRBNB", "BOOKING"] as const) push(`touristTaxPctByChannel.${c}`, `Taxe de séjour ${CHANNEL_LABEL[c]}`, fmtPct(prev?.touristTaxPctByChannel?.[c]), fmtPct(next.touristTaxPctByChannel?.[c]));
   // l'origine ne se compare que si on la connaissait : jamais d'« avant » inventé
   if (prev?.origin && prev.origin !== next.origin) push("origin", "Origine des valeurs", prev.origin === "DEMO" ? "démonstration" : "déclarées", next.origin === "DEMO" ? "démonstration" : "déclarées");
   return out;

@@ -56,4 +56,15 @@ describe("réservations SuperHote → modèle de l'application", () => {
   it("nuits absentes : déduites des dates", () => {
     expect(shReservations([mapReservation(raw({ id: "4", nights: 0, total_price: 200 }))!], null)[0].nights).toBe(3);
   });
+  it("taxe de séjour inconnue : la part déclarée pour le canal est retirée en repli ; connue, la taxe réelle prime", () => {
+    const unknown = mapReservation(raw({ id: "70000020", platform_name: "Booking.com", total_price: 500, host_payout: 400, host_fees: [{ type: "host_platform_commission", total: 80 }] }))!;
+    expect(unknown.cityTaxCents).toBeNull();
+    const model = { touristTaxPct: 6, touristTaxPctByChannel: { AIRBNB: 3, BOOKING: 6 }, channels: {} } as unknown as EconomicModel;
+    expect(shReservations([unknown], model)[0].grossRoomCents).toBe(47000);
+    expect(shReservations([unknown], null)[0].grossRoomCents).toBe(50000);
+    // ancien modèle (un seul taux, sans taux par canal) : comportement d'avant, rien n'est retiré
+    expect(shReservations([unknown], { touristTaxPct: 6, channels: {} } as unknown as EconomicModel)[0].grossRoomCents).toBe(50000);
+    // taxe connue (40 €) : le taux déclaré n'intervient pas
+    expect(shReservations([booking()], model)[0].grossRoomCents).toBe(shReservations([booking()], null)[0].grossRoomCents);
+  });
 });
