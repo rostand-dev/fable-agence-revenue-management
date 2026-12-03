@@ -25,7 +25,8 @@ export default async function Validations({ params }: { params: Promise<{ id: st
   const { id } = await params;
   let v, q, st;
   try { [v, q, st] = await Promise.all([getValidations(user.tenantId, id), getQuality(user.tenantId, id), getStatements(user.tenantId, id)]); } catch (e) { if (e instanceof PortfolioError) notFound(); throw e; }
-  const editable = !v.isDemo && v.status === "SHADOW";
+  // Planchers : validables en observation, et revalidables sur un logement actif (un changement de coûts les périme).
+  const editable = !v.isDemo && (v.status === "SHADOW" || v.status === "ACTIVE");
   const shadow = q.items.find((i) => i.key === "shadow")!;
   const minDays = q.minDays;
   const byChannel = new Map<string, typeof v.grid>();
@@ -42,7 +43,7 @@ export default async function Validations({ params }: { params: Promise<{ id: st
         <p>Trois conditions précèdent le passage à « Actif » : {minDays === 0 ? "l'observation lancée (aucun délai minimum configuré)" : `une observation d'au moins ${minDays} jour${minDays > 1 ? "s" : ""}`}, des planchers validés par une personne et un échantillon de réservations rapproché.</p>
       </div>
       <RightsNotice need="property.manage" />
-      {!editable && <Banner role="tech" title={v.isDemo ? "Validations en lecture seule" : "Planchers en lecture seule"} style={{ marginBottom: 16 }}>{v.isDemo ? "Un logement de démonstration ne se valide pas." : `${v.status === "ACTIVE" ? "Ce logement est déjà actif." : "Les planchers se valident une fois l'observation lancée."} Les relevés et les remboursements restent modifiables.`}</Banner>}
+      {!editable && <Banner role="tech" title={v.isDemo ? "Validations en lecture seule" : "Planchers en lecture seule"} style={{ marginBottom: 16 }}>{v.isDemo ? "Un logement de démonstration ne se valide pas." : "Les planchers se valident une fois l'observation lancée. Les relevés et les remboursements restent modifiables."}</Banner>}
 
       <section aria-labelledby="va-shadow">
         <h2 id="va-shadow">Observation</h2>
@@ -74,7 +75,7 @@ export default async function Validations({ params }: { params: Promise<{ id: st
             {editable && (
               <ActionForm need="property.manage" action={validateFloorsAction} hidden={{ propertyId: id, fingerprint: v.fingerprint ?? "" }}>
                 {field("note", "Commentaire (facultatif)", { type: "text", maxLength: 300, autoComplete: "off" })}
-                <Submit icon="check" pendingLabel="Validation…">{v.floors.status === "OK" ? "Valider de nouveau les planchers" : "Valider ces planchers"}</Submit>
+                <Submit icon="check" pendingLabel="Validation…">{v.floors.status === "OK" || v.floors.status === "STALE" ? "Valider de nouveau les planchers" : "Valider ces planchers"}</Submit>
               </ActionForm>
             )}
           </>

@@ -56,10 +56,14 @@ export async function getValidations(tenantId: string, propertyId: string): Prom
   return { name: p.name, status: p.status, isDemo: p.isDemo, floors: g.floors, fingerprint: g.fingerprint, grid, reconciliation: g.reconciliation, reconciliationDetail: g.reconciliationDetail, bookingCollection: isBookingCollection(p.bookingCollection) ? p.bookingCollection : null };
 }
 
-/** Les validations se font pendant l'observation d'un vrai logement, jamais sur une démonstration ni pendant la création. */
-function assertValidatable(p: typeof properties.$inferSelect) {
+/**
+ * Les planchers se valident pendant l'observation d'un vrai logement, jamais sur une démonstration ni pendant la création.
+ * Ils se revalident aussi une fois le logement actif : un changement de coûts ou de commissions les périme, et sans cette possibilité
+ * rien ne permettrait de les revalider.
+ */
+function assertFloorsValidatable(p: typeof properties.$inferSelect) {
   if (p.isDemo) throw new PortfolioError("INVALID", "Un logement de démonstration ne se valide pas.");
-  if (p.status !== "SHADOW") throw new PortfolioError("INVALID", p.status === "ACTIVE" ? "Ce logement est déjà actif." : "Les validations se font une fois l'observation lancée.");
+  if (p.status !== "SHADOW" && p.status !== "ACTIVE") throw new PortfolioError("INVALID", "Les validations se font une fois l'observation lancée.");
 }
 
 /**
@@ -72,14 +76,14 @@ export async function validateFloors(u: PortfolioActor, propertyId: string, seen
   await db.transaction(async (tx) => {
     const [p] = await tx.select().from(properties).where(and(eq(properties.id, propertyId), eq(properties.tenantId, u.tenantId))).for("update");
     if (!p) throw new PortfolioError("NOT_FOUND", "Logement introuvable.");
-    assertValidatable(p);
+    assertFloorsValidatable(p);
     const econ = p.economics as EconomicModel;
     const fp = floorFingerprint(econ);
     if (!fp) throw new PortfolioError("INVALID", "Les planchers ne peuvent pas être validés : le modèle économique est incomplet.");
     if (typeof seenFingerprint !== "string" || seenFingerprint !== fp) throw new PortfolioError("CONFLICT", "Les planchers ont changé depuis l'affichage : rechargez la page et relisez la grille avant de valider.");
     const grid = seasonalFloorGrid(econ, [...FLOOR_LOS]);
     await tx.insert(av).values({ id: newId("val"), tenantId: u.tenantId, propertyId: p.id, kind: "FLOORS", fingerprint: fp, payload: { grid }, validatedBy: u.id, validatedByName: u.name, note: n || null, createdAt: new Date() }); // horodatage pris sous verrou : « la dernière » est bien la dernière
-    await recordAudit(tx, { tenantId: u.tenantId, actor: userActor(u.id), type: "property.floors_validated", entity: "Property", entityId: p.id, summary: `${u.name} valide les planchers de ${p.name} (${grid.length} combinaisons canal × durée).`, payload: { fingerprint: fp, economicsVersion: p.economicsVersion, cells: grid.length } });
+    await recordAudit(tx, { tenantId: u.tenantId, actor: userActor(u.id), type: "property.floors_validated", entity: "Property", entityId: p.id, summary: `${u.name} ${p.status === "ACTIVE" ? "revalide, sur un logement actif," : "valide"} les planchers de ${p.name} (${grid.length} combinaisons canal × durée).`, payload: { fingerprint: fp, economicsVersion: p.economicsVersion, cells: grid.length, propertyStatus: p.status } });
   });
 }
 

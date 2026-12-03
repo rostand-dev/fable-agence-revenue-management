@@ -80,13 +80,32 @@ describe("validations avant activation (US-024)", () => {
     await activateProperty(a.actor, ok);
     expect((await db.select().from(schema.properties).where(eq(schema.properties.id, ok)))[0].status).toBe("ACTIVE");
   });
-  it("statuts et espaces : ni création, ni démonstration, ni logement actif, ni autre espace", async () => {
+  it("logement actif : des coûts modifiés périment les planchers, qui se revalident (tracé), sans rouvrir l'activation", async () => {
+    const id = await shadow(a, "Actif à revalider");
+    await validateFloors(a.actor, id, fp(), "avant activation");
+    await attestFromStatements(a.actor, id);
+    await activateProperty(a.actor, id);
+    const changed = { ...ECON, cleaningCostCents: 4500 };
+    await db.update(schema.properties).set({ economics: changed as never }).where(eq(schema.properties.id, id));
+    const stale = await getValidations(a.tenantId, id);
+    expect(stale.status).toBe("ACTIVE");
+    expect(stale.floors.status).toBe("STALE");
+    expect(await code(validateFloors(a.actor, id, fp(), ""))).toMatch(/^CONFLICT/); // l'empreinte vue doit être celle de la grille courante
+    await validateFloors(a.actor, id, fp(changed), "après changement de coûts");
+    expect((await getValidations(a.tenantId, id)).floors.status).toBe("OK");
+    expect(await rows(a, id, "FLOORS")).toHaveLength(2);
+    expect((await getQuality(a.tenantId, id)).blockers).not.toContain("floors");
+    const ev = (await events(a, "property.floors_validated")).filter((e) => e.entityId === id);
+    expect(ev).toHaveLength(2);
+    expect(ev.some((e) => (e.payload as { propertyStatus?: string }).propertyStatus === "ACTIVE" && /revalide/.test(e.summary))).toBe(true);
+    expect((await db.select().from(schema.properties).where(eq(schema.properties.id, id)))[0].status).toBe("ACTIVE");
+    expect(await code(validateFloors(b.actor, id, fp(changed), ""))).toMatch(/^NOT_FOUND/);
+  });
+  it("statuts et espaces : ni création, ni démonstration, ni autre espace", async () => {
     const { id: onb } = await createProperty(a.actor, { name: "En création", city: "Lille", kind: "T2" });
     expect(await code(validateFloors(a.actor, onb, fp(), ""))).toMatch(/^INVALID: Les validations se font une fois l'observation/);
     const demo = await shadow(a, "Démo"); await db.update(schema.properties).set({ isDemo: true }).where(eq(schema.properties.id, demo));
     expect(await code(validateFloors(a.actor, demo, fp(), ""))).toMatch(/démonstration/);
-    const act = await shadow(a, "Déjà actif"); await db.update(schema.properties).set({ status: "ACTIVE" }).where(eq(schema.properties.id, act));
-    expect(await code(validateFloors(a.actor, act, fp(), ""))).toMatch(/déjà actif/);
     const id = await shadow(a, "Autre espace");
     expect(await code(validateFloors(b.actor, id, fp(), ""))).toMatch(/^NOT_FOUND/);
     expect(await code(getValidations(b.tenantId, id) as Promise<unknown>)).toMatch(/^NOT_FOUND/);
@@ -101,7 +120,7 @@ describe("validations avant activation (US-024)", () => {
     const st = (await db.select().from(schema.properties).where(eq(schema.properties.id, id)))[0].status;
     expect(st).toBe("ACTIVE");
     expect(r[0].status).toBe("fulfilled");
-    if (r[1].status === "rejected") expect(String(r[1].reason.message)).toMatch(/déjà actif/);
+    expect(r[1].status).toBe("fulfilled"); // avant ou après l'activation, la validation passe : les planchers se revalident aussi sur un logement actif
   });
   it("coûts modifiés pendant la validation : la grille périmée est refusée ou la validation devient périmée, jamais valide à tort", async () => {
     const id = await shadow(a, "Course coûts");
