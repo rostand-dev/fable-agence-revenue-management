@@ -757,7 +757,14 @@ html[data-splash="on"] .splash { display: block; }
 @media (prefers-reduced-motion: reduce) { .write-bar span { width: 100%; animation: write-pulse 1.8s ease-in-out infinite !important; animation-duration: 1.8s !important; } }
 
 /* Tâches en arrière-plan : bandeau de progression en tête de la page, collé sous les en-têtes quand on défile. Il prend sa place dans la page : il ne recouvre ni bouton ni barre d'action. */
-.jobs-panel { position: sticky; top: calc(var(--topbar-h, 0px) + var(--nav-h, 0px) + var(--crumbs-h, 0px)); z-index: 15; display: flex; flex-direction: column; gap: 8px; padding: 10px 16px; background: rgb(11 14 26 / 97%); border-bottom: 1px solid var(--line); }
+.jobs-panel { position: sticky; top: calc(var(--topbar-h, 0px) + var(--nav-h, 0px) + var(--crumbs-h, 0px)); z-index: 15; display: flex; flex-direction: column; gap: 8px; padding: 10px 16px; background: rgb(11 14 26 / 97%); border-bottom: 1px solid var(--line);
+  /* plusieurs tâches à la fois : le bandeau garde une part de l'écran et défile en lui-même, la page reste lisible dessous */
+  max-height: 38dvh; overflow-y: auto; overscroll-behavior: contain; }
+/* Le bandeau est rendu par le layout, donc avant la barre de titre dans le DOM. Sa place visuelle est sous les bandeaux collants de la page
+   (titre, rangée tablette, fil d'Ariane) : sans cela, `sticky` le décale vers le bas dès le haut de page et il les recouvre. */
+.nav-page > .topbar { order: -3; }
+.nav-page > .navbar { order: -2; }
+.nav-page > .crumbs { order: -1; }
 .job-card { padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 12px; background: rgb(18 22 38); }
 .job-title { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 14px; }
 .job-bar { height: 6px; border-radius: 99px; background: var(--line); overflow: hidden; }
