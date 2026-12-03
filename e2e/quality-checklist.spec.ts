@@ -67,6 +67,7 @@ test("Checklist de qualité : activation bloquée tant que le mapping n'est pas 
   await expectNoHorizontalOverflow(page, "/validations");
   await page.getByRole("button", { name: "Valider ces planchers" }).click();
   await expect(page.getByTestId("validation-floors")).toContainText("validés");
+  await expect(page.getByRole("button", { name: "Valider ces planchers" })).toHaveCount(0); // plus rien à valider : le formulaire a disparu
   // encaissement Booking.com : non déclaré, puis choisi, conservé au rechargement, modifiable
   const booking = page.getByTestId("booking-collection");
   await expect(page.getByTestId("booking-collection-state")).toContainText("non déclaré");
