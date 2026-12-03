@@ -72,7 +72,7 @@ export async function resolveRouting(tenantId: string, agentId: AgentId | string
 
   const r = route({
     profile, manualModel: manual, manualProvider: manual ? manualProviderOf(manual, keys) : null, ownerProviders: new Set(keys.keys()), ownerModels,
-    models: rows.filter((m) => m.provider === "anthropic" || m.provider === "openai" || m.provider === "mistral").map((m) => ({ modelId: m.modelId, provider: m.provider as ProviderKey, tier: m.tier as "eco" | "intermediaire" | "premium", routable: routableVerdict({ ...m, lifecycle: m.lifecycle as Lifecycle }, book.has(m.modelId), now).routable })),
+    models: rows.filter((m) => isProviderKey(m.provider)).map((m) => ({ modelId: m.modelId, provider: m.provider as ProviderKey, tier: m.tier as "eco" | "intermediaire" | "premium", routable: routableVerdict({ ...m, lifecycle: m.lifecycle as Lifecycle }, book.has(m.modelId), now).routable })),
     qualifications, priceBook: book, latencyMs, defaultModel: serverDefaultModel(), capRemainingUsd,
   });
   const targets: GatewayTarget[] = r.targets.map((x) => ({ provider: providerByKey(x.provider), apiKey: keys.get(x.provider)!.apiKey, model: x.modelId, source: "utilisateur" as const }));

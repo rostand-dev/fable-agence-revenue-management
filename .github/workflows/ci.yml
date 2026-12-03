@@ -136,6 +136,8 @@ jobs:
       ANTHROPIC_API_BASE: http://127.0.0.1:4011
       OPENAI_API_BASE: http://127.0.0.1:4011
       MISTRAL_API_BASE: http://127.0.0.1:4011/mistral
+      # Agnes AI (compatible OpenAI) : même faux serveur, sous /agnes ; il n'expose pas de liste des modèles, comme l'API réelle documentée, pour tester le sondage.
+      AGNES_API_BASE: http://127.0.0.1:4011/agnes
       # Clé factice enregistrée comme clé Anthropic du propriétaire du compte de démo (le serveur ne détient aucune clé de modèle) ; acceptée seulement parce que ANTHROPIC_API_BASE est local.
       DEMO_ACCOUNT_LLM_KEY: ci-fake-llm-key-0123456789
       # Le compte de démo de la CI joue l'exploitant : il peut valider un prix et lancer un test de modèle.

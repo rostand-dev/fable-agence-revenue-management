@@ -7,9 +7,10 @@
 import { and, desc, eq, inArray, ne } from "drizzle-orm";
 import { db, newId, schema } from "@/db";
 import { decryptSecret } from "../secret";
-import { CATALOG, type ProviderKey } from "./catalog";
+import { CATALOG, PROVIDERS, type ProviderKey } from "./catalog";
+import { listAgnesModels } from "../agents/agnes";
 import { applyListing, PARSERS } from "./availability";
-import { mistralBase, pricesUrl } from "./config";
+import { agnesBase, mistralBase, pricesUrl } from "./config";
 import { decidePrice, parseLitellmPrices, parsePriceOverrides, samePrice, type PriceEntry } from "./prices";
 import { invalidatePriceBook, latestValidated, snapshotToPrice } from "./pricebook";
 
@@ -75,9 +76,11 @@ export async function syncPrices(deps: SyncDeps = {}): Promise<SyncStats["prices
   for (const m of CATALOG) {
    try {
     const override = overrides.get(m.modelId), fromFile = facts.get(m.modelId)?.price;
-    const observed = override ?? fromFile;
+    // prix officiel relevé dans le catalogue (fournisseur absent du fichier LiteLLM) : en dernier recours seulement
+    const official = m.officialPrice ? { inputPerMtok: m.officialPrice.input, outputPerMtok: m.officialPrice.output, long: null } : undefined;
+    const observed = override ?? fromFile ?? official;
     if (!observed) { stats.missing.push(m.modelId); continue; }
-    const source = override ? "OVERRIDE" : "LITELLM";
+    const source = override ? "OVERRIDE" : fromFile ? "LITELLM" : "OFFICIEL";
     const decision = decidePrice(current.get(m.modelId) ?? null, observed);
     if (decision === "KEEP") {
       stats.unchanged.push(m.modelId);
@@ -85,8 +88,10 @@ export async function syncPrices(deps: SyncDeps = {}): Promise<SyncStats["prices
       await db.update(schema.llmPriceSnapshots).set({ status: "REJECTED", validatedAt: now, validatedBy: "system" }).where(and(eq(schema.llmPriceSnapshots.modelId, m.modelId), eq(schema.llmPriceSnapshots.status, "PENDING")));
       continue;
     }
-    if (decision === "RECORD" || source === "OVERRIDE") {
-      // première observation, ou surcharge posée par l'exploitant : appliquée directement
+    // fichier injoignable : un prix officiel ne remplace jamais un prix déjà validé (peut-être venu du fichier), il ne sert qu'à la première observation
+    if (source === "OFFICIEL" && stats.source === "indisponible" && decision !== "RECORD") { stats.unchanged.push(m.modelId); continue; }
+    if (decision === "RECORD" || source !== "LITELLM") {
+      // première observation, surcharge posée par l'exploitant ou prix officiel revu en PR : appliqué directement
       await db.update(schema.llmPriceSnapshots).set({ status: "REJECTED", validatedAt: now, validatedBy: "system" }).where(and(eq(schema.llmPriceSnapshots.modelId, m.modelId), eq(schema.llmPriceSnapshots.status, "PENDING")));
       await db.insert(schema.llmPriceSnapshots).values({ id: newId("llmp"), modelId: m.modelId, ...priceCols(observed), source, status: "VALIDATED", observedAt: now, validatedAt: now, validatedBy: "system" });
       (source === "OVERRIDE" ? stats.overridden : stats.recorded).push(m.modelId);
@@ -121,11 +126,13 @@ export async function syncPrices(deps: SyncDeps = {}): Promise<SyncStats["prices
 
 const providerBase = (p: ProviderKey, env: Env): string =>
   p === "anthropic" ? (env.ANTHROPIC_API_BASE || "https://api.anthropic.com").replace(/\/$/, "")
-  : p === "openai" ? (env.OPENAI_API_BASE || "https://api.openai.com").replace(/\/$/, "") : mistralBase(env);
+  : p === "openai" ? (env.OPENAI_API_BASE || "https://api.openai.com").replace(/\/$/, "") : p === "mistral" ? mistralBase(env) : agnesBase(env);
 
 /** Liste officielle COMPLÈTE des modèles d'un fournisseur avec une clé. Lève une erreur si la lecture est incomplète : jamais de liste partielle. */
 export async function fetchProviderModels(provider: ProviderKey, apiKey: string, deps: SyncDeps = {}) {
   const f = deps.fetchImpl ?? fetch, base = providerBase(provider, deps.env ?? process.env);
+  // Agnes : liste officielle si elle existe, sinon sondage des modèles du catalogue (complet ou en erreur, jamais partiel)
+  if (provider === "agnes") return (await listAgnesModels(apiKey, { fetchImpl: f, env: deps.env })).map((m) => ({ modelId: m.id, aliases: [], lifecycle: "ACTIVE" as const, deprecatedAt: null, retiresAt: null, maxInputTokens: null, maxOutputTokens: null, supportsJson: null }));
   const headers: Record<string, string> = provider === "anthropic" ? { "x-api-key": apiKey, "anthropic-version": "2023-06-01", accept: "application/json" } : { authorization: "Bearer " + apiKey, accept: "application/json" };
   if (provider !== "anthropic") return PARSERS[provider](await getJson(f, base + "/v1/models", { headers }, 15_000));
   const all: ReturnType<typeof PARSERS.anthropic> = [];
@@ -157,7 +164,7 @@ export async function recordAvailability(provider: ProviderKey, listed: Awaited<
 
 /** Clés de propriétaires enregistrées, par fournisseur (au plus 3 par fournisseur : une clé révoquée ne bloque pas la lecture). */
 export async function storedKeys(): Promise<Partial<Record<ProviderKey, string[]>>> {
-  const rows = await db.select({ provider: schema.llmCredentials.provider, enc: schema.llmCredentials.apiKeyEnc }).from(schema.llmCredentials).where(inArray(schema.llmCredentials.provider, ["anthropic", "openai", "mistral"])).orderBy(desc(schema.llmCredentials.updatedAt)).limit(30);
+  const rows = await db.select({ provider: schema.llmCredentials.provider, enc: schema.llmCredentials.apiKeyEnc }).from(schema.llmCredentials).where(inArray(schema.llmCredentials.provider, [...PROVIDERS])).orderBy(desc(schema.llmCredentials.updatedAt)).limit(30);
   const out: Partial<Record<ProviderKey, string[]>> = {};
   for (const r of rows) {
     const p = r.provider as ProviderKey;
@@ -174,7 +181,7 @@ export async function storedKeys(): Promise<Partial<Record<ProviderKey, string[]
 export async function syncAvailability(deps: SyncDeps = {}): Promise<SyncStats["availability"]> {
   const now = deps.now ?? new Date(), keys = await (deps.keys ?? storedKeys)();
   const out: SyncStats["availability"] = {};
-  for (const provider of ["anthropic", "openai", "mistral"] as ProviderKey[]) {
+  for (const provider of PROVIDERS) {
     const list = keys[provider] ?? [];
     if (list.length === 0) continue;
     const lists: Awaited<ReturnType<typeof fetchProviderModels>>[] = [];

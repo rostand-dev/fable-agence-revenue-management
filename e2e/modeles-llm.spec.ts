@@ -29,7 +29,9 @@ test("Catalogue : les modèles, leur état et la synthèse, sans débordement", 
   await expect(page.getByRole("heading", { level: 1, name: "Catalogue des modèles" })).toBeVisible();
   // modèles du catalogue : un par fournisseur, état lisible, synthèse
   const liste = page.getByTestId("liste-modeles");
-  await expect(liste.locator("article")).toHaveCount(5);
+  await expect(liste.locator("article")).toHaveCount(8);
+  // Agnes AI : 3 modèles, prix officiel connu ; sans clé Agnes sur le compte de démo, ils ne sont pas proposés au routeur
+  for (const id of ["agnes-3.0-flash", "agnes-3.0-pro", "agnes-2.5-pro"]) await expect(page.getByTestId(`model-${id}`)).toContainText("Agnes AI");
   await expect(page.getByTestId("model-claude-haiku-5-5")).toContainText("Claude Haiku 5.5");
   await expect(page.getByTestId("modeles-synthese")).toContainText("non disponible");
   await expect(page.getByTestId("model-gpt-6-luna")).toHaveAttribute("data-state", /indisponible|deprecie|prix_a_verifier/);

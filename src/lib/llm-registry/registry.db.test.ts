@@ -41,14 +41,18 @@ const reset = async () => { await db.delete(schema.llmPriceSnapshots); await db.
 describe("registre LLM : prix (base réelle)", () => {
   beforeEach(reset);
 
-  it("première synchronisation : le catalogue et les 5 prix sont enregistrés, validés", async () => {
+  it("première synchronisation : le catalogue et ses 8 prix (5 du fichier, 3 officiels Agnes) sont enregistrés, validés", async () => {
     const { f } = fakeFetch({ prices: () => json(litellm()) });
     await seedCatalog();
     const s = await syncPrices(deps(f));
     expect(s.source).toBe("litellm");
-    expect(s.recorded.sort()).toEqual(["claude-haiku-5-5", "claude-sonnet-5-5", "gpt-6-luna", "gpt-6.1-terra", "mistral-small-2603"]);
+    expect(s.recorded.sort()).toEqual(["agnes-2.5-pro", "agnes-3.0-flash", "agnes-3.0-pro", "claude-haiku-5-5", "claude-sonnet-5-5", "gpt-6-luna", "gpt-6.1-terra", "mistral-small-2603"]);
+    expect(s.missing).toEqual([]);
     const book = await loadPriceBook();
-    expect(book.size).toBe(5);
+    expect(book.size).toBe(8);
+    expect(book.get("agnes-3.0-flash")!.price).toMatchObject({ inputPerMtok: 0.05, outputPerMtok: 0.15 });
+    const agnes = await db.select().from(schema.llmPriceSnapshots).where(eq(schema.llmPriceSnapshots.modelId, "agnes-2.5-pro"));
+    expect(agnes.map((r) => [r.source, r.status])).toEqual([["OFFICIEL", "VALIDATED"]]);
     expect(book.get("claude-haiku-5-5")!.price).toEqual({ inputPerMtok: 0.1, outputPerMtok: 0.5, long: { thresholdTokens: 100000, inputPerMtok: 0.5, outputPerMtok: 2.5 } });
     // tailles et JSON structuré du fichier reprises dans le registre
     const [h] = await db.select().from(schema.llmModels).where(eq(schema.llmModels.modelId, "claude-haiku-5-5"));
@@ -60,7 +64,7 @@ describe("registre LLM : prix (base réelle)", () => {
     await seedCatalog(); await syncPrices(deps(f));
     const before = (await db.select().from(schema.llmPriceSnapshots)).length;
     const s = await syncPrices(deps(f));
-    expect(s.unchanged).toHaveLength(5);
+    expect(s.unchanged).toHaveLength(8);
     expect(s.recorded).toHaveLength(0);
     expect((await db.select().from(schema.llmPriceSnapshots)).length).toBe(before);
   });
@@ -114,6 +118,18 @@ describe("registre LLM : prix (base réelle)", () => {
     expect((await loadPriceBook()).get("gpt-6-luna")!.price).toMatchObject({ inputPerMtok: 0.1, outputPerMtok: 0.5 });
   });
 
+  it("Agnes : le prix officiel du catalogue ne sert qu'en dernier recours (une surcharge ou le fichier LiteLLM passent avant)", async () => {
+    await seedCatalog();
+    await syncPrices(deps(fakeFetch({ prices: () => json(litellm()) }).f));
+    const s = await syncPrices(deps(fakeFetch({ prices: () => json(litellm()) }).f, { env: { LLM_PRICE_OVERRIDES: '{"agnes-3.0-flash":{"input":0.07,"output":0.2}}' } }));
+    expect(s.overridden).toEqual(["agnes-3.0-flash"]);
+    expect((await loadPriceBook()).get("agnes-3.0-flash")!.price).toMatchObject({ inputPerMtok: 0.07, outputPerMtok: 0.2 });
+    // le jour où LiteLLM publie le modèle, son prix est pris (et un écart avec le prix validé est signalé, pas appliqué)
+    const s2 = await syncPrices(deps(fakeFetch({ prices: () => json(litellm({ "agnes/agnes-3.0-pro": { input_cost_per_token: 2e-7, output_cost_per_token: 6e-7 } })) }).f));
+    expect(s2.flagged).toContain("agnes-3.0-pro");
+    expect((await loadPriceBook()).get("agnes-3.0-pro")!.price).toMatchObject({ inputPerMtok: 0.1, outputPerMtok: 0.3 });
+  });
+
   it("une surcharge posée par l'exploitant s'applique directement, sans validation, même si le prix change", async () => {
     await seedCatalog();
     await syncPrices(deps(fakeFetch({ prices: () => json(litellm()) }).f));
@@ -157,7 +173,8 @@ describe("registre LLM : prix (base réelle)", () => {
       const s = await syncPrices(deps(fakeFetch({ prices: h as any }).f));
       expect(s.source).toBe("indisponible");
       expect(s.error).toBeTruthy();
-      expect((await loadPriceBook()).size).toBe(5);
+      // 5 prix du fichier conservés, et les 3 prix officiels Agnes (qui ne dépendent pas du fichier)
+      expect((await loadPriceBook()).size).toBe(8);
     }
   });
 });
@@ -221,6 +238,44 @@ describe("registre LLM : disponibilité (base réelle)", () => {
     await refreshAvailabilityForKey("anthropic", "sk-ant-test-0123456789012345", deps(fakeFetch({ anthropic: () => list([["claude-haiku-5-5", "active"]]) }).f));
     expect((await db.select().from(schema.llmModels).where(eq(schema.llmModels.modelId, "claude-haiku-5-5")))[0].lifecycle).toBe("ACTIVE");
     await expect(refreshAvailabilityForKey("anthropic", "sk-ant-test-0123456789012345", deps(fakeFetch({ anthropic: () => { throw new Error("réseau"); } }).f))).resolves.toBeUndefined();
+  });
+
+  it("Agnes sans liste des modèles (404) : sondage des 3 modèles du catalogue, un modèle refusé (403) passe en ABSENT", async () => {
+    await seedCatalog();
+    const probed: { model: string; auth: string }[] = [];
+    const f = (async (url: string | URL, init?: RequestInit) => {
+      const u = String(url);
+      if (u.includes("model_prices")) return json(litellm());
+      if (u === "https://apihub.agnes-ai.com/v1/models") return new Response("{}", { status: 404 });
+      if (u === "https://apihub.agnes-ai.com/v1/chat/completions") {
+        const body = JSON.parse(String(init?.body));
+        probed.push({ model: body.model, auth: String((init?.headers as Record<string, string>).authorization) });
+        // la sonde ne contient aucune donnée : un « ping » synthétique, quelques jetons au plus
+        expect(body.messages).toEqual([{ role: "user", content: "ping" }]);
+        expect(body.max_tokens).toBeLessThanOrEqual(16);
+        return body.model === "agnes-2.5-pro" ? new Response("{}", { status: 403 }) : json({ choices: [{ message: { content: "pong" } }] });
+      }
+      return new Response("{}", { status: 404 });
+    }) as unknown as typeof fetch;
+    const s = await syncLlmRegistry(deps(f, { keys: async () => ({ agnes: ["agnes-cle-proprietaire-0123456789"] }) }));
+    expect(s.availability.agnes).toMatchObject({ ok: true, seen: ["agnes-3.0-flash", "agnes-3.0-pro"], absent: ["agnes-2.5-pro"] });
+    expect(probed.map((p) => p.model)).toEqual(["agnes-3.0-flash", "agnes-3.0-pro", "agnes-2.5-pro"]);
+    expect(new Set(probed.map((p) => p.auth))).toEqual(new Set(["Bearer agnes-cle-proprietaire-0123456789"]));
+    const lc = async (id: string) => (await db.select().from(schema.llmModels).where(eq(schema.llmModels.modelId, id)))[0].lifecycle;
+    expect(await lc("agnes-3.0-flash")).toBe("ACTIVE");
+    expect(await lc("agnes-2.5-pro")).toBe("ABSENT");
+  });
+
+  it("Agnes : une panne pendant le sondage (HTTP 500) ne déclare aucun modèle absent", async () => {
+    await seedCatalog();
+    const keys = async () => ({ agnes: ["agnes-cle-proprietaire-0123456789"] });
+    const ok = (async (url: string | URL) => String(url).endsWith("/v1/models") ? new Response("{}", { status: 404 }) : String(url).includes("model_prices") ? json(litellm()) : json({ choices: [] })) as unknown as typeof fetch;
+    await syncLlmRegistry(deps(ok, { keys }));
+    let n = 0;
+    const flaky = (async (url: string | URL) => String(url).endsWith("/v1/models") ? new Response("{}", { status: 404 }) : String(url).includes("model_prices") ? json(litellm()) : (n++ === 1 ? new Response("{}", { status: 500 }) : json({ choices: [] }))) as unknown as typeof fetch;
+    const s = await syncLlmRegistry(deps(flaky, { keys }));
+    expect(s.availability.agnes).toMatchObject({ ok: false });
+    for (const id of ["agnes-3.0-flash", "agnes-3.0-pro", "agnes-2.5-pro"]) expect((await db.select().from(schema.llmModels).where(eq(schema.llmModels.modelId, id)))[0].lifecycle).toBe("ACTIVE");
   });
 
   it("les clés enregistrées par les propriétaires sont lues (déchiffrées) pour la disponibilité, jamais une clé du serveur", async () => {

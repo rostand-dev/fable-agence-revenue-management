@@ -2,6 +2,7 @@ import { ActionScope } from "./pending";
 import Link from "next/link";
 import { refreshModelsAction, removeLlmKeyAction, saveLlmKeyAction } from "@/app/actions/llm";
 import { ActionForm, Submit } from "@/components/forms";
+import { Icon } from "@/components/Icon";
 import { Recap, State, Vq } from "@/components/ui";
 import type { LlmStatus } from "@/lib/agents/llm-config";
 import { PROVIDER_KEYS, PROVIDER_LABEL } from "@/lib/agents/owner-keys";
@@ -11,6 +12,19 @@ const WHERE: Record<(typeof PROVIDER_KEYS)[number], { site: string; steps: [stri
   anthropic: { site: "console.anthropic.com", steps: ["Ouvrez <strong>API keys</strong>.", "Cliquez sur <strong>Create key</strong>, donnez-lui un nom, puis copiez-la."] },
   openai: { site: "platform.openai.com", steps: ["Ouvrez <strong>API keys</strong> dans les réglages du projet.", "Cliquez sur <strong>Create new secret key</strong>, puis copiez-la."] },
   mistral: { site: "console.mistral.ai", steps: ["Ouvrez <strong>API keys</strong>.", "Cliquez sur <strong>Create new key</strong>, puis copiez-la."] },
+  agnes: { site: "platform.agnes-ai.com", steps: ["Ouvrez la page des <strong>clés API</strong> (API Keys).", "Créez une nouvelle clé, puis copiez-la."] },
+};
+
+/**
+ * Avertissements propres à un fournisseur, affichés avant la saisie de la clé : le propriétaire choisit en connaissance de cause.
+ * Agnes AI : d'après sa politique de confidentialité (relue le 03/12/2026), l'offre gratuite peut utiliser les échanges pour entraîner ses modèles,
+ * et les données sont traitées à Singapour, aux États-Unis et ailleurs.
+ */
+const WARNING: Partial<Record<(typeof PROVIDER_KEYS)[number], { title: string; body: string }>> = {
+  agnes: {
+    title: "Avant d'utiliser Agnes AI",
+    body: "Avec l'offre gratuite, vos échanges peuvent servir à entraîner leurs modèles (ce n'est pas le cas par défaut avec une offre payante). Les données sont traitées hors de l'Union européenne, notamment à Singapour et aux États-Unis. Les noms et coordonnées des voyageurs sont masqués avant chaque envoi.",
+  },
 };
 
 /**
@@ -35,6 +49,12 @@ export function LlmKeyPanel({ status }: { status: LlmStatus }) {
           return (
             <ActionScope as="section" key={p} data-provider={p} style={{ marginTop: i ? 20 : 0, paddingTop: i ? 16 : 0, borderTop: i ? "1px solid var(--line, rgba(128,128,128,.25))" : undefined }} aria-label={`Clé ${label}`}>
               <h4 style={{ margin: "0 0 8px", display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>{label} <State role={k ? "sain" : "neutre"}>{k ? "Votre clé" : "Pas de clé"}</State></h4>
+              {WARNING[p] && (
+                <div className="banner banner-attention" role="note" data-warning={p} style={{ margin: "0 0 12px" }}>
+                  <Icon name="alert" />
+                  <div><p className="banner-title">{WARNING[p]!.title}</p><p className="banner-body">{WARNING[p]!.body}</p></div>
+                </div>
+              )}
               <Recap rows={[
                 ["Clé", k ? k.keyHint : <Vq>aucune</Vq>, true],
                 ["Modèles disponibles", k ? String(k.models.length) : <Vq>saisissez votre clé pour les lister</Vq>, true],

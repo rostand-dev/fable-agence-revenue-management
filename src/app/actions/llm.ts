@@ -44,7 +44,7 @@ const audit = (tenantId: string, userId: string, type: AuditType, summary: strin
 
 const provider = (fd: FormData): ProviderKey => { const p = txt(fd, "provider") || "anthropic"; if (!isProviderKey(p)) throw new LlmError("Fournisseur inconnu."); return p; };
 const plural = (n: number, w: string) => `${n} ${w}${n > 1 ? "s" : ""}`;
-const CONSOLE: Record<ProviderKey, string> = { anthropic: "la console Anthropic", openai: "la plateforme OpenAI", mistral: "la console Mistral" };
+const CONSOLE: Record<ProviderKey, string> = { anthropic: "la console Anthropic", openai: "la plateforme OpenAI", mistral: "la console Mistral", agnes: "la plateforme Agnes AI" };
 
 /** Identifiants de modèles accessibles avec au moins une clé du propriétaire (un choix manuel doit toujours en faire partie). */
 const idsOf = (keys: Map<ProviderKey, OwnerKey>) => new Set([...keys.values()].flatMap((k) => k.models.map((m) => m.id)));
