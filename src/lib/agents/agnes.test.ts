@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AGNES_PROBE, listAgnesModels } from "./agnes";
+import { AGNES_PROBE, isAgnesTextModel, listAgnesModels } from "./agnes";
 
 const KEY = "agnes-cle-de-test-0123456789";
 const IDS = ["agnes-3.0-flash", "agnes-3.0-pro", "agnes-2.5-pro"];
@@ -21,7 +21,33 @@ const isList = (u: string) => u.endsWith("/v1/models");
 /** liste absente (404), puis une réponse par modèle sondé */
 const probe = (byModel: (model: string) => Response) => fake((u, b) => (isList(u) ? json({}, 404) : byModel(b.model)));
 
+// Liste réelle renvoyée par Agnes le 03/12/2026 (clé de test) : 13 modèles, texte, images, vidéo et modèle de décision mêlés.
+const REAL_LIST = { data: [
+  ["agnes-2.5-pro-alpha", "openai"], ["agnes-2.5-pro-theta", "openai"], ["agnes-video-2.5-flash", "openai"], ["agnes-3.0-flash", "openai"], ["agnes-image-2.1-flash", "openai"],
+  ["agnes-video-2.5", "openai"], ["agnes-image-2.0-flash", "openai"], ["agnes-2.5-flash", "openai"], ["agnes-3.0-pro", "openai"], ["agnes-2.5-pro", "openai"],
+  ["agnes-2.5-pro-beta", "openai"], ["agnes-image-2.5-flash", "openai"], ["agnes-sys1-1.0", "systemone"],
+].map(([id, t]) => ({ id, object: "model", created: 1626777600, owned_by: "custom", supported_endpoint_types: [t] })) };
+
+describe("isAgnesTextModel : seuls les modèles de texte sont proposés aux agents", () => {
+  it("sur la liste réelle : 7 modèles de texte, ni images, ni vidéo, ni modèle de décision", () => {
+    expect(REAL_LIST.data.filter(isAgnesTextModel).map((m) => m.id).sort()).toEqual(["agnes-2.5-flash", "agnes-2.5-pro", "agnes-2.5-pro-alpha", "agnes-2.5-pro-beta", "agnes-2.5-pro-theta", "agnes-3.0-flash", "agnes-3.0-pro"]);
+  });
+  it("refuse un modèle tiers, et un modèle dont le type d'appel n'est pas « openai »", () => {
+    expect(isAgnesTextModel({ id: "gpt-6-luna" })).toBe(false);
+    expect(isAgnesTextModel({ id: "agnes-4.0-flash", supported_endpoint_types: ["autre"] })).toBe(false);
+    expect(isAgnesTextModel({ id: "agnes-4.0-flash" })).toBe(true);
+  });
+});
+
 describe("listAgnesModels : liste officielle quand elle existe", () => {
+  it("liste réelle : 7 modèles de texte gardés, les 3 du catalogue y figurent", async () => {
+    const { f } = fake(() => json(REAL_LIST));
+    const r = await listAgnesModels(KEY, deps(f));
+    expect(r.source).toBe("liste");
+    expect(r.models).toHaveLength(7);
+    for (const id of IDS) expect(r.models.map((m) => m.id)).toContain(id);
+  });
+
   it("lit la liste (forme OpenAI), ne garde que les modèles Agnes, ne sonde rien ; aucune redirection suivie", async () => {
     const { f, calls } = fake(() => json({ data: [{ id: "agnes-3.0-flash", created: 1767225600 }, { id: "agnes-3.0-pro" }, { id: "gpt-6-luna" }, { nope: 1 }] }));
     const r = await listAgnesModels(KEY, deps(f));

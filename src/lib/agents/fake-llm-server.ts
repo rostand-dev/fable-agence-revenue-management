@@ -1,6 +1,6 @@
 /**
  * Faux serveur de modèles de langage (tests uniquement) : imite les API Anthropic (`POST /v1/messages`), OpenAI (`POST /v1/chat/completions`), Mistral (même forme, sous le préfixe `/mistral`, car MISTRAL_API_BASE y pointe)
- * et Agnes AI (même forme, sous `/agnes`), ainsi que `GET /v1/models` de chacune sauf Agnes (non documentée chez Agnes : 404, ce qui déclenche le sondage des modèles du catalogue)
+ * et Agnes AI (même forme, sous `/agnes`), ainsi que `GET /v1/models` de chacune sauf Agnes (404 : la liste réelle existe mais n'est pas documentée ; le faux serveur exerce le sondage de repli des modèles du catalogue)
  * pour que la passerelle soit testée de bout en bout, requêtes HTTP réelles comprises, sans clé ni réseau externe.
  * La réponse est fournie par une fonction : elle reçoit le fournisseur appelé, le système et le message utilisateur.
  * Une réponse de type `{ status }` simule une panne HTTP.

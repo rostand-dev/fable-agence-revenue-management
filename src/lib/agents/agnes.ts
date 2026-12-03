@@ -28,7 +28,15 @@ export type AgnesModel = { id: string; createdAt: string | null };
  */
 export type AgnesListing = { models: AgnesModel[]; source: "liste" | "sondage"; absent: string[] };
 
-const isAgnesId = (id: string) => /^agnes-/i.test(id);
+/**
+ * Modèle de TEXTE Agnes (seuls utilisables par les agents). Relevé le 03/12/2026 avec une vraie clé : la liste mélange texte, images
+ * (`agnes-image-…`), vidéo (`agnes-video-…`) et le modèle de décision `agnes-sys1-…` (type d'appel « systemone ») ; tous sauf ce dernier
+ * se déclarent « openai », d'où le tri par le nom. Un modèle d'images appelé en chat répond 400 (« image model »).
+ */
+export function isAgnesTextModel(m: { id: string; supported_endpoint_types?: unknown }): boolean {
+  if (!/^agnes-/i.test(m.id) || /(^|-)(image|video|audio|tts|speech|embed(ding)?s?|sys\d*)(-|$)/i.test(m.id)) return false;
+  return !Array.isArray(m.supported_endpoint_types) || m.supported_endpoint_types.includes("openai");
+}
 
 function refusedKey(status: 401 | 403): LlmError {
   return status === 401
@@ -36,8 +44,9 @@ function refusedKey(status: 401 | 403): LlmError {
     : new LlmError(`Accès refusé par ${AGNES_LABEL} : cette clé n'a accès à aucun modèle.`, 403);
 }
 /** Message clair pour une réponse HTTP en erreur (hors clé refusée). */
-export function agnesHttpError(status: number): LlmError {
-  if (status === 402) return new LlmError(`Solde ou quota épuisé chez ${AGNES_LABEL} : vérifiez votre offre sur leur plateforme.`, 402);
+export function agnesHttpError(status: number, code: string | null = null): LlmError {
+  // relevé le 03/12/2026 : un solde épuisé répond 403 avec le code « insufficient_user_quota »
+  if (status === 402 || code === "insufficient_user_quota") return new LlmError(`Solde ou quota épuisé chez ${AGNES_LABEL} : vérifiez votre offre sur leur plateforme.`, 402);
   if (status === 429) return new LlmError(`Trop de requêtes vers ${AGNES_LABEL} (limite de votre offre). Réessayez dans quelques minutes.`, 429);
   return new LlmError(`${AGNES_LABEL} a répondu par une erreur (HTTP ${status}).`, status);
 }
@@ -50,7 +59,7 @@ const drain = (r: Response) => r.body?.cancel().catch(() => undefined);
 
 /**
  * Modèles qu'une clé Agnes peut appeler. Liste COMPLÈTE ou erreur : jamais de liste partielle (une panne ne doit pas faire croire qu'un modèle a disparu).
- * Liste officielle : seuls les modèles Agnes sont gardés (un hub peut lister des modèles tiers, jamais envoyés chez Agnes). Sondage : modèles du catalogue qui répondent.
+ * Liste officielle : seuls les modèles de texte Agnes sont gardés (ni images, ni vidéo, ni modèle de décision, ni modèles tiers). Sondage : modèles du catalogue qui répondent.
  */
 export async function listAgnesModels(apiKey: string, deps: Deps = {}): Promise<AgnesListing> {
   const f = deps.fetchImpl ?? fetch, base = agnesBase(deps.env ?? process.env);
@@ -67,7 +76,7 @@ export async function listAgnesModels(apiKey: string, deps: Deps = {}): Promise<
       try { data = await res.json(); } catch { /* pas du JSON (page HTML, proxy) : la liste n'existe pas vraiment */ }
       const rows = Array.isArray(data) ? data : data?.data;
       const models: AgnesModel[] = Array.isArray(rows)
-        ? rows.flatMap((m: any) => (m && typeof m.id === "string" && isAgnesId(m.id) ? [{ id: m.id, createdAt: typeof m.created === "number" ? new Date(m.created * 1000).toISOString() : null }] : []))
+        ? rows.flatMap((m: any) => (m && typeof m.id === "string" && isAgnesTextModel(m) ? [{ id: m.id, createdAt: typeof m.created === "number" ? new Date(m.created * 1000).toISOString() : null }] : []))
         : [];
       // une liste sans aucun modèle Agnes n'est pas crédible (réponse vide, hub tiers) : on sonde plutôt que de tout déclarer absent
       if (models.length) return { models, source: "liste", absent: [] };

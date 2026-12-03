@@ -37,7 +37,7 @@ test("Clés fournisseurs : la carte des modèles de langage propose une clé par
 
 // Saisie d'une clé : vérifiée auprès du faux serveur (liste de modèles), enregistrée chiffrée, jamais réaffichée en entier ; puis supprimée.
 // Les trois formats d'écran partagent le compte de démo : chacun utilise son propre fournisseur pour ne pas se marcher dessus.
-// Agnes AI (360 px) : le faux serveur n'a pas de liste des modèles, comme l'API documentée ; la clé est vérifiée par sondage des 3 modèles du catalogue.
+// Agnes AI (360 px) : le faux serveur n'a pas de liste des modèles (repli prévu si Agnes la retire) ; la clé est vérifiée par sondage des 3 modèles du catalogue.
 const PROVIDER_BY_PROJECT: Record<string, "openai" | "mistral" | "agnes"> = { bureau: "openai", "mobile-390": "mistral", "mobile-360": "agnes" };
 test("Clés fournisseurs : saisir puis supprimer une clé de fournisseur", async ({ page }, info) => {
   const provider = PROVIDER_BY_PROJECT[info.project.name];

@@ -137,9 +137,13 @@ export const agnesProvider: LlmProvider = {
       if (res.ok && /response_format|json_object|json mode/i.test(why)) agnesNoJsonMode.add(req.model);
     }
     if (!res.ok) {
+      // code d'erreur Agnes (JSON, borné) : distingue un solde épuisé (403 « insufficient_user_quota ») d'un vrai refus d'accès
+      let code: string | null = null;
+      try { const t = (await res.text()).slice(0, 4096); const d = JSON.parse(t); code = typeof d?.code === "string" ? d.code : typeof d?.error?.code === "string" ? d.error.code : null; } catch { /* corps illisible */ }
       clearTimeout(timer);
-      await res.body?.cancel().catch(() => undefined);
-      throw res.status === 401 ? new LlmError(`Clé API refusée par ${AGNES_LABEL}.`, 401) : res.status === 403 ? new LlmError(`Accès refusé par ${AGNES_LABEL} pour ce modèle (offre ou droits de la clé).`, 403) : agnesHttpError(res.status);
+      throw res.status === 401 ? new LlmError(`Clé API refusée par ${AGNES_LABEL}.`, 401)
+        : res.status === 403 && code !== "insufficient_user_quota" ? new LlmError(`Accès refusé par ${AGNES_LABEL} pour ce modèle (offre ou droits de la clé).`, 403)
+        : agnesHttpError(res.status, code);
     }
     let data: any;
     try { data = await res.json(); } catch { throw new LlmError(`Réponse ${AGNES_LABEL} illisible ou trop lente.`); } finally { clearTimeout(timer); }

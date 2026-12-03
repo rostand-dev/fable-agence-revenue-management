@@ -277,6 +277,15 @@ describe("fournisseurs réels contre un faux serveur HTTP", () => {
     expect(srv.requests.map((q) => !!q.body.response_format)).toEqual([true, false]);
   });
 
+  it("Agnes AI : solde épuisé (403 « insufficient_user_quota », relevé réel) = message de solde, pas « accès refusé »", async () => {
+    srv = await startFakeLlmServer(() => ({ status: 403, body: { message: "Insufficient user quota", type: "AgnesAI_error", code: "insufficient_user_quota" } }));
+    process.env.AGNES_API_BASE = srv.url + "/agnes";
+    const r = await generateJson([{ provider: agnesProvider, apiKey: "agnes-cle-de-test-0123456789", model: "agnes-3.0-pro", source: "utilisateur" }], call);
+    expect(r.ok ? "" : r.message).toContain("Solde ou quota épuisé");
+    const r2 = await (async () => { await srv.close(); srv = await startFakeLlmServer(() => ({ status: 403 })); process.env.AGNES_API_BASE = srv.url + "/agnes"; return generateJson([{ provider: agnesProvider, apiKey: "agnes-cle-de-test-0123456789", model: "agnes-3.0-pro", source: "utilisateur" }], call); })();
+    expect(r2.ok ? "" : r2.message).toContain("Accès refusé par Agnes AI");
+  });
+
   it("Agnes AI : clé refusée (401) = erreur claire sans la clé, aucun nouvel essai", async () => {
     srv = await startFakeLlmServer(() => ({ status: 401 }));
     process.env.AGNES_API_BASE = srv.url + "/agnes";
