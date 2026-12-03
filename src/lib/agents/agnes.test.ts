@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { AGNES_PROBE, isAgnesTextModel, listAgnesModels } from "./agnes";
+import { CATALOG } from "../llm-registry/catalog";
+import { AGNES_PROBE, errorCodeOf, isAgnesTextModel, listAgnesModels, readErrorBody } from "./agnes";
 
 const KEY = "agnes-cle-de-test-0123456789";
 const IDS = ["agnes-3.0-flash", "agnes-3.0-pro", "agnes-2.5-pro"];
@@ -31,6 +32,13 @@ const REAL_LIST = { data: [
 describe("isAgnesTextModel : seuls les modèles de texte sont proposés aux agents", () => {
   it("sur la liste réelle : 7 modèles de texte, ni images, ni vidéo, ni modèle de décision", () => {
     expect(REAL_LIST.data.filter(isAgnesTextModel).map((m) => m.id).sort()).toEqual(["agnes-2.5-flash", "agnes-2.5-pro", "agnes-2.5-pro-alpha", "agnes-2.5-pro-beta", "agnes-2.5-pro-theta", "agnes-3.0-flash", "agnes-3.0-pro"]);
+  });
+  it("garde-fou : chaque modèle Agnes du catalogue passe le filtre (sinon la liste officielle le déclarerait absent pour tous)", () => {
+    for (const m of CATALOG.filter((x) => x.provider === "agnes")) expect(isAgnesTextModel({ id: m.modelId, supported_endpoint_types: ["openai"] }), m.modelId).toBe(true);
+  });
+  it("écarte les familles non textuelles même sans tiret, et toute famille sans version en tête", () => {
+    for (const id of ["agnes-image2-flash", "agnes-video3", "agnes-img-1.0", "agnes-t2v-1.0", "agnes-music-1", "agnes-3.0-rerank", "agnes-sys1-1.0", "agnes-coder-1"]) expect(isAgnesTextModel({ id }), id).toBe(false);
+    expect(isAgnesTextModel({ id: "agnes-3.0-vision" })).toBe(true);
   });
   it("refuse un modèle tiers, et un modèle dont le type d'appel n'est pas « openai »", () => {
     expect(isAgnesTextModel({ id: "gpt-6-luna" })).toBe(false);
@@ -102,6 +110,13 @@ describe("listAgnesModels : sondage du catalogue sans liste officielle", () => {
     expect(await listAgnesModels(KEY, deps(f))).toEqual({ source: "sondage", models: [{ id: "agnes-3.0-flash", createdAt: null }], absent: ["agnes-3.0-pro"] });
   });
 
+  it("solde épuisé (403 « insufficient_user_quota », relevé réel) : modèle écarté pour cette clé ; tous dans ce cas = message de solde", async () => {
+    const quota = () => json({ message: "Insufficient user quota", type: "AgnesAI_error", code: "insufficient_user_quota" }, 403);
+    expect(await listAgnesModels(KEY, deps(probe((m) => (m === "agnes-3.0-flash" ? pong() : quota())).f))).toEqual({ source: "sondage", models: [{ id: "agnes-3.0-flash", createdAt: null }], absent: [] });
+    await expect(listAgnesModels(KEY, deps(probe(quota).f))).rejects.toThrow("Solde ou quota épuisé");
+    await expect(listAgnesModels(KEY, deps(fake(() => quota()).f))).rejects.toThrow("Solde ou quota épuisé"); // sur la liste elle-même
+  });
+
   it("tous refusés (403) = la clé n'a aucun droit ; clé refusée (401) l'emporte sur tout", async () => {
     await expect(listAgnesModels(KEY, deps(probe(() => json({}, 403)).f))).rejects.toThrow("Accès refusé par Agnes AI");
     await expect(listAgnesModels(KEY, deps(probe((m) => (m === "agnes-3.0-pro" ? json({}, 401) : json({}, 500))).f))).rejects.toThrow("Clé API refusée par Agnes AI");
@@ -131,3 +146,15 @@ describe("listAgnesModels : sondage du catalogue sans liste officielle", () => {
     expect(Date.now() - t0).toBeLessThan(2000);
   });
 });
+
+describe("lecture bornée des erreurs", () => {
+  it("ne lit jamais plus de 4 Kio, code lu à la racine ou au format OpenAI, corps non JSON sans erreur", async () => {
+    const big = new Response("x".repeat(100_000));
+    expect((await readErrorBody(big)).length).toBe(4096);
+    expect(errorCodeOf('{"code":"insufficient_user_quota"}')).toBe("insufficient_user_quota");
+    expect(errorCodeOf('{"error":{"code":"model_not_found"}}')).toBe("model_not_found");
+    expect(errorCodeOf("<html>")).toBeNull();
+    expect(await readErrorBody(new Response(null))).toBe("");
+  });
+});
+

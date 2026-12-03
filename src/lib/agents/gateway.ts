@@ -15,7 +15,7 @@
 import { z } from "zod";
 import { maskPii } from "../privacy/pii";
 import { callLlm, LlmError } from "./llm";
-import { AGNES_LABEL, agnesHttpError } from "./agnes";
+import { AGNES_LABEL, agnesHttpError, errorCodeOf, readErrorBody } from "./agnes";
 import { agnesBase } from "../llm-registry/config";
 import type { ProviderKey } from "../llm-registry/catalog";
 
@@ -131,15 +131,16 @@ export const agnesProvider: LlmProvider = {
     let res = await send(jsonMode);
     // mode JSON non documenté chez Agnes : une requête refusée (400 / 422) est renvoyée une fois sans lui
     if (jsonMode && (res.status === 400 || res.status === 422)) {
-      const why = await res.text().catch(() => "");
+      const why = await readErrorBody(res);
+      // modèle non textuel (images, vidéo) appelé en chat : un nouvel essai ne servirait à rien
+      if (/image model|video model|not a chat model/i.test(why)) { clearTimeout(timer); throw new LlmError(`Ce modèle ${AGNES_LABEL} n'est pas un modèle de texte : choisissez-en un autre pour cet agent.`, res.status); }
       res = await send(false);
       // mémorisé seulement si le refus visait bien le mode JSON (un prompt trop long, par exemple, ne doit pas le couper pour tout le monde)
       if (res.ok && /response_format|json_object|json mode/i.test(why)) agnesNoJsonMode.add(req.model);
     }
     if (!res.ok) {
-      // code d'erreur Agnes (JSON, borné) : distingue un solde épuisé (403 « insufficient_user_quota ») d'un vrai refus d'accès
-      let code: string | null = null;
-      try { const t = (await res.text()).slice(0, 4096); const d = JSON.parse(t); code = typeof d?.code === "string" ? d.code : typeof d?.error?.code === "string" ? d.error.code : null; } catch { /* corps illisible */ }
+      // code d'erreur Agnes (lu sur 4 Kio au plus) : distingue un solde épuisé (403 « insufficient_user_quota ») d'un vrai refus d'accès
+      const code = errorCodeOf(await readErrorBody(res));
       clearTimeout(timer);
       throw res.status === 401 ? new LlmError(`Clé API refusée par ${AGNES_LABEL}.`, 401)
         : res.status === 403 && code !== "insufficient_user_quota" ? new LlmError(`Accès refusé par ${AGNES_LABEL} pour ce modèle (offre ou droits de la clé).`, 403)

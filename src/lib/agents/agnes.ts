@@ -34,7 +34,8 @@ export type AgnesListing = { models: AgnesModel[]; source: "liste" | "sondage"; 
  * se déclarent « openai », d'où le tri par le nom. Un modèle d'images appelé en chat répond 400 (« image model »).
  */
 export function isAgnesTextModel(m: { id: string; supported_endpoint_types?: unknown }): boolean {
-  if (!/^agnes-/i.test(m.id) || /(^|-)(image|video|audio|tts|speech|embed(ding)?s?|sys\d*)(-|$)/i.test(m.id)) return false;
+  // forme des modèles de texte observés (version juste après le préfixe), puis mots interdits par prudence
+  if (!/^agnes-\d/i.test(m.id) || /(image|img|video|audio|tts|speech|asr|music|embed|rerank|ocr|moderation|t2v|sys\d)/i.test(m.id)) return false;
   return !Array.isArray(m.supported_endpoint_types) || m.supported_endpoint_types.includes("openai");
 }
 
@@ -51,10 +52,25 @@ export function agnesHttpError(status: number, code: string | null = null): LlmE
   return new LlmError(`${AGNES_LABEL} a répondu par une erreur (HTTP ${status}).`, status);
 }
 
-/** Code d'erreur au format OpenAI (`{ error: { code } }`), lu dans le JSON et non deviné dans le texte. */
-async function errorCode(r: Response): Promise<string | null> {
-  try { const d: any = await r.json(); const c = d?.error?.code ?? d?.code; return typeof c === "string" ? c : null; } catch { return null; }
+/** Corps d'une réponse en erreur, lu sur 4 Kio au plus (l'adresse de l'API est réglable : jamais de lecture illimitée), puis flux annulé. */
+export async function readErrorBody(r: Response, max = 4096): Promise<string> {
+  const reader = r.body?.getReader();
+  if (!reader) return "";
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (size < max) { const { done, value } = await reader.read(); if (done || !value) break; chunks.push(value); size += value.byteLength; }
+  } catch { /* flux coupé : on garde ce qui a été lu */ } finally { await reader.cancel().catch(() => undefined); }
+  const all = new Uint8Array(Math.min(size, max));
+  let off = 0;
+  for (const c of chunks) { const part = c.subarray(0, all.length - off); all.set(part, off); off += part.length; if (off >= all.length) break; }
+  return new TextDecoder().decode(all);
 }
+/** Code d'erreur Agnes : à la racine (`{ code }`, relevé réel) ou au format OpenAI (`{ error: { code } }`). Lu dans le JSON, jamais deviné dans le texte. */
+export function errorCodeOf(body: string): string | null {
+  try { const d: any = JSON.parse(body); const c = d?.code ?? d?.error?.code; return typeof c === "string" ? c : null; } catch { return null; }
+}
+const errorCode = async (r: Response) => errorCodeOf(await readErrorBody(r));
 const drain = (r: Response) => r.body?.cancel().catch(() => undefined);
 
 /**
@@ -81,14 +97,15 @@ export async function listAgnesModels(apiKey: string, deps: Deps = {}): Promise<
       // une liste sans aucun modèle Agnes n'est pas crédible (réponse vide, hub tiers) : on sonde plutôt que de tout déclarer absent
       if (models.length) return { models, source: "liste", absent: [] };
     } else {
+      if (res.status === 403) { const c = await errorCode(res); throw c === "insufficient_user_quota" ? agnesHttpError(403, c) : refusedKey(403); }
       await drain(res);
-      if (res.status === 401 || res.status === 403) throw refusedKey(res.status);
+      if (res.status === 401) throw refusedKey(401);
       if (res.status !== 404 && res.status !== 405) throw agnesHttpError(res.status);
     }
 
     // pas de liste exploitable : sondage, en parallèle, de chaque modèle du catalogue
     const ids = CATALOG.filter((m) => m.provider === "agnes").map((m) => m.modelId);
-    const verdicts = await Promise.all(ids.map(async (id): Promise<"ok" | "absent" | "refuse" | LlmError> => {
+    const verdicts = await Promise.all(ids.map(async (id): Promise<"ok" | "absent" | "refuse" | "quota" | LlmError> => {
       const r = await call(base + "/v1/chat/completions", {
         method: "POST", headers: { ...auth, "content-type": "application/json" },
         body: JSON.stringify({ model: id, max_tokens: AGNES_PROBE.maxTokens, messages: [{ role: "user", content: AGNES_PROBE.content }] }),
@@ -100,7 +117,8 @@ export async function listAgnesModels(apiKey: string, deps: Deps = {}): Promise<
         return Array.isArray(d?.choices) ? "ok" : agnesHttpError(r.status);
       }
       if (r.status === 401) { await drain(r); return refusedKey(401); }
-      if (r.status === 403) { await drain(r); return "refuse"; }
+      // 403 : modèle payant sans solde (« insufficient_user_quota ») ou droits de la clé ; écarté pour cette clé seulement, jamais absent pour tous
+      if (r.status === 403) return (await errorCode(r)) === "insufficient_user_quota" ? "quota" : "refuse";
       if (r.status === 404) { await drain(r); return "absent"; }
       if ((r.status === 400 || r.status === 422) && (await errorCode(r)) === "model_not_found") return "absent";
       await drain(r);
@@ -111,7 +129,7 @@ export async function listAgnesModels(apiKey: string, deps: Deps = {}): Promise<
     if (errs.length) throw errs.find((e) => e.status === 401) ?? errs[0];
     const models = ids.filter((_, i) => verdicts[i] === "ok").map((id) => ({ id, createdAt: null }));
     if (!models.length) {
-      if (verdicts.every((v) => v === "refuse")) throw refusedKey(403);
+      if (verdicts.every((v) => v === "refuse" || v === "quota")) throw verdicts.includes("quota") ? agnesHttpError(403, "insufficient_user_quota") : refusedKey(403);
       // aucun modèle ne répond, sans refus explicite de la clé : adresse mal réglée ou chemin changé chez Agnes, pas une disparition
       throw new LlmError(`${AGNES_LABEL} ne reconnaît aucun de ses modèles connus : l'adresse de l'API a peut-être changé. Réessayez plus tard.`);
     }
