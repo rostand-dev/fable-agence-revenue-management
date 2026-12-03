@@ -1,12 +1,13 @@
 "use client";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState, useTransition } from "react";
 import { saveCostsAction } from "@/app/actions/costs";
-import { fixedMonthly, modelFromAnswers, parseNum, touristTaxPct, variablePerNight, type CostAnswers } from "@/lib/engine/costs";
+import { fixedMonthly, modelFromAnswers, parseNum, touristTaxPct, touristTaxPctByChannel, variablePerNight, withTaxMeasure, type CostAnswers } from "@/lib/engine/costs";
 import { breakEvenNights, breakEvenPriceCents, hardFloorCents, missingEconomics, NIGHTS_PER_MONTH, strategyFloorCents } from "@/lib/engine/economics";
 import { CHANNEL_LABEL, type Channel, type EconomicModel } from "@/lib/engine/types";
 import { euro } from "@/lib/format";
-import type { ObservedCommission } from "@/lib/integrations/superhote-map";
+import { TOURIST_TAX_GAP_PTS, type ObservedCommission, type ObservedTouristTax } from "@/lib/integrations/superhote-map";
 import { Avatar } from "./Avatar";
 import { Icon } from "./Icon";
 import { useDelayed, useFocusBack } from "./pending";
@@ -25,6 +26,8 @@ export type CostHints = {
   observedFeeSh: { pct: number; n: number; from: string; to: string } | null;
   /** Taux relevés chez SuperHote, source de vérité, avec la période des séjours utilisés */
   observedSh: Record<string, ObservedCommission>;
+  /** Part de taxe de séjour mesurée par canal chez SuperHote (séjours de l'année), facultative */
+  observedTax?: Record<string, ObservedTouristTax>;
   nightsSold: number | null; monthsCovered: number | null; avgStay: number | null;
   minPriceCents: number | null;
 };
@@ -127,6 +130,9 @@ function BreakEven({ model, fixed, nightsM, avgStay, rentCounted }: { model: Eco
   );
 }
 
+/** Suggestion de taux de taxe mesuré pour un canal. */
+const taxSuggest = (o: ObservedTouristTax | undefined) => o ? { label: `Reprendre ${fr(o.pct, 1)} % — mesuré sur ${o.n} séjour${o.n > 1 ? "s" : ""} SuperHote, du ${frDate(o.from)} au ${frDate(o.to)}`, value: fr(o.pct, 1) } : undefined;
+
 /**
  * `doneHref` : où aller après validation (par défaut la fiche, onglet Économie).
  * `quitHref` : dans le parcours de création, le bouton « Enregistrer et quitter » de l'en-tête soumet le formulaire `funnel-form` rendu ici.
@@ -134,6 +140,8 @@ function BreakEven({ model, fixed, nightsM, avgStay, rentCounted }: { model: Eco
 export function CostWizard({ propertyId, propertyName, initial, hints, startAt, doneHref, quitHref }: { propertyId: string; propertyName: string; initial: CostAnswers; hints: CostHints; startAt: number; doneHref?: string; quitHref?: string }) {
   const [a, setA] = useState<CostAnswers>({ nightMode: "calc", linenMode: "", taxMode: "calc", provisional: [], ...initial });
   const [step, setStep] = useState(startAt);
+  // étape 2 affichée : la mesure d'Inès est proposée (voir `withTaxMeasure`)
+  useEffect(() => { if (step === 1) setA((s) => withTaxMeasure(s, hints.observedTax)); }, [step, hints.observedTax]);
   // chaque changement de question ramène en haut, focus sur « Étape X sur 8 » (pas au premier affichage)
   const here = useRef<HTMLParagraphElement>(null), firstStep = useRef(true);
   useEffect(() => { if (firstStep.current) { firstStep.current = false; return; } moveToTop(here.current); }, [step]);
@@ -193,6 +201,12 @@ export function CostWizard({ propertyId, propertyName, initial, hints, startAt, 
   latest.current = save;
 
   const tax = touristTaxPct(a);
+  const taxByCh = touristTaxPctByChannel(a);
+  const taxObs = (["AIRBNB", "BOOKING"] as const).filter((c) => hints.observedTax?.[c]).map((c) => [c, hints.observedTax![c]] as [string, ObservedTouristTax]);
+  // canal sans aucune taxe alors que l'autre en a : taxe absente de l'API plutôt que vraiment nulle (alerte dédiée, pas d'écart affiché)
+  const untaxed = taxObs.filter(([, o]) => o.pct === 0).map(([c]) => c);
+  const taxGap = hints.observedTax?.AIRBNB && hints.observedTax?.BOOKING && untaxed.length !== 1 ? Math.abs(hints.observedTax.AIRBNB.pct - hints.observedTax.BOOKING.pct) : null;
+  const taxTooHigh = [a.taxAirbnb, a.taxBooking, a.taxPct].some((x) => (parseNum(x) ?? 0) >= 50);
   return (
     <Ctx.Provider value={{ a, set, prov, toggle, ines: hints.ines }}>
     {quitHref && <form id="funnel-form" hidden data-pending={pending ? "" : undefined} onSubmit={(e) => { e.preventDefault(); if (pending) return; setAsked("quit"); save(false, () => router.push(quitHref)); }} />}
@@ -221,15 +235,42 @@ export function CostWizard({ propertyId, propertyName, initial, hints, startAt, 
         </>)}
 
         {step === 1 && (<>
-          <Say>Le montant que votre logiciel de réservation me transmet est ce que paie le voyageur, taxe de séjour comprise. Or cette taxe est collectée puis reversée à la commune : ce n'est pas un revenu. Dites-moi quelle part elle représente, pour que je ne gonfle pas vos chiffres.</Say>
+          {taxObs.length ? (
+            <Say>Le montant que votre logiciel de réservation me transmet est ce que paie le voyageur, taxe de séjour comprise. Or cette taxe est collectée puis reversée à la commune : ce n'est pas un revenu. J'ai relu vos réservations SuperHote de l'année et mesuré sa part sur chaque plateforme. Le tarif de la commune est fixe, mais sa part varie selon les voyageurs : elle est due par adulte et par nuit, et plafonnée.</Say>
+          ) : (
+            <Say>Le montant que votre logiciel de réservation me transmet est ce que paie le voyageur, taxe de séjour comprise. Or cette taxe est collectée puis reversée à la commune : ce n'est pas un revenu. Dites-moi quelle part elle représente, pour que je ne gonfle pas vos chiffres.</Say>
+          )}
+          {taxObs.length > 0 && (
+            <div className="block block-faits" style={{ marginBottom: 14 }}>
+              <h3>Part de taxe de séjour mesurée</h3>
+              <dl>
+                {taxObs.map(([ch, o]) => <div key={ch}><dt>{CHANNEL_LABEL[ch as Channel] ?? ch} · {o.n} séjour{o.n > 1 ? "s" : ""}, du {frDate(o.from)} au {frDate(o.to)}</dt><dd>{fr(o.pct, 1)} %</dd></div>)}
+              </dl>
+            </div>
+          )}
+          {taxGap !== null && taxGap >= TOURIST_TAX_GAP_PTS && (
+            <div className="banner banner-attention" role="note" style={{ marginBottom: 10 }}><Icon name="alert" /><div><p className="banner-title">Airbnb et Booking.com n'appliquent pas la même part : {fr(taxGap, 1)} point{taxGap >= 1.95 ? "s" : ""} d'écart</p><p className="banner-body">La règle de la commune est la même partout : vérifiez le paramétrage de la taxe sur chaque plateforme (classement de l'annonce, taux). L'écart peut aussi venir de voyageurs différents (plus d'enfants, prix au plafond).</p></div></div>
+          )}
+          {untaxed.length === 1 && (
+            <div className="banner banner-attention" role="note" style={{ marginBottom: 10 }}><Icon name="alert" /><div><p className="banner-title">Aucune taxe de séjour lue sur {CHANNEL_LABEL[untaxed[0] as Channel] ?? untaxed[0]}</p><p className="banner-body">L'autre plateforme en a : vérifiez le paramétrage de la taxe sur {CHANNEL_LABEL[untaxed[0] as Channel] ?? untaxed[0]}, ou sa remontée par SuperHote. Je ne reprends pas ce 0 % : la plateforme prendra la part la plus haute.</p></div></div>
+          )}
+          {taxObs.filter(([, o]) => o.zeroTax > 0).map(([ch, o]) => (
+            <div key={`${ch}-zero`} className="banner banner-attention" role="note" style={{ marginBottom: 10 }}><Icon name="alert" /><div><p className="banner-title">{o.zeroTax} séjour{o.zeroTax > 1 ? "s" : ""} {CHANNEL_LABEL[ch as Channel] ?? ch} sans taxe de séjour</p><p className="banner-body">Taxe sans doute ajoutée dans SuperHote sans remonter par son API : {o.zeroTax > 1 ? "ils sont écartés" : "il est écarté"} de la mesure. À confirmer d'après le relevé, dans Validations{quitHref ? ", une fois le logement créé" : ""}.{!quitHref && <> <Link href={`/logements/${propertyId}/validations`}>Ouvrir Validations</Link></>}</p></div></div>
+          ))}
           <div className="options">
+            {(taxObs.length > 0 || a.taxMode === "channels" || a.taxMode === "max") && (<>
+              <Choice field="taxMode" value="channels" label="Un taux par plateforme (recommandé)" note="Chaque réservation garde la part de sa plateforme. Les réservations directes prennent la plus haute, par prudence." />
+              <Choice field="taxMode" value="max" label="Un seul taux, le plus prudent" note="La plus haute des deux parts, pour toutes les plateformes : votre revenu net sera un peu sous-estimé sur l'autre." />
+            </>)}
             <Choice field="taxMode" value="calc" label="Je la calcule avec mes statistiques" note="Dans SuperHote : Statistiques → Général, sur une année. Relevez « Taxes de séjour » et « Revenus bruts des réservations »." />
             <Choice field="taxMode" value="direct" label="Je connais le pourcentage" note="La part de la taxe dans le montant total payé par le voyageur." />
             <Choice field="taxMode" value="none" label="Aucune taxe de séjour n'est comprise dans mes montants" note="Je compte alors 0 % : c'est un zéro que vous déclarez." />
           </div>
+          {(a.taxMode === "channels" || a.taxMode === "max") && <div className="form-grid" style={{ marginTop: 14 }}><Field k="taxAirbnb" label="Part de taxe sur Airbnb" unit="%" suggest={taxSuggest(hints.observedTax?.AIRBNB)} /><Field k="taxBooking" label="Part de taxe sur Booking.com" unit="%" suggest={taxSuggest(hints.observedTax?.BOOKING)} /></div>}
           {a.taxMode === "calc" && <div className="form-grid" style={{ marginTop: 14 }}><Field k="taxYear" label="Taxes de séjour sur l'année" unit="€" /><Field k="grossYear" label="Revenus bruts des réservations sur la même année" unit="€" help="Le total payé par les voyageurs." /></div>}
           {a.taxMode === "direct" && <div className="form-grid" style={{ marginTop: 14 }}><Field k="taxPct" label="Part de la taxe de séjour" unit="% du montant" /></div>}
-          <p className="kpi-note">{tax === null ? "Sans réponse, je ne retire rien : votre revenu net affiché restera surestimé du montant de la taxe. Cette étape n'empêche pas de calculer les planchers." : <>Part retenue : <strong style={{ color: "var(--ink)" }}>{fr(tax, 1)} %</strong> du montant de chaque réservation, retirée du revenu et de la base des commissions estimées.</>}</p>
+          {taxTooHigh && <p className="help" role="alert" style={{ color: "var(--attention-ink)" }}>Une part de 50 % ou plus n'est pas plausible : elle serait ignorée. Vérifiez la valeur saisie.</p>}
+          <p className="kpi-note">{tax === null ? "Sans réponse, je ne retire rien : votre revenu net affiché restera surestimé du montant de la taxe. Cette étape n'empêche pas de calculer les planchers." : taxByCh && Object.keys(taxByCh).length ? <>Parts retenues : {(Object.entries(taxByCh) as [Channel, number][]).map(([c, v], i) => <span key={c}>{i ? " · " : ""}{CHANNEL_LABEL[c]} <strong style={{ color: "var(--ink)" }}>{fr(v, 1)} %</strong></span>)} · autres réservations <strong style={{ color: "var(--ink)" }}>{fr(tax, 1)} %</strong>. Quand SuperHote fournit la taxe d'une réservation, je retire la taxe réelle ; ces parts servent sinon.</> : <>Part retenue : <strong style={{ color: "var(--ink)" }}>{fr(tax, 1)} %</strong> du montant de chaque réservation, retirée du revenu et de la base des commissions estimées{a.taxMode === "max" ? ", sur toutes les plateformes" : ""}.</>}</p>
         </>)}
 
         {step === 2 && (<>

@@ -80,7 +80,7 @@ export const MONEY_DICTIONARY: MoneyField[] = [
     taxes: { cityTax: EXC, vat: UNK }, fees: { cleaning: EXC, commission: INC, paymentFee: INC }, currency: "EUR", sign: "NON_NEGATIVE", signNote: "Plancher à 0 si ménage + taxe dépassent le total.", nullable: false,
     caveats: [
       "Réservation reprise d'un relevé Booking.com, ou ajoutée d'après lui quand la source ne la transmet pas (origine `STATEMENT`), après confirmation (`amounts_from_statement`) : montant du relevé − taxe de séjour confirmée, ménage COMPRIS (le relevé ne le détaille pas) ; commission, frais de paiement et taxe de séjour sont alors ceux du relevé ou saisis.",
-      "Taxe et ménage ne sont exclus que si SuperHote fournit la ligne `city_tax` / `cleaning_fee` : une ligne absente est comptée 0, et le brut les contient alors (superhote-reservations.ts, `?? 0`).",
+      "Taxe et ménage ne sont exclus que si SuperHote fournit la ligne `city_tax` / `cleaning_fee` : une ligne de ménage absente est comptée 0. Taxe inconnue (`city_tax_cents` null) : retirée à la part déclarée pour le canal si le propriétaire a choisi un taux par plateforme (`touristTaxPctByChannel`), sinon le brut la contient (superhote-reservations.ts).",
       "Chemin de repli PriceLabs : `rental_revenue` sinon `total_cost`, dont la taxe de séjour n'est retirée que si le propriétaire a déclaré une part (`touristTaxPct`, entre 0 et 50 % exclus) ; le ménage n'y est pas retiré, et PriceLabs arrondit à l'euro.",
       "L'écran du logement affiche « hors ménage et taxes de séjour » pour la démo mais « montant total des réservations, net de commissions » pour les données réelles : le second libellé ne correspond pas à la définition ci-dessus.",
     ],
@@ -293,9 +293,16 @@ export const MONEY_DICTIONARY: MoneyField[] = [
   f({
     id: "economics.tourist_tax_pct", label: "Part de taxe de séjour dans le total des réservations", names: ["touristTaxPct"], group: "ECONOMICS",
     location: "properties.economics.touristTaxPct (pourcentage, pas un montant)", sources: ["OWNER_INPUT"], derivation: "DECLARED",
-    definition: "Pourcentage retiré du total des réservations PriceLabs pour obtenir l'hébergement brut. Sans objet pour SuperHote, qui fournit la taxe par réservation.",
+    definition: "Pourcentage retiré du total des réservations PriceLabs pour obtenir l'hébergement brut. Pour SuperHote, qui fournit la taxe par réservation, ne sert qu'en repli quand la taxe d'une réservation est inconnue, et seulement avec des taux par canal.",
     taxes: { cityTax: INC, vat: NA }, fees: noFee, currency: "EUR", sign: "NON_NEGATIVE", nullable: true,
-    caveats: ["Appliqué seulement entre 0 et 50 % exclus."],
+    caveats: ["Appliqué seulement entre 0 et 50 % exclus.", "Avec des taux par canal (`touristTaxPctByChannel`), vaut le plus haut d'entre eux et s'applique aux canaux sans taux propre (direct, inconnu)."],
+  }),
+  f({
+    id: "economics.tourist_tax_pct_by_channel", label: "Part de taxe de séjour par canal", names: ["touristTaxPctByChannel"], group: "ECONOMICS",
+    location: "properties.economics.touristTaxPctByChannel (pourcentages par canal, pas des montants)", sources: ["OWNER_INPUT"], derivation: "DECLARED",
+    definition: "Part de taxe de séjour dans le montant payé, propre à Airbnb et à Booking.com, proposée par Inès d'après les réservations SuperHote de l'année (Σ taxe ÷ Σ total_price) puis validée par le propriétaire. Retirée en repli : réservations PriceLabs, et réservations SuperHote dont la taxe est inconnue ; la taxe réelle d'une réservation reste prioritaire.",
+    taxes: { cityTax: INC, vat: NA }, fees: noFee, currency: "EUR", sign: "NON_NEGATIVE", nullable: true,
+    caveats: ["Appliqué seulement entre 0 et 50 % exclus.", "Le tarif de la commune est fixe, mais sa part varie d'un séjour à l'autre (par adulte et par nuit, mineurs exonérés, plafond, ménage hors assiette) : c'est une moyenne."],
   }),
   f({
     id: "superhote.fee_line", label: "Ligne de retenue à l'hôte", names: ["ShFeeLine.cents"], group: "SUPERHOTE_RAW",

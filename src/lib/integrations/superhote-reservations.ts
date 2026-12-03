@@ -9,9 +9,11 @@
  * - `commissionCents` : total des lignes `host_fees` (commission TTC, TVA hôte comprise) ;
  * - `paymentFeeCents` (Booking.com) : écart de versement = total − taxe − commission − versement hôte, quand il est plausible (0 à 5 %).
  * Un montant que SuperHote ne fournit pas reste inconnu (null), ou est estimé au taux déclaré par le propriétaire et signalé comme tel.
+ * Taxe de séjour absente (`cityTaxCents` null) : retirée à la part déclarée pour le canal si le propriétaire a choisi « un taux par plateforme », sinon rien n'est retiré.
  */
 import { diffDays } from "../dates";
 import type { EconomicModel } from "../engine/types";
+import { taxPctFor } from "../engine/costs";
 import { dedupeConfirmed, type PlReservation } from "./pricelabs-map";
 import { hostBaseCents, type ShReservation } from "./superhote-map";
 
@@ -25,7 +27,11 @@ export function shReservations(rows: ShReservation[], model: EconomicModel | nul
     // une réservation confirmée à 0 € est un blocage propriétaire (nuits retirées du disponible)
     const status: PlReservation["status"] = r.canceled ? "CANCELLED" : total <= 0 ? "BLOCKED" : "CONFIRMED";
     const cleaning = r.cleaningCents ?? 0;
-    const base = hostBaseCents(r), gross = Math.max(0, base - cleaning);
+    // taxe de séjour inconnue (détail absent, ligne illisible) : avec le choix « un taux par plateforme », la part du canal est retirée en repli.
+    // Les modèles sans taux par canal gardent le comportement d'avant (rien n'est retiré), pour ne pas réécrire leurs réservations.
+    const declared = r.cityTaxCents === null && model?.touristTaxPctByChannel ? taxPctFor(model, channel) : null;
+    const taxFallback = declared && declared > 0 && declared < 50 ? Math.round(total * declared / 100) : 0;
+    const base = hostBaseCents(r), gross = Math.max(0, base - taxFallback - cleaning);
     const rate = model?.channels?.[channel as "AIRBNB" | "BOOKING"];
     const given = (r.hostFeesCents ?? 0) > 0 ? r.hostFeesCents! : null;
     const gap = r.hostPayoutCents !== null && given !== null ? base - given - r.hostPayoutCents : null;

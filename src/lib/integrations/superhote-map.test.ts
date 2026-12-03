@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { channelHints, compareReservations, comparePriceSeries, lastPage, listOf, mapCalendar, mapPlatform, mapRental, mapReservation, observedCommission, observedPaymentFee, regimeSplit, ShapeError, unwrap } from "./superhote-map";
+import { channelHints, compareReservations, comparePriceSeries, lastPage, listOf, mapCalendar, mapPlatform, mapRental, mapReservation, observedCommission, observedPaymentFee, observedTouristTax, regimeSplit, ShapeError, unwrap } from "./superhote-map";
 
 const resa = (o: any = {}) => ({ id: "901", external_id: "HM123", rental_id: "12345", platform_name: "Airbnb.com", status_label: "CONFIRMED", canceled_at: null, checkin: "2026-12-03", checkout: "2026-12-06", nights: 3, ...o });
 
@@ -270,5 +270,31 @@ describe("frais de paiement Booking.com déduits du versement", () => {
   it("inconnu sans versement, sans commission, annulée, ou autre canal ; écart nul ou négatif ignoré", () => {
     const rows = [bk("1", 400, 40, 61.2, 0, { host_payout: null }), bk("2", 400, 40, 61.2, 300, { canceled_at: "2026-11-01T00:00:00Z" }), bk("3", 400, 40, 61.2, 400), bk("4", 400, 40, 61.2, 298.8), mapReservation(money())!];
     expect(observedPaymentFee(rows)).toBeNull();
+  });
+});
+
+describe("part de taxe de séjour mesurée par canal", () => {
+  const taxed = (id: string, platform: string, checkin: string, total: number, tax: number | null, o: any = {}) => mapReservation(resa({
+    id, platform_name: platform, checkin, checkout: checkin, total_price: total,
+    price_details: tax === null ? [] : [{ type: "night", total: total - tax }, ...(tax > 0 ? [{ type: "city_tax", total: tax }] : [])], ...o,
+  }))!;
+  it("Σ taxe ÷ Σ montant payé, par canal, avec la période", () => {
+    const r = observedTouristTax([taxed("1", "Airbnb.com", "2026-06-01", 400, 12), taxed("2", "Airbnb.com", "2026-08-01", 600, 18), taxed("3", "Booking.com", "2026-07-01", 500, 27)], "2026-12-03");
+    expect(r.AIRBNB).toEqual({ pct: 3, n: 2, from: "2026-06-01", to: "2026-08-01", zeroTax: 0 });
+    expect(r.BOOKING).toMatchObject({ pct: 5.4, n: 1, zeroTax: 0 });
+  });
+  it("écarte et compte les séjours sans taxe dès qu'un séjour du canal est taxé (même sans majorité)", () => {
+    const r = observedTouristTax([taxed("1", "Booking.com", "2026-06-01", 500, 25), taxed("2", "Booking.com", "2026-07-01", 500, 25), taxed("3", "Booking.com", "2026-08-01", 500, 0)], "2026-12-03");
+    expect(r.BOOKING).toMatchObject({ pct: 5, n: 2, zeroTax: 1 });
+    expect(observedTouristTax([taxed("1", "Booking.com", "2026-06-01", 500, 25), taxed("2", "Booking.com", "2026-07-01", 500, 0)], "2026-12-03").BOOKING).toMatchObject({ pct: 5, n: 1, zeroTax: 1 });
+    expect(observedTouristTax([taxed("1", "Airbnb.com", "2026-06-01", 500, 0), taxed("2", "Airbnb.com", "2026-07-01", 500, 0), taxed("3", "Airbnb.com", "2026-08-01", 500, 10)], "2026-12-03").AIRBNB).toMatchObject({ pct: 2, n: 1, zeroTax: 2 });
+  });
+  it("aucun séjour taxé : 0 % mesuré ; taxe inconnue, annulation et séjours de plus d'un an exclus", () => {
+    const r = observedTouristTax([
+      taxed("1", "Airbnb.com", "2026-06-01", 500, 0), taxed("2", "Airbnb.com", "2026-07-01", 500, 0),
+      taxed("4", "Booking.com", "2026-06-01", 500, null), taxed("5", "Booking.com", "2026-06-01", 500, 50, { canceled_at: "2026-05-01" }), taxed("6", "Booking.com", "2025-11-01", 500, 50),
+    ], "2026-12-03");
+    expect(r.AIRBNB).toMatchObject({ pct: 0, n: 2, zeroTax: 0 });
+    expect(r.BOOKING).toBeUndefined();
   });
 });

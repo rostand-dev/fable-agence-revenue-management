@@ -6,7 +6,7 @@
  * Point NON documenté : la clé exacte du tableau dans `result` (la doc dit seulement qu'il n'y a pas de clé `data`).
  * `listOf` reste donc tolérante, et un écart de forme est signalé en clair plutôt que deviné.
  */
-import type { ISODate } from "../dates";
+import { addDays, type ISODate } from "../dates";
 
 export class ShapeError extends Error {}
 
@@ -201,6 +201,39 @@ export function observedPaymentFee(rows: ShReservation[], maxPct = 5): ObservedP
   const median = rates.length % 2 ? rates[mid] : (rates[mid - 1] + rates[mid]) / 2;
   const days = ok.map((x) => x.r.checkIn).sort();
   return { pct: Math.round(median * 1000) / 10, n: ok.length, from: days[0], to: days[days.length - 1] };
+}
+
+export type ObservedTouristTax = {
+  /** Part de taxe de séjour dans le montant payé par le voyageur (%), sur les séjours dont la taxe est connue et non nulle. */
+  pct: number; n: number; from: ISODate; to: ISODate;
+  /** Séjours sans taxe alors que d'autres séjours du canal en ont une : exclus du taux (signe probable d'une ligne ajoutée chez SuperHote mais absente de l'API). */
+  zeroTax: number;
+};
+/** Fenêtre de mesure de la taxe de séjour : séjours arrivés depuis un an, séjours à venir compris. */
+export const TOURIST_TAX_WINDOW_DAYS = 365;
+/** Écart (en points) entre les taux de taxe de séjour des canaux à partir duquel Inès alerte : la règle de la commune est la même partout. */
+export const TOURIST_TAX_GAP_PTS = 1;
+/**
+ * Part de taxe de séjour par canal, lue chez SuperHote : Σ taxe ÷ Σ montant payé par le voyageur (`total_price`), réservations non annulées des
+ * `TOURIST_TAX_WINDOW_DAYS` derniers jours, montant > 0 et taxe connue. Le tarif de la commune est fixe, mais sa part dans le montant varie
+ * d'un séjour à l'autre (taxe par adulte et par nuit, mineurs exonérés, plafond, ménage hors assiette) : c'est cette part moyenne qui est mesurée.
+ * Si des séjours d'un canal portent une taxe, ceux qui n'en portent pas sont écartés et comptés (`zeroTax`). Proposé au propriétaire, jamais appliqué d'office.
+ */
+export function observedTouristTax(rows: ShReservation[], today: ISODate): Partial<Record<"AIRBNB" | "BOOKING", ObservedTouristTax>> {
+  const out: Partial<Record<"AIRBNB" | "BOOKING", ObservedTouristTax>> = {};
+  const since = addDays(today, -TOURIST_TAX_WINDOW_DAYS);
+  for (const ch of ["AIRBNB", "BOOKING"] as const) {
+    const live = rows.filter((r) => !r.canceled && r.channel === ch && r.checkIn >= since && (r.totalCents ?? 0) > 0 && r.cityTaxCents !== null && r.cityTaxCents >= 0);
+    const taxed = live.filter((r) => r.cityTaxCents! > 0);
+    // un seul séjour taxé suffit : la commune perçoit une taxe, un séjour à 0 € est alors une taxe absente de l'API (bug SuperHote), écarté et compté.
+    // Aucun séjour taxé : la part mesurée est 0 % (canal non taxé, ou taxe jamais transmise : l'écran le signale si l'autre canal est taxé).
+    const used = taxed.length ? taxed : live;
+    if (used.length === 0) continue;
+    const total = used.reduce((a, r) => a + r.totalCents!, 0), tax = used.reduce((a, r) => a + r.cityTaxCents!, 0);
+    const days = used.map((r) => r.checkIn).sort();
+    out[ch] = { pct: Math.round((tax / total) * 1000) / 10, n: used.length, from: days[0], to: days[days.length - 1], zeroTax: taxed.length ? live.length - taxed.length : 0 };
+  }
+  return out;
 }
 
 export type ReservationGap = { id: string; kind: "ABSENTE_PRICELABS" | "ABSENTE_SUPERHOTE" | "MONTANT"; checkIn: ISODate | null; checkOut: ISODate | null; channel: string | null; shCents: number | null; plCents: number | null };
