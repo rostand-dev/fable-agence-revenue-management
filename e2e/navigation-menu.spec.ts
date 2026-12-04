@@ -16,7 +16,7 @@ async function premierLogement(page: Page) {
   return href!;
 }
 
-test("Ordinateur : branches dépliables, branche courante ouverte, onglet reconnu, ouvertures mémorisées", async ({ page }, info) => {
+test("Ordinateur : branches dépliables, branche courante ouverte, onglet reconnu, ouvertures mémorisées", { tag: "@smoke" }, async ({ page }, info) => {
   test.skip(largeur(page) < 1024, "colonne latérale : ordinateur seulement");
   const errors: string[] = []; page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("/portefeuille");
@@ -64,7 +64,7 @@ test("Ordinateur : branches dépliables, branche courante ouverte, onglet reconn
   expect(errors).toEqual([]);
 });
 
-test("Mobile : cinq entrées en barre basse, feuille « Plus » en accordéon", async ({ page }, info) => {
+test("Mobile : cinq entrées en barre basse, feuille « Plus » en accordéon", { tag: "@smoke" }, async ({ page }, info) => {
   test.skip(largeur(page) >= 768, "barre basse : mobile seulement");
   const errors: string[] = []; page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("/portefeuille");

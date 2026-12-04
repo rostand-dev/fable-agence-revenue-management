@@ -25,7 +25,7 @@ test("Dossier tranché : la période de repos du playbook est expliquée, sans d
   expect(found, "aucun dossier tranché avec une période de repos").toBe(true);
 });
 
-test("Dossier ouvert : s'affiche sans débordement, avec ses dossiers liés lorsqu'il en a", async ({ page }) => {
+test("Dossier ouvert : s'affiche sans débordement, avec ses dossiers liés lorsqu'il en a", { tag: "@smoke" }, async ({ page }) => {
   await page.goto("/");
   const hrefs = await page.locator('a[href^="/dossier/S-"]').evaluateAll((as) => Array.from(new Set(as.map((a) => (a as HTMLAnchorElement).getAttribute("href")!))));
   expect(hrefs.length).toBeGreaterThan(0);

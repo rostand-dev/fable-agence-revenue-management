@@ -52,7 +52,7 @@ async function dossierConforme(page: Page): Promise<string> {
 test.describe("Sur téléphone, compte de démonstration", () => {
   test.skip(({ isMobile }) => !isMobile, "mode poche : largeurs de téléphone");
 
-  test("« Approuver » est visible sans défiler ; la décision d'abord, les sections repliées", async ({ page }) => {
+  test("« Approuver » est visible sans défiler ; la décision d'abord, les sections repliées", { tag: "@smoke" }, async ({ page }) => {
     const errors: string[] = []; page.on("pageerror", (e) => errors.push(e.message));
     const href = await dossierConforme(page);
     await page.goto(href);
