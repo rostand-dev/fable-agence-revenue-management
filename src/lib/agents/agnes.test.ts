@@ -154,11 +154,13 @@ describe("parseRetryAfter : délai demandé par le fournisseur", () => {
     expect(parseRetryAfter("1.5", now)).toBe(1500);
     expect(parseRetryAfter("Fri, 04 Dec 2026 18:00:45 GMT", now)).toBe(45000);
   });
-  it("absent, illisible, passé ou démesuré : null, 0 ou borné à 5 minutes", () => {
+  it("absent, illisible, nul, passé ou démesuré : null ou borné à 5 minutes", () => {
     expect(parseRetryAfter(null, now)).toBeNull();
     expect(parseRetryAfter("", now)).toBeNull();
     expect(parseRetryAfter("bientôt", now)).toBeNull();
-    expect(parseRetryAfter("Fri, 04 Dec 2026 17:00:00 GMT", now)).toBe(0);
+    expect(parseRetryAfter("Fri, 04 Dec 2026 17:00:00 GMT", now)).toBeNull();
+    expect(parseRetryAfter("0", now)).toBeNull();
+    expect(parseRetryAfter("-5", now)).toBeNull();
     expect(parseRetryAfter("86400", now)).toBe(300000);
   });
 });

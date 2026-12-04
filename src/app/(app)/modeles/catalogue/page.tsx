@@ -60,10 +60,9 @@ function ModelCard({ r, admin }: { r: ModelRow; admin: boolean }) {
           <ActionForm action={benchModelAction} hidden={{ modelId: m.modelId }}>
             <p className="muted" style={{ margin: "0 0 10px" }}>
               Le test appelle ce modèle avec <strong>votre clé</strong> sur des cas synthétiques (aucune donnée de logement n'est envoyée) : {r.benchCalls} appel{r.benchCalls > 1 ? "s" : ""}, seuil de qualification {Math.round(QUALIFY_THRESHOLD * 100)} %.{" "}
-              {bench === null ? <strong>Coût non chiffrable : le prix est inconnu, le test est refusé.</strong> : <>Coût estimé : <strong data-testid="bench-estimate">≈ {fmtEur(usdToEur(bench))}</strong> (au plus {fmtEur(usdToEur(r.benchMaxUsd ?? bench))} si des corrections sont nécessaires), compté dans votre plafond.</>}{" "}
-              Si le fournisseur limite le débit de votre offre, le test patiente puis reprend (5 minutes d'attente au plus).
+              {bench === null ? <strong>Coût non chiffrable : le prix est inconnu, le test est refusé.</strong> : <>Coût estimé : <strong data-testid="bench-estimate">≈ {fmtEur(usdToEur(bench))}</strong> (au plus {fmtEur(usdToEur(r.benchMaxUsd ?? bench))} si des corrections sont nécessaires), compté dans votre plafond.</>}{admin && <>{" "}Si le fournisseur limite le débit de votre offre, le test patiente puis reprend ; il s'arrête au bout de 10 minutes au plus.</>}
             </p>
-            {admin ? <Submit className="btn" icon="signal" pendingLabel="Test en cours (quelques minutes)…">Tester ce modèle</Submit> : <span className="muted">Le lancement d'un test est réservé à l'exploitant de la plateforme : son verdict est partagé par tous les comptes.</span>}
+            {admin ? <Submit className="btn" icon="signal" pendingLabel="Test en cours (de quelques minutes à dix minutes)…">Tester ce modèle</Submit> : <span className="muted">Le lancement d'un test est réservé à l'exploitant de la plateforme : son verdict est partagé par tous les comptes.</span>}
           </ActionForm>
         )}
       </div>

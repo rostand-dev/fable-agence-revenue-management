@@ -59,7 +59,7 @@ export const openaiProvider: LlmProvider = {
       clearTimeout(timer);
       throw new LlmError(e?.name === "AbortError" ? "OpenAI n'a pas répondu à temps." : "OpenAI est injoignable depuis le serveur.");
     }
-    if (!res.ok) { clearTimeout(timer); throw new LlmError(res.status === 401 ? "Clé API refusée par OpenAI." : res.status === 429 ? "Trop de requêtes vers OpenAI." : `OpenAI a répondu par une erreur (HTTP ${res.status}).`, res.status); }
+    if (!res.ok) { const quota = res.status === 429 && /insufficient_quota|exceeded your current quota|billing/i.test(await readErrorBody(res)); clearTimeout(timer); throw new LlmError(quota ? "Solde ou quota épuisé chez OpenAI : vérifiez votre offre sur leur plateforme." : res.status === 401 ? "Clé API refusée par OpenAI." : res.status === 429 ? "Trop de requêtes vers OpenAI." : `OpenAI a répondu par une erreur (HTTP ${res.status}).`, quota ? 402 : res.status); }
     let data: any;
     try { data = await res.json(); } catch { throw new LlmError("Réponse OpenAI illisible ou trop lente."); } finally { clearTimeout(timer); }
     const choice = data?.choices?.[0];
@@ -88,7 +88,7 @@ export const mistralProvider: LlmProvider = {
       clearTimeout(timer);
       throw new LlmError(e?.name === "AbortError" ? "Mistral n'a pas répondu à temps." : "Mistral est injoignable depuis le serveur.");
     }
-    if (!res.ok) { clearTimeout(timer); throw new LlmError(res.status === 401 ? "Clé API refusée par Mistral." : res.status === 429 ? "Trop de requêtes vers Mistral." : `Mistral a répondu par une erreur (HTTP ${res.status}).`, res.status); }
+    if (!res.ok) { const quota = res.status === 429 && /insufficient_quota|exceeded your current quota|billing/i.test(await readErrorBody(res)); clearTimeout(timer); throw new LlmError(quota ? "Solde ou quota épuisé chez Mistral : vérifiez votre offre sur leur plateforme." : res.status === 401 ? "Clé API refusée par Mistral." : res.status === 429 ? "Trop de requêtes vers Mistral." : `Mistral a répondu par une erreur (HTTP ${res.status}).`, quota ? 402 : res.status); }
     let data: any;
     try { data = await res.json(); } catch { throw new LlmError("Réponse Mistral illisible ou trop lente."); } finally { clearTimeout(timer); }
     const choice = data?.choices?.[0];

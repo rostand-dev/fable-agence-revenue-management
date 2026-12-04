@@ -51,8 +51,9 @@ function refusedKey(status: 401 | 403): LlmError {
 export function parseRetryAfter(value: string | null | undefined, now: number = Date.now()): number | null {
   const v = (value ?? "").trim();
   if (!v) return null;
-  const ms = /^\d+(\.\d+)?$/.test(v) ? Number(v) * 1000 : Date.parse(v) - now;
-  return Number.isFinite(ms) ? Math.min(Math.max(Math.round(ms), 0), 300_000) : null;
+  const ms = /^\d+(\.\d+)?$/.test(v) ? Number(v) * 1000 : /^[A-Za-z]{3}, \d{1,2} [A-Za-z]{3} \d{4} /.test(v) ? Date.parse(v) - now : NaN;
+  // 0 (ou date passée) = aucune consigne exploitable : le repli du banc s'applique
+  return Number.isFinite(ms) && ms > 0 ? Math.min(Math.round(ms), 300_000) : null;
 }
 
 /** Message clair pour une réponse HTTP en erreur (hors clé refusée). */

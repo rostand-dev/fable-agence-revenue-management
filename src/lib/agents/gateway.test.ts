@@ -279,6 +279,19 @@ describe("fournisseurs réels contre un faux serveur HTTP", () => {
 
   const agnesCall = () => generateJson([{ provider: agnesProvider, apiKey: "agnes-cle-de-test-0123456789", model: "agnes-3.0-pro", source: "utilisateur" }], call);
 
+  it("OpenAI / Mistral : 429 « quota épuisé » = solde épuisé (402, jamais repris), 429 simple = trop de requêtes (429)", async () => {
+    for (const [prov, base, label] of [[openaiProvider, "OPENAI_API_BASE", "OpenAI"], [mistralProvider, "MISTRAL_API_BASE", "Mistral"]] as const) {
+      srv = await startFakeLlmServer(() => ({ status: 429, body: { error: { code: "insufficient_quota" } } }));
+      process.env[base] = srv.url + (label === "OpenAI" ? "/" : "/mistral/");
+      await expect(prov.complete("k", { model: "m", system: "s", user: "u", maxTokens: 50, timeoutMs: 5000 })).rejects.toMatchObject({ status: 402, message: expect.stringContaining("Solde ou quota épuisé") });
+      await srv.close();
+      srv = await startFakeLlmServer(() => ({ status: 429 }));
+      process.env[base] = srv.url + (label === "OpenAI" ? "/" : "/mistral/");
+      await expect(prov.complete("k", { model: "m", system: "s", user: "u", maxTokens: 50, timeoutMs: 5000 })).rejects.toMatchObject({ status: 429 });
+      await srv.close();
+    }
+  });
+
   it("Agnes AI : limite de débit (429) = message clair et délai Retry-After conservé (secondes ou date, borné)", async () => {
     srv = await startFakeLlmServer(() => ({ status: 429, headers: { "retry-after": "12" } }));
     process.env.AGNES_API_BASE = srv.url + "/agnes";

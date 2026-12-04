@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { LlmError } from "../agents/llm";
 import type { LlmProvider } from "../agents/gateway";
-import { PACE_MAX_RETRIES, PACE_MAX_TOTAL_WAIT_MS, paceProvider } from "./bench-pace";
+import { PACE_MAX_RETRIES, PACE_MAX_TOTAL_MS, PACE_MAX_TOTAL_WAIT_MS, paceProvider } from "./bench-pace";
 
 const reply = { text: "{}", inputTokens: 1, outputTokens: 1, truncated: false };
 const req = { model: "m", system: "s", user: "u", maxTokens: 10, timeoutMs: 1000 };
@@ -64,5 +64,35 @@ describe("paceProvider : limite de débit (429)", () => {
       await expect(paceProvider(inner, c).complete("k", req)).rejects.toBe(err);
       expect(inner.n()).toBe(1); expect(c.slept).toEqual([]);
     }
+  });
+
+  it("intervalle : 4 s après un premier refus (s'applique aussi à la reprise), doublé au refus suivant ; divisé par deux après 3 réussites de suite", async () => {
+    const c = clock(), p = paceProvider(scripted([e429(1000), "ok", "ok", "ok", "ok"]), c);
+    await p.complete("k", req);
+    expect(c.slept).toEqual([1000, 3000]); // attente demandée, puis complément pour atteindre 4 s entre deux appels
+    c.slept.length = 0;
+    await p.complete("k", req); await p.complete("k", req); // 2e et 3e réussites : toujours espacées de 4 s
+    expect(c.slept).toEqual([4000, 4000]);
+    c.slept.length = 0;
+    await p.complete("k", req); // 3 réussites de suite ont divisé l'intervalle par deux : 2 s
+    expect(c.slept).toEqual([2000]);
+  });
+
+  it("durée totale (attentes et espacements) bornée : le test s'arrête plutôt que de s'éterniser", async () => {
+    const c = clock(), p = paceProvider(scripted([e429(1000), ...Array(200).fill("ok")]), c);
+    let err: unknown = null;
+    for (let i = 0; i < 400 && !err; i++) { try { await p.complete("k", req); } catch (e) { err = e; } }
+    // les espacements retombent vite (réussites de suite) : aucune erreur, et jamais plus que la durée maximale
+    expect(c.slept.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(PACE_MAX_TOTAL_MS);
+    const c2 = clock(), q = paceProvider(scripted([e429(90_000)]), c2);
+    await expect(q.complete("k", req)).rejects.toMatchObject({ status: 429, message: expect.stringContaining("a patienté") });
+    expect(c2.slept.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(PACE_MAX_TOTAL_MS);
+  });
+
+  it("repli sans Retry-After : dépend des refus consécutifs, pas de l'appel (un nouvel appel après refus ne repart pas de 15 s)", async () => {
+    const c = clock(), p = paceProvider(scripted([e429(), "ok", e429(), "ok"]), c);
+    await p.complete("k", req);
+    await p.complete("k", req);
+    expect(c.slept.filter((x) => x >= 15_000)).toEqual([15_000, 15_000]); // le succès intermédiaire remet la série à zéro
   });
 });

@@ -16,7 +16,7 @@ import { buildDemo } from "../engine/demo";
 import { reviewProperty, type EngineInput } from "../engine/detect";
 import type { DetectedOpportunity } from "../engine/types";
 import { generateJson, providerByKey } from "../agents/gateway";
-import { PACE_MAX_TOTAL_WAIT_MS, paceProvider, type Pace } from "./bench-pace";
+import { PACE_MAX_TOTAL_MS, paceProvider, type Pace } from "./bench-pace";
 import { PROMPTS, type PromptId } from "../agents/prompts";
 import { analysisContext, analysisPrompt, analysisSchema } from "../agents/market-analysis";
 import { opinionContext, opinionPrompt, opinionSchema, ownedOptions, type StrategistId } from "../agents/strategist-opinions";
@@ -134,8 +134,9 @@ export async function runBench(input: { modelId: string; apiKey: string; evaluat
     const cases = benchCases(task);
     let ok = 0;
     for (const c of cases) {
-      const r = await generateJson([{ provider, apiKey: input.apiKey, model: m.modelId, source: "utilisateur" }], { task, system: PROMPTS[task].system, user: c.user, schema: c.schema, maxTokens: PROMPTS[task].maxTokens, maxAttempts: BENCH_MAX_ATTEMPTS, deadlineMs: 45_000 + PACE_MAX_TOTAL_WAIT_MS });
-      const providerFailure = r.meta.tried.some((t) => t.outcome === "PROVIDER_ERROR");
+      const r = await generateJson([{ provider, apiKey: input.apiKey, model: m.modelId, source: "utilisateur" }], { task, system: PROMPTS[task].system, user: c.user, schema: c.schema, maxTokens: PROMPTS[task].maxTokens, maxAttempts: BENCH_MAX_ATTEMPTS, deadlineMs: 70_000 + PACE_MAX_TOTAL_MS });
+      // « Délai total dépassé » n'est pas une panne du fournisseur (réponse déjà reçue, correction coupée par le délai) : pas d'interruption du banc
+      const providerFailure = r.meta.tried.some((t) => t.outcome === "PROVIDER_ERROR" && t.detail !== "Délai total dépassé.");
       if (providerFailure && !r.ok) { const c0 = computeCostUsd(book.get(m.modelId)?.price, r.meta.inputTokens, r.meta.outputTokens); return { ok: false, error: `Banc interrompu : ${r.message.replace(/ Repli déterministe\.$/, "")} Aucun résultat enregistré.`, costUsd: costUsd === null || c0 === null ? null : costUsd + c0 }; }
       if (r.ok) ok++;
       const c1 = computeCostUsd(book.get(m.modelId)?.price, r.meta.inputTokens, r.meta.outputTokens);
