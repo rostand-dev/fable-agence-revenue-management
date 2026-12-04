@@ -1,18 +1,19 @@
 /**
- * Clés de modèles DU PROPRIÉTAIRE, une par fournisseur (Anthropic, OpenAI, Mistral). Le serveur n'en détient aucune :
+ * Clés de modèles DU PROPRIÉTAIRE, une par fournisseur (Anthropic, OpenAI, Mistral, 1min.AI). Le serveur n'en détient aucune :
  * c'est la seule source de clés pour l'application. Les clés sont chiffrées en base (APP_SECRET) et ne quittent jamais le serveur.
  */
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { decryptSecret } from "../secret";
 import { LlmError, listAnthropicModels, type LlmModelInfo } from "./llm";
-import type { ProviderKey } from "../llm-registry/catalog";
+import { ONEMIN_PREFIX, type ProviderKey } from "../llm-registry/catalog";
+import { oneMinAiBase } from "../llm-registry/config";
 
-export const PROVIDER_KEYS: readonly ProviderKey[] = ["anthropic", "openai", "mistral"];
-export const PROVIDER_LABEL: Record<ProviderKey, string> = { anthropic: "Anthropic", openai: "OpenAI", mistral: "Mistral" };
+export const PROVIDER_KEYS: readonly ProviderKey[] = ["anthropic", "openai", "mistral", "oneminai"];
+export const PROVIDER_LABEL: Record<ProviderKey, string> = { anthropic: "Anthropic", openai: "OpenAI", mistral: "Mistral", oneminai: "1min.AI" };
 export const isProviderKey = (v: unknown): v is ProviderKey => typeof v === "string" && (PROVIDER_KEYS as readonly string[]).includes(v);
 
-const compatBase = (p: "openai" | "mistral") => p === "openai" ? (process.env.OPENAI_API_BASE || "https://api.openai.com").replace(/\/$/, "") : (process.env.MISTRAL_API_BASE || "https://api.mistral.ai").replace(/\/$/, "");
+const compatBase = (p: "openai" | "mistral" | "oneminai") => p === "openai" ? (process.env.OPENAI_API_BASE || "https://api.openai.com").replace(/\/$/, "") : p === "oneminai" ? oneMinAiBase() : (process.env.MISTRAL_API_BASE || "https://api.mistral.ai").replace(/\/$/, "");
 
 /** Modèles que cette clé peut réellement utiliser (GET /v1/models). Erreurs en français, sans jamais citer la clé. Appel serveur uniquement. */
 export async function listProviderModels(provider: ProviderKey, apiKey: string): Promise<LlmModelInfo[]> {
@@ -35,7 +36,8 @@ export async function listProviderModels(provider: ProviderKey, apiKey: string):
   for (const m of Array.isArray(data?.data) ? data.data : []) {
     if (!m || typeof m.id !== "string") continue;
     const created = typeof m.created === "number" ? new Date(m.created * 1000).toISOString() : typeof m.created_at === "string" ? m.created_at : null;
-    out.push({ id: m.id, name: m.id, createdAt: created });
+    // 1min.AI : identifiant préfixé (voir ONEMIN_PREFIX), nom affiché sans préfixe
+    out.push({ id: provider === "oneminai" ? ONEMIN_PREFIX + m.id : m.id, name: m.id, createdAt: created });
   }
   return out;
 }

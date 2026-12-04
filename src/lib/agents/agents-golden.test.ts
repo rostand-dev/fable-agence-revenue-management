@@ -21,7 +21,7 @@ import { applyReview, fromReviewModel, reviewable, reviewContext, reviewPrompt, 
  * (`npx vitest run -u src/lib/agents/agents-golden.test.ts`).
  */
 let fetchCalls = 0;
-const ENV_KEYS = ["ANTHROPIC_API_BASE", "OPENAI_API_BASE", "MISTRAL_API_BASE"];
+const ENV_KEYS = ["ANTHROPIC_API_BASE", "OPENAI_API_BASE", "MISTRAL_API_BASE", "ONEMINAI_API_BASE"];
 const savedEnv = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
 beforeAll(() => {
   for (const k of ENV_KEYS) delete process.env[k];

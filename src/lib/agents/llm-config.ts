@@ -4,7 +4,7 @@ import { serverDefaultModel } from "./llm";
 import { providerByKey, type GatewayTarget } from "./gateway";
 import { isProviderKey, loadOwnerKeys, PROVIDER_KEYS, PROVIDER_LABEL, type OwnerKey } from "./owner-keys";
 import { AGENT_BY_ID, type AgentId } from "./registry";
-import { catalogById, type ProviderKey } from "../llm-registry/catalog";
+import { catalogById, ONEMIN_PREFIX, type ProviderKey } from "../llm-registry/catalog";
 import { routableVerdict, type Lifecycle } from "../llm-registry/availability";
 import { capFromSettings, capState, monthlySpendUsd } from "../llm-registry/cap-state";
 import { getPriceBook } from "../llm-registry/pricebook";
@@ -46,6 +46,8 @@ export const resetLatencyCache = () => { latencyCache = null; };
 function manualProviderOf(model: string, keys: Map<ProviderKey, OwnerKey>): ProviderKey {
   const c = catalogById(model);
   if (c) return c.provider;
+  // un identifiant « 1min: » appartient à 1min.AI, jamais au repli Anthropic : sans clé 1min.AI, la cible est écartée (aucune donnée ne part ailleurs)
+  if (model.startsWith(ONEMIN_PREFIX)) return "oneminai";
   for (const [p, k] of keys) if (k.models.some((m) => m.id === model)) return p;
   return "anthropic";
 }

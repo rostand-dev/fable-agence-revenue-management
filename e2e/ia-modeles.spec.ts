@@ -22,7 +22,7 @@ test("Hub : quatre cartes avec état et origine, chacune ouvre sa page et permet
   const hub = page.getByRole("list", { name: "Rubriques IA et modèles" });
   await expect(hub.getByRole("link")).toHaveCount(4);
   await expect(hub.locator(".hub-card-foot", { hasText: "Vient de :" })).toHaveCount(4);
-  await expect(page.getByTestId("hub-card-cles")).toContainText(/[0-3] \/ 3 fournisseurs connectés/);
+  await expect(page.getByTestId("hub-card-cles")).toContainText(/[0-4] \/ 4 fournisseurs connectés/);
   await expect(page.getByTestId("hub-card-agents")).toContainText(/Automatique|Mode déterministe/);
   await expect(page.getByTestId("hub-card-budget")).toContainText(/consommés ce mois · (aucun plafond|plafond)/);
   await expect(page.getByTestId("hub-card-catalogue")).toContainText(/prix à valider/);

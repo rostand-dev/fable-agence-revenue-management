@@ -22,7 +22,7 @@ Plan de référence : `plan-routeur-llm.md` (version 5, document du projet Claud
 
 ## Variables d'environnement ajoutées
 
-Décrites une à une dans `.env.example` et `docker-compose.yml` : `MISTRAL_API_BASE`, `LLM_PRICES_URL`, `LLM_PRICE_OVERRIDES`, `LLM_SYNC_INTERVAL_HOURS` (0 = job coupé, utilisé en CI), `LLM_USD_EUR_RATE`.
+Décrites une à une dans `.env.example` et `docker-compose.yml` : `MISTRAL_API_BASE`, `ONEMINAI_API_BASE`, `LLM_PRICES_URL`, `LLM_PRICE_OVERRIDES`, `LLM_SYNC_INTERVAL_HOURS` (0 = job coupé, utilisé en CI), `LLM_USD_EUR_RATE`.
 
 ## Limites connues de cette PR
 
@@ -37,7 +37,7 @@ Décrites une à une dans `.env.example` et `docker-compose.yml` : `MISTRAL_API_
 ## PR 2 : routeur, clés par fournisseur, aptitude
 
 ### Ce que fait le routeur
-- **Plus aucune clé de modèle sur le serveur** : `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` et `OPENAI_MODEL` sont supprimées (code, `.env.example`, `docker-compose.yml`, CI). Chaque propriétaire saisit **sa** clé par fournisseur (Anthropic, OpenAI, Mistral ; chiffrées avec `APP_SECRET`). Ses données ne partent que vers un fournisseur pour lequel il a saisi sa clé ; sans clé : mode déterministe, message clair (Intégrations).
+- **Plus aucune clé de modèle sur le serveur** : `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` et `OPENAI_MODEL` sont supprimées (code, `.env.example`, `docker-compose.yml`, CI). Chaque propriétaire saisit **sa** clé par fournisseur (Anthropic, OpenAI, Mistral, 1min.AI ; chiffrées avec `APP_SECRET`). Ses données ne partent que vers un fournisseur pour lequel il a saisi sa clé ; sans clé : mode déterministe, message clair (Intégrations).
 - **Choix de la cible** (fonction pure `route()`) : choix manuel de l'agent (prioritaire, une cible) → candidats = modèles routables (ni alias, ni retiré, ni sans prix), listés par la clé du propriétaire, du niveau de la tâche et **qualifiés** → coût estimé (jetons typiques × prix validé) → coût effectif (+ risque d'échec × coût de la montée de niveau) → tri (égalité : le plus fiable, puis le plus rapide) → au plus 3 cibles de niveaux croissants → plafond mensuel.
 - **Profils** : Lina, Elias, Hugo, Noor = économique d'abord avec montée de niveau ; Victor (audit) = premium, jamais rétrogradé ; chat = économique, sans montée, Anthropic seulement (flux).
 - **Démarrage sans régression** : aucun modèle qualifié pour la tâche → `ANTHROPIC_MODEL` avec la clé Anthropic du propriétaire. Sans clé Anthropic : mode déterministe (jamais un autre fournisseur à l'insu du propriétaire).
@@ -51,7 +51,7 @@ Décrites une à une dans `.env.example` et `docker-compose.yml` : `MISTRAL_API_
 
 ### Variables d'environnement
 - Supprimées : `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENAI_MODEL` (à retirer dans Coolify).
-- `ANTHROPIC_MODEL` : modèle de démarrage (défaut `claude-sonnet-5-5`). `OPENAI_API_BASE`, `ANTHROPIC_API_BASE`, `MISTRAL_API_BASE` : adresses des API (tests).
+- `ANTHROPIC_MODEL` : modèle de démarrage (défaut `claude-sonnet-5-5`). `OPENAI_API_BASE`, `ANTHROPIC_API_BASE`, `MISTRAL_API_BASE`, `ONEMINAI_API_BASE` : adresses des API (tests).
 - `DEMO_ACCOUNT_LLM_KEY` (tests/CI uniquement) : clé factice enregistrée pour le compte de démo, acceptée seulement si `ANTHROPIC_API_BASE` est local.
 
 ### Avant déploiement
@@ -80,3 +80,14 @@ Rubriques (menu Paramètres, IA & modèles) :
 **Réservé à l'exploitant** : valider un prix et lancer un test modifient des données partagées par tous les comptes ; seules les adresses de `LLM_ADMIN_EMAILS` (nouvelle variable, vide par défaut = personne) peuvent le faire. Le plafond est réservé aux rôles propriétaire et administrateur, avec mot de passe redemandé après « Rester connecté ». Un test en cours ou interrompu compte dans le plafond pour son estimation maximale (corrections comprises) ; contrôles et pose de la trace sont atomiques par espace. Un prix refusé n'est pas re-signalé tant que le fichier de prix ne change pas.
 
 **Avant déploiement** : renseigner `LLM_ADMIN_EMAILS` dans Coolify (sinon aucun prix ne peut être validé ni aucun modèle testé). Aucune migration. Limites : la qualification issue d'un test est partagée par tous les espaces ; le test est synchrone (quelques minutes avec de vrais modèles) ; le plafond est contrôlé avant le lancement au pire cas, pas pendant ; la colonne « Appels » de la ligne « Tests de modèles » compte un test pour un appel et ses jetons n'entrent pas dans le budget journalier.
+
+## 1min.AI (5e fournisseur, choix manuel)
+
+- **Agrégateur** (≈ 60 modèles texte : OpenAI, Mistral, Qwen, DeepSeek, GLM, Kimi…), API compatible OpenAI : `ONEMINAI_API_BASE` (défaut `https://api.1min.ai/openai`), `GET /v1/models` pour la liste de la clé, `POST /v1/chat/completions` pour les appels, authentification `Bearer`.
+- **Choix manuel seulement.** Facturation en crédits, aucun prix par jeton publié : un modèle 1min.AI n'est jamais routé automatiquement (règle « sans prix connu = jamais routé »), son coût estimé reste inconnu, jamais inventé. Les modèles de la liste de la clé sont sélectionnables agent par agent (Paramètres › IA & modèles › Agents). Le catalogue et le bouton « Tester ce modèle » ne les couvrent pas (ils exigent un prix).
+- **Identifiants préfixés `1min:`** (`1min:gpt-6.1-terra`) : un même identifiant existe chez OpenAI ou Mistral ; le préfixe lève l'ambiguïté et est retiré avant l'appel API.
+- **Pas de nouvel essai sur panne** : aucun nouvel essai sur le même modèle après un délai dépassé ou une panne (chaque POST renvoyé est une nouvelle génération facturée). Restent possibles, comme pour les autres fournisseurs : une unique correction d'une sortie JSON invalide (2e génération facturée) et, après un refus 400/422 citant `response_format`, un unique nouvel essai sans mode JSON.
+- **Plafond mensuel non appliqué** : le coût d'un appel 1min.AI est inconnu (crédits, pas de prix par jeton), donc il n'entre pas dans la dépense du mois ni ne déclenche le plafond. Le suivi se fait sur app.1min.ai (page Members).
+- **Erreurs distinguées** : 401 clé refusée, 403 accès refusé, 429 `insufficient_quota` = crédits épuisés, autre 429 = limite de débit (60 requêtes par minute et par utilisateur).
+- **Confidentialité** : avertissement affiché avant la saisie de la clé (données relayées vers le fournisseur du modèle, parfois via un autre intermédiaire).
+- Vérifié en réel le 04/12/2026 avec une clé jetable : liste de 61 modèles, appels JSON réussis sur `gpt-5.4-nano`, `qwen3.8-flash`, `mistral-small-2603` et `deepseek-flash`.
