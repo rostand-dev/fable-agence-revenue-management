@@ -11,7 +11,7 @@
  */
 import { addDays, diffDays, type ISODate } from "../dates";
 import { avgDay, overlaps, promosOn, runs, stack, type Ctx } from "./context";
-import { hardFloorCents } from "./economics";
+import { hardFloorCents, priceLabsFromFactorCents } from "./economics";
 import { markupFactor } from "./context";
 import { PLAYBOOKS, threshold, type PlaybookCode } from "./playbooks";
 import { strategyFloorOver } from "./seasons";
@@ -89,7 +89,7 @@ export function detectMinPriceBelowFloor(ctx: Ctx): Signal<MinPricePayload>[] {
   const rows = ctx.channels.map((ch) => {
     const cur = stack(ctx, ch, los, min, []);
     const hard = hardFloorCents(ctx.model, ch, los);
-    return { ch, cur, hard, need: Math.ceil(hard / markupFactor(ctx.markups, ch) / 100) * 100 };
+    return { ch, cur, hard, need: priceLabsFromFactorCents(hard, markupFactor(ctx.markups, ch)) };
   });
   const bad = rows.filter((r) => r.cur.soldNightlyCents < r.hard).sort((a, b) => b.need - a.need);
   if (!bad.length) return [];

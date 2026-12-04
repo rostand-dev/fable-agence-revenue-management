@@ -79,6 +79,20 @@ export function taxPctFor(model: Pick<EconomicModel, "touristTaxPct" | "touristT
   return own ?? model?.touristTaxPct ?? null;
 }
 
+/**
+ * Ce que chaque nuit vendue doit laisser, net : le plus haut des charges fixes par nuit vendue et du seuil de dérangement (voir `modelFromAnswers`).
+ * `binding` dit lequel des deux fixe les planchers : « hard » (seuil de dérangement, il couvre alors aussi les charges), « fixed » (charges fixes),
+ * « equal » (à l'euro près). null tant que l'un des deux est inconnu. Montants en centimes.
+ */
+export type ContributionBasis = { fixedPerNightCents: number | null; hardCents: number | null; binding: "hard" | "fixed" | "equal" | null; /** marge du plus haut sur l'autre */ marginCents: number | null };
+export function contributionBasis(a: CostAnswers): ContributionBasis {
+  const hard = a.hardMode === "none" ? 0 : parseNum(a.hard), fixed = fixedMonthly(a), nights = parseNum(a.nightsMonth);
+  const fixedPerNight = fixed !== null && nights ? fixed / nights : null;
+  const hardCents = cents(hard), fixedCents = fixedPerNight === null ? null : Math.round(fixedPerNight * 100);
+  if (hardCents === null || fixedCents === null) return { fixedPerNightCents: fixedCents, hardCents, binding: null, marginCents: null };
+  return { fixedPerNightCents: fixedCents, hardCents, binding: hardCents === fixedCents ? "equal" : hardCents > fixedCents ? "hard" : "fixed", marginCents: Math.abs(hardCents - fixedCents) };
+}
+
 const LABELS: Record<string, string> = {
   airbnbPct: "commission Airbnb", bookingPct: "commission Booking.com", bookingFeePct: "frais de paiement Booking.com", cleaningFee: "frais de ménage facturés", cleaningCost: "coût du ménage",
   linenCost: "coût du linge", variable: "coûts par nuit occupée", hard: "seuil de dérangement", fixed: "charges fixes mensuelles", nightsMonth: "nuits vendues par mois", goalMonth: "revenu mensuel visé",

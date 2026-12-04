@@ -344,6 +344,20 @@ export const MONEY_DICTIONARY: MoneyField[] = [
     caveats: ["Comparable à un prix d'hébergement brut, pas au prix catalogue PriceLabs tant que ses inclusions restent inconnues."], toVerify: VAT_DECLARED_TO_VERIFY,
   }),
   f({
+    id: "floor.displayed_vs_pricelabs", label: "Plancher : prix affiché, équivalent PriceLabs et minimum majoré", names: ["displayedCents", "priceLabsFloorCents", "priceLabsEquivalentCents", "priceLabsFromFactorCents", "markedUpCents", "floorCents", "advisedCents"], group: "FLOOR_SIMULATION",
+    location: "economics.ts · floorBreakdown · minPriceCheck · priceLabsEquivalentCents (arithmétique de PB-13, signals.ts ; le wizard compare sur un séjour de 2 nuits)", sources: ["COMPUTED"], derivation: "DERIVED",
+    definition: "Un plancher exprimé en prix affiché au voyageur (majoration SuperHote comprise, hors ménage et taxe, avant promotions), et le même prix côté PriceLabs : prix affiché ÷ (1 + majoration), arrondi à l'euro supérieur. Le minimum PriceLabs est comparé aux planchers après majoration par canal ; une majoration inconnue n'est jamais prise pour 0 %. `advisedCents` est le plus haut des planchers PriceLabs.",
+    taxes: { cityTax: EXC, vat: UNK }, fees: { cleaning: EXC, commission: INC, paymentFee: INC }, currency: "EUR", sign: "NON_NEGATIVE", nullable: true,
+    caveats: ["Nul quand la majoration du canal est inconnue : le canal est alors non comparable."], toVerify: VAT_DECLARED_TO_VERIFY,
+  }),
+  f({
+    id: "floor.breakdown_lines", label: "Plancher : lignes du calcul « Voir le calcul »", names: ["stayCostPerNightCents", "nightlyCostCents", "fixedPerNightCents", "marginCents"], group: "FLOOR_SIMULATION",
+    location: "economics.ts · floorBreakdown ; costs.ts · contributionBasis", sources: ["COMPUTED"], derivation: "DERIVED",
+    definition: "Lignes qui détaillent le passage du prix affiché au net par nuit : part du ménage et du linge non récupérée par les frais facturés, ramenée à la nuit (négative si le ménage dégage une marge) ; coût d'une nuit occupée ; charges fixes par nuit vendue ; écart entre charges fixes par nuit et seuil de dérangement (le plus élevé des deux fixe le plancher stratégique).",
+    taxes: { cityTax: EXC, vat: UNK }, fees: { cleaning: INC, commission: EXC, paymentFee: EXC }, currency: "EUR", sign: "SIGNED", nullable: true,
+    caveats: ["Réponses du propriétaire : valeurs provisoires possibles."], toVerify: VAT_DECLARED_TO_VERIFY,
+  }),
+  f({
     id: "floor.break_even", label: "Prix minimal du seuil de rentabilité (prix brut par nuit)", names: ["breakEvenPriceCents", "grossNightlyCents"], group: "FLOOR_SIMULATION",
     location: "fonctions breakEvenPriceCents · breakEvenNights · contributionPerNightCents (economics.ts)", sources: ["COMPUTED"], derivation: "DERIVED",
     definition: "Prix brut par nuit (hébergement, avant commission) qui, multiplié par le nombre de nuits vendues dans le mois, couvre les charges fixes du mois. Entrée du calcul inverse : prix brut saisi pour obtenir le nombre de nuits à vendre. Objectif de pilotage mensuel, pas un plancher.",
