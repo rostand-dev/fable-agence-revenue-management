@@ -111,3 +111,21 @@ describe("contributionBasis : lequel des deux montants fixe les planchers", () =
     expect(contributionBasis({ ...EVRY, rentCounted: "no" })).toMatchObject({ fixedPerNightCents: 3932, binding: "hard" });
   });
 });
+
+describe("arrondi et bornes", () => {
+  it("un prix affiché qui est exactement un prix PriceLabs majoré ne gagne pas un euro", () => {
+    expect(priceLabsEquivalentCents(13800, 15)).toBe(12000);
+    expect(priceLabsEquivalentCents(14760, 23)).toBe(12000);
+    expect(priceLabsEquivalentCents(14761, 23)).toBe(12100);
+  });
+  it("un seul canal renseigné : un seul rang, conseil sur ce canal", () => {
+    const m = modelFromAnswers({ ...EVRY, bookingPct: "", bookingFeePct: "" } as any);
+    const c = minPriceCheck(m, { AIRBNB: 23 }, 12000);
+    expect(c.rows.length).toBe(Object.keys(m.channels).length);
+  });
+  it("majoration NaN ou infinie = inconnue", () => {
+    const c = minPriceCheck(modelFromAnswers(EVRY as any), { AIRBNB: NaN, BOOKING: Infinity }, 12000);
+    expect(c.rows.every((r) => r.state === "unknown")).toBe(true);
+    expect(c.advisedCents).toBeNull();
+  });
+});

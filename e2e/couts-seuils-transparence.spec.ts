@@ -30,7 +30,7 @@ test.describe("version complète", () => {
 
   test("Résultat : légende, planchers affichés et PriceLabs, calcul détaillé, minimum PriceLabs trop bas sur Booking", async ({ page }, info) => {
     test.skip(!process.env.DATABASE_URL, "Logement posé en base : DATABASE_URL requis.");
-    const errors: string[] = []; page.on("pageerror", (e) => errors.push(e.message));
+    const errors: string[] = []; page.on("pageerror", (e) => errors.push(e.message)); page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
     const id = await property(page, info, { markups: M, minPriceCents: 12000 });
     await page.goto(`/logements/${id}/couts?etape=8`);
     await expect(page.getByTestId("amount-legend")).toContainText("Affiché");
@@ -43,6 +43,7 @@ test.describe("version complète", () => {
     const calc = page.getByTestId("calc-BOOKING-hard");
     await expect(calc).not.toHaveAttribute("open", "");
     await calc.locator("summary").click();
+    await page.getByTestId("amount-legend").getByRole("button", { name: /majoration SuperHote/ }).click(); // ouvre le terme : pas de HTML invalide
     await expect(calc).toContainText("Net par nuit");
     await expect(calc).toContainText("Commission Booking.com");
     // minimum PriceLabs : 120 € × 1,34 = 160,80 € affiché (au-dessus), × 1,23 = 147,60 € (au-dessus de ≈145 €) : état « ok » avec ces valeurs
@@ -50,6 +51,7 @@ test.describe("version complète", () => {
     await expect(card).toContainText("avant majoration SuperHote");
     await expect(card).toContainText("majoration 34 %");
     await expect(card).toHaveAttribute("data-state", "ok");
+    await expect(card).toContainText("Votre minimum protège le plancher sur chaque canal");
     await expectNoHorizontalOverflow(page, "/couts résultat");
     expect(errors).toEqual([]);
   });

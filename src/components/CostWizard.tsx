@@ -169,7 +169,7 @@ export function CostWizard({ propertyId, propertyName, initial, hints, startAt, 
   const channels = Object.keys(model.channels) as Channel[];
   const v = variablePerNight(a), fixed = fixedMonthly(a), nightsM = parseNum(a.nightsMonth);
   const basis = contributionBasis(a);
-  const minCheck = miss.length === 0 && hints.minPriceCents !== null && channels.length > 0 ? minPriceCheck(model, hints.markups, hints.minPriceCents) : null;
+  const minCheck = miss.length === 0 && hints.minPriceCents !== null && hints.minPriceCents > 0 && channels.length > 0 ? minPriceCheck(model, hints.markups, hints.minPriceCents) : null;
   const monthly = hints.nightsSold !== null && hints.monthsCovered ? Math.round(hints.nightsSold / hints.monthsCovered) : null;
 
   const alive = useRef(true);
@@ -391,8 +391,8 @@ export function CostWizard({ propertyId, propertyName, initial, hints, startAt, 
             <div className="block block-faits" key={c} data-testid={`panel-${c}`} style={{ marginBottom: 10 }}>
               <h3>{CHANNEL_LABEL[c]} · séjour de 2 nuits</h3>
               <dl>
-                <div><dt>Jamais en dessous de<span className="kpi-note" style={{ display: "block", margin: 0 }}>{pl(hardC)}</span></dt><dd>{euro(hardC)} affiché</dd></div>
-                <div><dt>Validation commentée sous<span className="kpi-note" style={{ display: "block", margin: 0 }}>{stratC === hardC ? "même prix : vos charges fixes ne montent pas au-dessus du seuil de dérangement" : pl(stratC)}</span></dt><dd>{euro(stratC)} affiché</dd></div>
+                <div><dt>Plancher absolu · jamais en dessous de<span className="kpi-note" style={{ display: "block", margin: 0 }}>{pl(hardC)}</span></dt><dd>{euro(hardC)} affiché</dd></div>
+                <div><dt>Plancher stratégique · validation commentée sous<span className="kpi-note" style={{ display: "block", margin: 0 }}>{stratC === hardC ? "même prix : vos charges fixes ne montent pas au-dessus du seuil de dérangement" : pl(stratC)}</span></dt><dd>{euro(stratC)} affiché</dd></div>
               </dl>
               <FloorCalc model={model} channel={c} kind="hard" />
             </div>);

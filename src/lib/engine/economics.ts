@@ -74,7 +74,8 @@ export function breakEvenPriceCents(m: EconomicModel, channel: Channel, nights: 
  * (par prudence : un minimum arrondi vers le bas passerait sous le plancher). Le facteur vaut 1 + majoration ÷ 100.
  */
 export function priceLabsFromFactorCents(displayedCents: number, markupFactor: number): number {
-  return Math.ceil(displayedCents / markupFactor / 100) * 100;
+  // division arrondie au centime avant le plafond : évite qu'un bruit flottant (13 800 ÷ 1,15 = 12 000,000…02) ajoute un euro
+  return Math.ceil(Math.round((displayedCents / markupFactor) * 1e4) / 1e4 / 100 - 1e-9) * 100;
 }
 /** Idem avec la majoration en pourcentage. Majoration inconnue (null) = null, jamais 0 %. */
 export function priceLabsEquivalentCents(displayedCents: number, markupPct: number | null | undefined): number | null {
@@ -121,7 +122,7 @@ export type MinPriceRow = {
 };
 export type MinPriceCheck = { rows: MinPriceRow[]; /** Minimum PriceLabs conseillé : le plus haut des planchers PriceLabs, sur les canaux dont la majoration est connue. null si aucune. */ advisedCents: number | null; low: boolean };
 /**
- * Le minimum PriceLabs, une fois majoré par SuperHote sur chaque canal, protège-t-il le plancher absolu ? Même arithmétique que PB-13 (signals.ts).
+ * Le minimum PriceLabs, une fois majoré par SuperHote sur chaque canal, protège-t-il le plancher absolu ? Même arithmétique que PB-13 (signals.ts), pour un séjour de 2 nuits (PB-13 retient le séjour minimum du logement, au moins 2 nuits).
  * Une majoration inconnue n'est jamais prise pour 0 % : le canal est « inconnu », non comparable.
  */
 export function minPriceCheck(m: EconomicModel, markups: Partial<Record<Channel, number | null>> | null | undefined, minPriceCents: number, nights = 2): MinPriceCheck {

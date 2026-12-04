@@ -465,7 +465,7 @@ Prix de vente minimal par nuit (hébergement, avant commission) pour atteindre l
 
 ### Plancher : prix affiché, équivalent PriceLabs et minimum majoré
 
-`floor.displayed_vs_pricelabs` · economics.ts · floorBreakdown · minPriceCheck · priceLabsEquivalentCents (même arithmétique que PB-13, signals.ts)
+`floor.displayed_vs_pricelabs` · economics.ts · floorBreakdown · minPriceCheck · priceLabsEquivalentCents (arithmétique de PB-13, signals.ts ; le wizard compare sur un séjour de 2 nuits)
 
 Un plancher exprimé en prix affiché au voyageur (majoration SuperHote comprise, hors ménage et taxe, avant promotions), et le même prix côté PriceLabs : prix affiché ÷ (1 + majoration), arrondi à l'euro supérieur. Le minimum PriceLabs est comparé aux planchers après majoration par canal ; une majoration inconnue n'est jamais prise pour 0 %. `advisedCents` est le plus haut des planchers PriceLabs.
 
