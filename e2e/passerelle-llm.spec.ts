@@ -5,7 +5,7 @@ import { VERSION_COMPLETE } from "./helpers/view";
 // écrans réservés à l'ordinateur : testés en version complète à toutes les largeurs
 test.use(VERSION_COMPLETE);
 
-// Routeur LLM : la carte « Modèles de langage » de « IA & modèles › Clés fournisseurs » propose une clé par fournisseur (Anthropic, OpenAI, Mistral), saisie par le propriétaire.
+// Routeur LLM : la carte « Modèles de langage » de « IA & modèles › Clés fournisseurs » propose une clé par fournisseur (Anthropic, OpenAI, Mistral, 1min.AI), saisie par le propriétaire.
 // Le serveur ne détient aucune clé : sur le compte de démo de la CI, seule la clé Anthropic factice est enregistrée (DEMO_ACCOUNT_LLM_KEY, faux serveur de modèle).
 // Bureau, mobile 390 et 360 px.
 test("Clés fournisseurs : la carte des modèles de langage propose une clé par fournisseur, sans débordement", async ({ page }) => {
@@ -13,7 +13,7 @@ test("Clés fournisseurs : la carte des modèles de langage propose une clé par
   const carte = page.locator("article.stratum", { has: page.getByRole("heading", { name: "Modèles de langage" }) });
   await expect(carte).toBeVisible();
   await expect(carte).toContainText("propre clé");
-  for (const [p, label] of [["anthropic", "Anthropic"], ["openai", "OpenAI"], ["mistral", "Mistral"]] as const) {
+  for (const [p, label] of [["anthropic", "Anthropic"], ["openai", "OpenAI"], ["mistral", "Mistral"], ["oneminai", "1min.AI"]] as const) {
     const s = carte.locator(`section[data-provider="${p}"]`);
     await expect(s).toBeVisible();
     await expect(s.getByRole("heading", { name: new RegExp(label) })).toBeVisible();
@@ -29,8 +29,8 @@ test("Clés fournisseurs : la carte des modèles de langage propose une clé par
 });
 
 // Saisie d'une clé : vérifiée auprès du faux serveur (liste de modèles), enregistrée chiffrée, jamais réaffichée en entier ; puis supprimée.
-// Les trois formats d'écran partagent le compte de démo : chacun utilise son propre fournisseur pour ne pas se marcher dessus (le 360 px n'en a pas, il est couvert par la lecture ci-dessus).
-const PROVIDER_BY_PROJECT: Record<string, "openai" | "mistral"> = { bureau: "openai", "mobile-390": "mistral" };
+// Les trois formats d'écran partagent le compte de démo : chacun utilise son propre fournisseur pour ne pas se marcher dessus (chacun des trois a le sien : OpenAI, Mistral, 1min.AI).
+const PROVIDER_BY_PROJECT: Record<string, "openai" | "mistral" | "oneminai"> = { bureau: "openai", "mobile-390": "mistral", "mobile-360": "oneminai" };
 test("Clés fournisseurs : saisir puis supprimer une clé de fournisseur", async ({ page }, info) => {
   const provider = PROVIDER_BY_PROJECT[info.project.name];
   test.skip(!provider, "ce format d'écran n'a pas de fournisseur dédié");

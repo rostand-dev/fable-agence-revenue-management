@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { anthropicProvider, describeIssues, generateJson, mistralProvider, openaiProvider, parseJsonObject, providerByKey, schemaHint, scriptedProvider, type GatewayTarget } from "./gateway";
+import { anthropicProvider, describeIssues, generateJson, mistralProvider, oneMinAiProvider, openaiProvider, parseJsonObject, providerByKey, schemaHint, scriptedProvider, type GatewayTarget } from "./gateway";
 import { startFakeLlmServer, type FakeLlmServer } from "./fake-llm-server";
 
 const Out = z.object({ summary: z.string().min(3), score: z.number().int().min(0).max(10) });
@@ -181,15 +181,16 @@ describe("adaptateurs par fournisseur", () => {
     expect(providerByKey("anthropic")).toBe(anthropicProvider);
     expect(providerByKey("openai")).toBe(openaiProvider);
     expect(providerByKey("mistral")).toBe(mistralProvider);
-    expect(["anthropic", "openai", "mistral"].map((k) => providerByKey(k as never).id)).toEqual(["anthropic", "openai", "mistral"]);
+    expect(providerByKey("oneminai")).toBe(oneMinAiProvider);
+    expect(["anthropic", "openai", "mistral", "oneminai"].map((k) => providerByKey(k as never).id)).toEqual(["anthropic", "openai", "mistral", "oneminai"]);
   });
 });
 
 // Test fonctionnel : vraies requêtes HTTP vers un faux serveur local (aucun réseau externe, aucune clé réelle).
 describe("fournisseurs réels contre un faux serveur HTTP", () => {
   let srv: FakeLlmServer;
-  afterEach(async () => { await srv?.close(); delete process.env.ANTHROPIC_API_BASE; delete process.env.OPENAI_API_BASE; delete process.env.MISTRAL_API_BASE; });
-  beforeEach(() => { delete process.env.ANTHROPIC_API_BASE; delete process.env.OPENAI_API_BASE; delete process.env.MISTRAL_API_BASE; });
+  afterEach(async () => { await srv?.close(); delete process.env.ANTHROPIC_API_BASE; delete process.env.OPENAI_API_BASE; delete process.env.MISTRAL_API_BASE; delete process.env.ONEMINAI_API_BASE; });
+  beforeEach(() => { delete process.env.ANTHROPIC_API_BASE; delete process.env.OPENAI_API_BASE; delete process.env.MISTRAL_API_BASE; delete process.env.ONEMINAI_API_BASE; });
 
   it("Anthropic : clé et modèle transmis, sortie JSON validée, jetons lus", async () => {
     srv = await startFakeLlmServer(() => "Voici : " + good);
@@ -226,6 +227,74 @@ describe("fournisseurs réels contre un faux serveur HTTP", () => {
     expect(r.ok).toBe(false);
     expect(JSON.stringify(r)).not.toContain("mistral-cle-refusee");
     expect(r.ok ? "" : r.message).toContain("refusée par Mistral");
+  });
+
+  const oneMin = (model = "1min:gpt-6.1-terra", apiKey = "1min-cle-de-test-0123456789"): GatewayTarget[] => [{ provider: oneMinAiProvider, apiKey, model, source: "utilisateur" }];
+
+  it("1min.AI : préfixe retiré avant l'appel, mode JSON, max_completion_tokens, clé en Bearer, jetons lus", async () => {
+    srv = await startFakeLlmServer(() => good);
+    process.env.ONEMINAI_API_BASE = srv.url + "/1min/";
+    const r = await generateJson(oneMin(), call);
+    expect(r.ok).toBe(true);
+    expect(srv.requests[0]).toMatchObject({ provider: "oneminai", apiKey: "1min-cle-de-test-0123456789", model: "gpt-6.1-terra" });
+    expect(srv.requests[0].body.response_format).toEqual({ type: "json_object" });
+    expect(srv.requests[0].body.max_completion_tokens).toBeGreaterThan(0);
+    expect(srv.requests[0].body.max_tokens).toBeUndefined();
+    if (r.ok) { expect(r.meta.outputTokens).toBeGreaterThan(0); expect(r.meta.model).toBe("1min:gpt-6.1-terra"); }
+  });
+
+  it("1min.AI : un identifiant avec « / » (modèle relayé) est transmis tel quel", async () => {
+    srv = await startFakeLlmServer(() => good);
+    process.env.ONEMINAI_API_BASE = srv.url + "/1min";
+    await generateJson(oneMin("1min:moonshotai/kimi-k2.6"), call);
+    expect(srv.requests[0].model).toBe("moonshotai/kimi-k2.6");
+  });
+
+  it("1min.AI : modèle qui refuse le mode JSON (400 citant response_format) = un seul nouvel essai sans lui", async () => {
+    srv = await startFakeLlmServer((_, i) => (i === 0 ? { status: 400, body: { error: { message: "response_format not supported", param: "response_format", code: "invalid_request_error" } } } : good));
+    process.env.ONEMINAI_API_BASE = srv.url + "/1min";
+    const r = await generateJson(oneMin("1min:qwen3.8-flash"), call);
+    expect(r.ok).toBe(true);
+    expect(srv.requests).toHaveLength(2);
+    expect(srv.requests[0].body.response_format).toEqual({ type: "json_object" });
+    expect(srv.requests[1].body.response_format).toBeUndefined();
+  });
+
+  it("1min.AI : un 400 sans rapport avec le format de réponse n'est pas rejoué", async () => {
+    srv = await startFakeLlmServer(() => ({ status: 400, body: { error: { message: "model not found", code: "model_not_found" } } }));
+    process.env.ONEMINAI_API_BASE = srv.url + "/1min";
+    const r = await generateJson(oneMin(), call);
+    expect(r.ok).toBe(false);
+    expect(srv.requests).toHaveLength(1);
+  });
+
+  it("1min.AI : panne HTTP = aucun nouvel essai sur le même modèle (chaque POST est facturé)", async () => {
+    srv = await startFakeLlmServer(() => ({ status: 500 }));
+    process.env.ONEMINAI_API_BASE = srv.url + "/1min";
+    const r = await generateJson(oneMin(), call);
+    expect(r.ok).toBe(false);
+    expect(srv.requests).toHaveLength(1);
+  });
+
+  it("1min.AI : crédits épuisés (429 insufficient_quota) distingués de la limite de débit (429)", async () => {
+    srv = await startFakeLlmServer(() => ({ status: 429, body: { error: { message: "quota", type: "insufficient_quota", code: "insufficient_quota" } } }));
+    process.env.ONEMINAI_API_BASE = srv.url + "/1min";
+    const quota = await generateJson(oneMin(), call);
+    expect(quota.ok ? "" : quota.message).toContain("Crédits 1min.AI épuisés");
+    await srv.close();
+    srv = await startFakeLlmServer(() => ({ status: 429, body: { error: { code: "rate_limit_exceeded" } } }));
+    process.env.ONEMINAI_API_BASE = srv.url + "/1min";
+    const rate = await generateJson(oneMin(), call);
+    expect(rate.ok ? "" : rate.message).toContain("Trop de requêtes vers 1min.AI");
+  });
+
+  it("1min.AI : clé refusée (401) = erreur claire sans la clé", async () => {
+    srv = await startFakeLlmServer(() => ({ status: 401 }));
+    process.env.ONEMINAI_API_BASE = srv.url + "/1min";
+    const r = await generateJson(oneMin("1min:gpt-6.1-terra", "1min-cle-refusee-0123456789"), call);
+    expect(r.ok).toBe(false);
+    expect(JSON.stringify(r)).not.toContain("1min-cle-refusee");
+    expect(r.ok ? "" : r.message).toContain("refusée par 1min.AI");
   });
 
   it("bascule d'Anthropic en panne (HTTP 529) vers OpenAI, et trace les deux tentatives", async () => {

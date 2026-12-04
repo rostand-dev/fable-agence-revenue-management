@@ -9,7 +9,7 @@ export function AgentModelSelect({ id, name, models, current, defaultLabel, disa
   return (
     <select id={id} name={name} defaultValue={current ?? ""} disabled={disabled}>
       <option value="">{defaultLabel}</option>
-      {current && !known && <option value={current}>{current} (plus disponible avec votre clé)</option>}
+      {current && !known && <option value={current}>{current.startsWith("1min:") ? `${current.slice(5)} (1min.AI)` : current} (plus disponible avec votre clé)</option>}
       {models.map((m) => <option key={m.id} value={m.id}>{m.name === m.id ? m.id : `${m.name} (${m.id})`}</option>)}
     </select>
   );

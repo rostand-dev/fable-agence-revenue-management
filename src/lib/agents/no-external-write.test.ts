@@ -59,12 +59,13 @@ const EXTRA: Record<string, string[]> = {
   "runner.ts": ["@/db", "drizzle-orm", "../llm-registry/pricebook", "../llm-registry/cap-state"], // pricebook, cap-state : lecture seule (prix validés, dépense du mois)
   // routeur : registre, prix, plafond, profils et aptitudes en LECTURE seule ; les clés du propriétaire viennent de owner-keys
   "llm-config.ts": ["@/db", "drizzle-orm", "../llm-registry/catalog", "../llm-registry/availability", "../llm-registry/cap-state", "../llm-registry/pricebook", "../llm-registry/profiles", "../llm-registry/router"],
-  "owner-keys.ts": ["@/db", "drizzle-orm", "../llm-registry/catalog"],
+  "owner-keys.ts": ["@/db", "drizzle-orm", "../llm-registry/catalog", "../llm-registry/config"], // config : lecture pure des adresses d'API (variables d'environnement)
+  "gateway.ts": ["../llm-registry/catalog", "../llm-registry/config"], // catalog : préfixe des modèles 1min.AI ; config : adresse de l'API 1min.AI (deux modules purs, sans base ni réseau)
   "fake-llm-server.ts": ["node:http", "node:net"],
 };
 /** Seuls ces fichiers contactent le réseau, et seulement ces hôtes. */
 const NETWORK = ["gateway.ts", "llm.ts", "owner-keys.ts"];
-const HOSTS = ["api.anthropic.com", "api.openai.com", "api.mistral.ai"];
+const HOSTS = ["api.anthropic.com", "api.openai.com", "api.mistral.ai", "api.1min.ai"];
 
 describe("agents : aucune écriture externe (US-075)", () => {
   it("la liste des modules d'agents couvre les agents de l'épic, sans sous-dossier imprévu", () => {

@@ -3,7 +3,8 @@
  * Pur (aucun réseau, aucune base). Champs lus d'après les documentations officielles :
  *  - Anthropic GET /v1/models : id, lifecycle (active | deprecated | retired), deprecated_at, retires_at, max_input_tokens, max_tokens, capabilities.structured_outputs.supported ;
  *  - Mistral GET /v1/models : id, aliases, max_context_length, capabilities.completion_chat, archived (et deprecation si présent) ;
- *  - OpenAI GET /v1/models : identifiants seulement.
+ *  - OpenAI GET /v1/models : identifiants seulement ;
+ *  - 1min.AI : aucun modèle au catalogue (liste propre à chaque clé, sans prix) ; ce lecteur n'est là que pour le typage, la synchronisation ne l'appelle pas.
  */
 import { CATALOG, isMovingAlias, type CatalogModel, type ProviderKey } from "./catalog";
 
@@ -51,7 +52,7 @@ export function parseMistralList(data: unknown): ListedModel[] {
   return out;
 }
 
-export const PARSERS: Record<ProviderKey, (d: unknown) => ListedModel[]> = { anthropic: parseAnthropicList, openai: parseOpenAiList, mistral: parseMistralList };
+export const PARSERS: Record<ProviderKey, (d: unknown) => ListedModel[]> = { anthropic: parseAnthropicList, openai: parseOpenAiList, mistral: parseMistralList, oneminai: parseOpenAiList };
 
 export type AvailabilityUpdate = { modelId: string; lifecycle: Lifecycle; deprecatedAt: Date | null; retiresAt: Date | null; maxInputTokens: number | null; maxOutputTokens: number | null; supportsJson: boolean | null; seen: boolean };
 

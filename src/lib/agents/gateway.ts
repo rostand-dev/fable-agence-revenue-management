@@ -14,9 +14,11 @@
  */
 import { z } from "zod";
 import { maskPii } from "../privacy/pii";
+import { toOneMinApiModel } from "../llm-registry/catalog";
+import { oneMinAiBase } from "../llm-registry/config";
 import { callLlm, LlmError } from "./llm";
 
-export type ProviderId = "anthropic" | "openai" | "mistral" | "scripted";
+export type ProviderId = "anthropic" | "openai" | "mistral" | "oneminai" | "scripted";
 export type ProviderRequest = { model: string; system: string; user: string; maxTokens: number; timeoutMs: number };
 export type ProviderReply = { text: string; inputTokens: number | null; outputTokens: number | null; truncated: boolean };
 export interface LlmProvider {
@@ -99,8 +101,57 @@ export const mistralProvider: LlmProvider = {
   },
 };
 
+/** Contenu d'un message « chat completions » : texte, ou morceaux typés (Mistral et certains modèles relayés par 1min.AI). */
+const contentText = (content: unknown): string => typeof content === "string" ? content : Array.isArray(content) ? content.map((c: any) => (typeof c?.text === "string" ? c.text : "")).join("") : "";
+
+/**
+ * 1min.AI (agrégateur, API « chat completions » compatible OpenAI), avec la clé du propriétaire. Même masquage que les autres : tout passe par `generateJson`.
+ * - l'identifiant de modèle est préfixé chez nous (« 1min: ») : le préfixe est retiré avant l'appel ;
+ * - mode JSON demandé ; refus (400/422) citant le format de réponse = un seul nouvel essai sans lui (certains modèles relayés ne le gèrent pas) ;
+ * - jamais de nouvel essai sur le même modèle après un délai dépassé ou une panne : chaque POST renvoyé est une nouvelle génération facturée en crédits ;
+ * - 429 « insufficient_quota » (crédits épuisés) distingué du 429 de débit (60 requêtes par minute et par utilisateur).
+ */
+export const oneMinAiProvider: LlmProvider = {
+  id: "oneminai",
+  async complete(apiKey, req) {
+    const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), req.timeoutMs);
+    const model = toOneMinApiModel(req.model);
+    const post = (json: boolean) => fetch(oneMinAiBase() + "/v1/chat/completions", {
+      method: "POST", signal: ctrl.signal, cache: "no-store", redirect: "error",
+      headers: { authorization: "Bearer " + apiKey, "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({ model, max_completion_tokens: Math.min(req.maxTokens, 32768), ...(json ? { response_format: { type: "json_object" } } : {}), messages: [{ role: "system", content: req.system }, { role: "user", content: req.user }] }),
+    });
+    try {
+      let res: Response;
+      try {
+        res = await post(true);
+        if (res.status === 400 || res.status === 422) {
+          const why = JSON.stringify(await res.clone().json().catch(() => null) ?? "");
+          if (/response_format|json_object|json_schema/i.test(why)) res = await post(false);
+        }
+      } catch (e: any) {
+        throw new LlmError(e?.name === "AbortError" ? "1min.AI n'a pas répondu à temps." : "1min.AI est injoignable depuis le serveur.");
+      }
+      if (!res.ok) {
+        const err: any = await res.json().catch(() => null);
+        const code = String(err?.error?.code ?? err?.error?.type ?? "");
+        throw new LlmError(
+          res.status === 401 ? "Clé API refusée par 1min.AI."
+          : res.status === 403 ? "Accès refusé par 1min.AI."
+          : res.status === 429 && /insufficient_quota/i.test(code) ? "Crédits 1min.AI épuisés : rechargez votre compte sur app.1min.ai."
+          : res.status === 429 ? "Trop de requêtes vers 1min.AI (60 par minute)."
+          : `1min.AI a répondu par une erreur (HTTP ${res.status}).`, res.status);
+      }
+      let data: any;
+      try { data = await res.json(); } catch { throw new LlmError("Réponse 1min.AI illisible ou trop lente."); }
+      const choice = data?.choices?.[0];
+      return { text: contentText(choice?.message?.content).trim(), inputTokens: data?.usage?.prompt_tokens ?? null, outputTokens: data?.usage?.completion_tokens ?? null, truncated: choice?.finish_reason === "length" };
+    } finally { clearTimeout(timer); }
+  },
+};
+
 /** Adaptateur d'un fournisseur du catalogue. */
-export const providerByKey = (k: "anthropic" | "openai" | "mistral"): LlmProvider => (k === "anthropic" ? anthropicProvider : k === "openai" ? openaiProvider : mistralProvider);
+export const providerByKey = (k: "anthropic" | "openai" | "mistral" | "oneminai"): LlmProvider => (k === "anthropic" ? anthropicProvider : k === "openai" ? openaiProvider : k === "oneminai" ? oneMinAiProvider : mistralProvider);
 
 /**
  * Fournisseur scripté (tests, golden cases, démonstrations hors ligne) : aucune requête réseau, la réponse vient d'une fonction.

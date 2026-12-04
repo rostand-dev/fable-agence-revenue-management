@@ -15,7 +15,7 @@ export default async function Cles({ searchParams }: { searchParams: Promise<{ l
   const user = await requireUser();
   const [status, cap] = await Promise.all([getLlmStatus(user.tenantId), getCapState(user.tenantId)]);
   return (
-    <Page title="Clés fournisseurs" sub="Vos clés Anthropic, OpenAI et Mistral" crumbs={[{ label: "Paramètres", href: "/parametres" }, { label: "IA & modèles", href: "/modeles" }, { label: "Clés fournisseurs" }]}>
+    <Page title="Clés fournisseurs" sub="Vos clés Anthropic, OpenAI, Mistral et 1min.AI" crumbs={[{ label: "Paramètres", href: "/parametres" }, { label: "IA & modèles", href: "/modeles" }, { label: "Clés fournisseurs" }]}>
       <p style={{ margin: "0 0 16px" }}><Link className="btn btn-ghost btn-sm" href="/modeles"><Icon name="back" />Retour à IA &amp; modèles</Link></p>
       <div className="page-head"><h1>Clés fournisseurs</h1><p>Une clé par fournisseur, saisie par vous, chiffrée et jamais réaffichée en entier.</p></div>
       <RightsNotice need="workspace.manage" />

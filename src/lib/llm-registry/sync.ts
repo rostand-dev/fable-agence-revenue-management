@@ -9,7 +9,7 @@ import { db, newId, schema } from "@/db";
 import { decryptSecret } from "../secret";
 import { CATALOG, type ProviderKey } from "./catalog";
 import { applyListing, PARSERS } from "./availability";
-import { mistralBase, pricesUrl } from "./config";
+import { mistralBase, oneMinAiBase, pricesUrl } from "./config";
 import { decidePrice, parseLitellmPrices, parsePriceOverrides, samePrice, type PriceEntry } from "./prices";
 import { invalidatePriceBook, latestValidated, snapshotToPrice } from "./pricebook";
 
@@ -121,7 +121,7 @@ export async function syncPrices(deps: SyncDeps = {}): Promise<SyncStats["prices
 
 const providerBase = (p: ProviderKey, env: Env): string =>
   p === "anthropic" ? (env.ANTHROPIC_API_BASE || "https://api.anthropic.com").replace(/\/$/, "")
-  : p === "openai" ? (env.OPENAI_API_BASE || "https://api.openai.com").replace(/\/$/, "") : mistralBase(env);
+  : p === "openai" ? (env.OPENAI_API_BASE || "https://api.openai.com").replace(/\/$/, "") : p === "oneminai" ? oneMinAiBase(env) : mistralBase(env);
 
 /** Liste officielle COMPLÈTE des modèles d'un fournisseur avec une clé. Lève une erreur si la lecture est incomplète : jamais de liste partielle. */
 export async function fetchProviderModels(provider: ProviderKey, apiKey: string, deps: SyncDeps = {}) {
@@ -198,6 +198,8 @@ export async function syncAvailability(deps: SyncDeps = {}): Promise<SyncStats["
 
 /** À l'enregistrement d'une clé : relit la disponibilité du fournisseur concerné avec cette clé. Ne lève jamais d'erreur. */
 export async function refreshAvailabilityForKey(provider: ProviderKey, apiKey: string, deps: SyncDeps = {}): Promise<void> {
+  // 1min.AI n'a aucun modèle au catalogue (choix manuel seulement, liste propre à la clé) : rien à relire dans le registre
+  if (provider === "oneminai") return;
   try {
     await seedCatalog();
     await recordAvailability(provider, await fetchProviderModels(provider, apiKey, deps), deps.now ?? new Date(), { markAbsent: false });
