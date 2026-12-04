@@ -119,7 +119,9 @@ export const FAILURE_LABELS: Record<string, string> = {
   INVALID_JSON: "JSON absent ou invalide",
   SCHEMA: "schéma ou garde-fou non respecté",
   TRUNCATED: "réponse coupée par la limite de longueur",
+  // les autres pannes du fournisseur interrompent le banc avant d'arriver ici : seul « Délai total dépassé » reste (voir runBench)
   PROVIDER_ERROR: "délai total dépassé",
+  INCONNUE: "cause inconnue",
 };
 export type BenchFailures = { failures: Record<string, number>; sample: string | null };
 /** Cumule la cause d'un cas échoué : nombre par cause, et un exemple de détail technique (rédigé par nous, 200 signes au plus) pour la cause la plus fréquente. */
@@ -164,7 +166,7 @@ export async function runBench(input: { modelId: string; apiKey: string; evaluat
       // « Délai total dépassé » n'est pas une panne du fournisseur (réponse déjà reçue, correction coupée par le délai) : pas d'interruption du banc
       const providerFailure = r.meta.tried.some((t) => t.outcome === "PROVIDER_ERROR" && t.detail !== "Délai total dépassé.");
       if (providerFailure && !r.ok) { const c0 = computeCostUsd(book.get(m.modelId)?.price, r.meta.inputTokens, r.meta.outputTokens); return { ok: false, error: `Banc interrompu : ${r.message.replace(/ Repli déterministe\.$/, "")} Aucun résultat enregistré.`, costUsd: costUsd === null || c0 === null ? null : costUsd + c0 }; }
-      if (r.ok) ok++; else { const last = r.meta.tried[r.meta.tried.length - 1]; addFailure(fails, last?.outcome ?? "INVALID_JSON", last?.detail); }
+      if (r.ok) ok++; else { const last = r.meta.tried[r.meta.tried.length - 1]; addFailure(fails, last?.outcome ?? "INCONNUE", last?.detail); }
       const c1 = computeCostUsd(book.get(m.modelId)?.price, r.meta.inputTokens, r.meta.outputTokens);
       costUsd = costUsd === null || c1 === null ? null : costUsd + c1;
     }

@@ -102,8 +102,11 @@ test("Catalogue : une tâche suspendue explique pourquoi (cas réussis, cause de
     const carte = page.getByTestId(`model-${model}`);
     const bloc = carte.getByTestId("suspensions");
     await expect(bloc).toContainText("Pourquoi une tâche est suspendue");
+    await expect(bloc).not.toHaveAttribute("open", "");
     await bloc.locator("summary").click();
-    for (const t of ["Direction : explication d'une action", "4 cas réussis sur 8", "3 × JSON absent ou invalide", "1 × schéma ou garde-fou non respecté", "Aucun objet JSON dans la réponse."]) await expect(bloc).toContainText(t);
+    await expect(bloc).toHaveAttribute("open", "");
+    await expect(bloc.locator("li").first()).toBeVisible();
+    for (const t of ["Direction : explication d'une action", "4 cas réussis sur 8", "3 × JSON absent ou invalide", "1 × schéma ou garde-fou non respecté", "Exemple (JSON absent ou invalide) : Aucun objet JSON dans la réponse."]) await expect(bloc).toContainText(t);
     await expectNoHorizontalOverflow(page, "catalogue : tâche suspendue");
     await bloc.scrollIntoViewIfNeeded();
     await page.screenshot({ path: test.info().outputPath("suspension.png"), fullPage: true });

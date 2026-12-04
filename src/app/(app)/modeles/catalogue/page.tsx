@@ -43,14 +43,14 @@ function ModelCard({ r, admin }: { r: ModelRow; admin: boolean }) {
         ]} />
         {r.suspensions.length > 0 && (
           <details data-testid="suspensions" style={{ margin: "10px 0 0" }}>
-            <summary style={{ cursor: "pointer", minHeight: 44, display: "flex", alignItems: "center", textDecoration: "underline" }}>Pourquoi {r.suspensions.length > 1 ? `${r.suspensions.length} tâches sont suspendues` : "une tâche est suspendue"}</summary>
+            <summary style={{ cursor: "pointer", minHeight: 44, display: "flex", alignItems: "center", gap: 8, textDecoration: "underline" }}><span aria-hidden="true" className="suspension-arrow" />Pourquoi {r.suspensions.length > 1 ? `${r.suspensions.length} tâches sont suspendues` : "une tâche est suspendue"}</summary>
             <ul className="muted" style={{ margin: "6px 0 0", paddingLeft: 18, overflowWrap: "anywhere" }}>
               {r.suspensions.map((x) => (
                 <li key={x.task} style={{ margin: "0 0 8px" }}>
                   <strong>{TASK_LABELS[x.task] ?? x.task}</strong>
                   {x.ok !== null && x.total !== null ? ` : ${x.ok} cas réussi${x.ok > 1 ? "s" : ""} sur ${x.total}` : x.reason ? ` : ${x.reason}` : ""}
                   {x.failures.length > 0 && <> ; échecs : {x.failures.map((f) => `${f.count} × ${f.label}`).join(", ")}</>}
-                  {x.sample && <><br /><span style={{ opacity: 0.8 }}>Exemple : {x.sample}</span></>}
+                  {x.sample && <><br />Exemple{x.failures[0] ? ` (${x.failures[0].label})` : ""} : {x.sample}</>}
                 </li>
               ))}
             </ul>
