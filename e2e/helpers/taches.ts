@@ -41,3 +41,18 @@ export async function attendreTache(type: Tache, depuis: Date, { propertyId, tim
     }
   } finally { await c.end(); }
 }
+
+/** Attend qu'aucune tâche du compte de démo ne soit en attente ou en cours (une tâche active fait interroger le serveur toutes les demi-secondes). */
+export async function attendreAucuneTache(timeoutMs = 60_000): Promise<void> {
+  const c = new pg.Client({ connectionString: process.env.DATABASE_URL });
+  await c.connect();
+  try {
+    const end = Date.now() + timeoutMs;
+    for (;;) {
+      const r = await c.query("select count(*)::int as n from background_jobs where status in ('QUEUED', 'RUNNING') and tenant_id = (select tenant_id from users where email = $1)", [process.env.E2E_EMAIL]);
+      if (r.rows[0].n === 0) return;
+      if (Date.now() > end) throw new Error(`${r.rows[0].n} tâche(s) encore active(s) après ${timeoutMs} ms`);
+      await new Promise((ok) => setTimeout(ok, 250));
+    }
+  } finally { await c.end(); }
+}

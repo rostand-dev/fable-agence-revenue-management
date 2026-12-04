@@ -1,5 +1,5 @@
 import { expect, test as setup } from "@playwright/test";
-import { attendreTache, instantBase } from "./helpers/taches";
+import { attendreAucuneTache, attendreTache, instantBase } from "./helpers/taches";
 
 // Se connecte une fois avec le compte de démo et garde la session pour tous les autres tests.
 // L'application répond « saine » avant d'avoir fini de créer le compte de démo (créé juste après les migrations) : on réessaie donc la connexion quelques secondes.
@@ -38,5 +38,7 @@ setup("connexion du compte de démo", async ({ page }) => {
     const depuis = await instantBase();
     await page.getByRole("button", { name: "Relancer la revue" }).first().click();
     expect(await attendreTache("REVIEW", depuis, { timeoutMs: 60_000 }), "revue initiale avec le faux modèle").toBe("Revue terminée.");
+    // tâches enchaînées par la revue comprises : les premiers tests trouvent un compte au repos
+    await attendreAucuneTache();
   }
 });
