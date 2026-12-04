@@ -116,6 +116,8 @@ export const TASK_LABELS: Record<string, string> = {
   "pricing.option_opinion": "Pricing : avis sur une option",
   "distribution.option_opinion": "Distribution : avis sur une option",
   "audit.independent_review": "Audit : revue indépendante",
+  "reporting.monthly_report": "Théo : bilan mensuel",
+  "reporting.measure_reading": "Théo : lecture d'une mesure",
 };
 /** Cause d'un cas échoué, en clair (rédigée ici : jamais un texte venu du modèle). */
 export const FAILURE_LABELS: Record<string, string> = {
