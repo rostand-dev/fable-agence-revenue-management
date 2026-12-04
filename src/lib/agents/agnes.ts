@@ -44,11 +44,22 @@ function refusedKey(status: 401 | 403): LlmError {
     ? new LlmError(`Clé API refusée par ${AGNES_LABEL}. Vérifiez qu'elle est copiée en entier et qu'elle est active.`, 401)
     : new LlmError(`Accès refusé par ${AGNES_LABEL} : cette clé n'a accès à aucun modèle.`, 403);
 }
+/**
+ * Délai demandé par l'en-tête Retry-After (secondes, ou date HTTP), en millisecondes ; `null` s'il est absent ou illisible.
+ * Borné à 5 minutes : un délai démesuré (ou hostile, l'adresse de l'API est réglable) n'immobilise jamais un test.
+ */
+export function parseRetryAfter(value: string | null | undefined, now: number = Date.now()): number | null {
+  const v = (value ?? "").trim();
+  if (!v) return null;
+  const ms = /^\d+(\.\d+)?$/.test(v) ? Number(v) * 1000 : Date.parse(v) - now;
+  return Number.isFinite(ms) ? Math.min(Math.max(Math.round(ms), 0), 300_000) : null;
+}
+
 /** Message clair pour une réponse HTTP en erreur (hors clé refusée). */
-export function agnesHttpError(status: number, code: string | null = null): LlmError {
+export function agnesHttpError(status: number, code: string | null = null, retryAfterMs: number | null = null): LlmError {
   // relevé le 03/12/2026 : un solde épuisé répond 403 avec le code « insufficient_user_quota »
   if (status === 402 || code === "insufficient_user_quota") return new LlmError(`Solde ou quota épuisé chez ${AGNES_LABEL} : vérifiez votre offre sur leur plateforme.`, 402);
-  if (status === 429) return new LlmError(`Trop de requêtes vers ${AGNES_LABEL} (limite de votre offre). Réessayez dans quelques minutes.`, 429);
+  if (status === 429) return new LlmError(`Trop de requêtes vers ${AGNES_LABEL} (limite de votre offre). Réessayez dans quelques minutes.`, 429, retryAfterMs);
   return new LlmError(`${AGNES_LABEL} a répondu par une erreur (HTTP ${status}).`, status);
 }
 

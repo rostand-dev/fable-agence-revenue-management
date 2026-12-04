@@ -13,7 +13,8 @@ export function serverDefaultModel(): string { return process.env.ANTHROPIC_MODE
 const apiBase = () => (process.env.ANTHROPIC_API_BASE || "https://api.anthropic.com").replace(/\/$/, "");
 
 export class LlmError extends Error {
-  constructor(message: string, public status: number | null = null) { super(message); }
+  /** `retryAfterMs` : délai d'attente demandé par le fournisseur (en-tête Retry-After d'un 429), s'il l'a donné. */
+  constructor(message: string, public status: number | null = null, public retryAfterMs: number | null = null) { super(message); }
 }
 
 /** Clé (celle du propriétaire) + modèle effectivement utilisés pour un appel. */

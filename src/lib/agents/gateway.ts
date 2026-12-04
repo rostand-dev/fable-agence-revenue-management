@@ -15,7 +15,7 @@
 import { z } from "zod";
 import { maskPii } from "../privacy/pii";
 import { callLlm, LlmError } from "./llm";
-import { AGNES_LABEL, agnesHttpError, errorCodeOf, readErrorBody } from "./agnes";
+import { AGNES_LABEL, agnesHttpError, errorCodeOf, parseRetryAfter, readErrorBody } from "./agnes";
 import { agnesBase } from "../llm-registry/config";
 import type { ProviderKey } from "../llm-registry/catalog";
 
@@ -144,7 +144,7 @@ export const agnesProvider: LlmProvider = {
       clearTimeout(timer);
       throw res.status === 401 ? new LlmError(`Clé API refusée par ${AGNES_LABEL}.`, 401)
         : res.status === 403 && code !== "insufficient_user_quota" ? new LlmError(`Accès refusé par ${AGNES_LABEL} pour ce modèle (offre ou droits de la clé).`, 403)
-        : agnesHttpError(res.status, code);
+        : agnesHttpError(res.status, code, parseRetryAfter(res.headers.get("retry-after")));
     }
     let data: any;
     try { data = await res.json(); } catch { throw new LlmError(`Réponse ${AGNES_LABEL} illisible ou trop lente.`); } finally { clearTimeout(timer); }

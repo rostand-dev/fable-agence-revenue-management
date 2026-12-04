@@ -65,6 +65,9 @@ test("Modèles : « Tester ce modèle » annonce le coût avant le clic ; sans p
   const bouton = carte.getByRole("button", { name: "Tester ce modèle" });
   test.skip(!(await bouton.count()), "pas de clé Anthropic sur ce compte (Preview) : aucun test à lancer");
   await expect(carte).toContainText(/Coût estimé|Coût non chiffrable/);
+  // l'attente en cas de limite de débit est annoncée avant le clic, sans débordement sur mobile
+  await expect(carte).toContainText("limite le débit de votre offre");
+  await expectNoHorizontalOverflow(page, "modèles : annonce du test");
   if (await carte.getByTestId("bench-estimate").count()) return; // prix connu : le lancement réel appellerait un modèle, il est couvert par les tests de base de données
   await bouton.click();
   await expect(carte).toContainText("prix de ce modèle n'est pas connu");

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CATALOG } from "../llm-registry/catalog";
-import { AGNES_PROBE, errorCodeOf, isAgnesTextModel, listAgnesModels, readErrorBody } from "./agnes";
+import { AGNES_PROBE, errorCodeOf, isAgnesTextModel, listAgnesModels, parseRetryAfter, readErrorBody } from "./agnes";
 
 const KEY = "agnes-cle-de-test-0123456789";
 const IDS = ["agnes-3.0-flash", "agnes-3.0-pro", "agnes-2.5-pro"];
@@ -144,6 +144,22 @@ describe("listAgnesModels : sondage du catalogue sans liste officielle", () => {
     const t0 = Date.now();
     await expect(listAgnesModels(KEY, { fetchImpl: f, env: {}, timeoutMs: 30 })).rejects.toThrow("n'a pas répondu à temps");
     expect(Date.now() - t0).toBeLessThan(2000);
+  });
+});
+
+describe("parseRetryAfter : délai demandé par le fournisseur", () => {
+  const now = Date.parse("2026-12-04T18:00:00Z");
+  it("secondes, décimales et date HTTP", () => {
+    expect(parseRetryAfter("30", now)).toBe(30000);
+    expect(parseRetryAfter("1.5", now)).toBe(1500);
+    expect(parseRetryAfter("Fri, 04 Dec 2026 18:00:45 GMT", now)).toBe(45000);
+  });
+  it("absent, illisible, passé ou démesuré : null, 0 ou borné à 5 minutes", () => {
+    expect(parseRetryAfter(null, now)).toBeNull();
+    expect(parseRetryAfter("", now)).toBeNull();
+    expect(parseRetryAfter("bientôt", now)).toBeNull();
+    expect(parseRetryAfter("Fri, 04 Dec 2026 17:00:00 GMT", now)).toBe(0);
+    expect(parseRetryAfter("86400", now)).toBe(300000);
   });
 });
 

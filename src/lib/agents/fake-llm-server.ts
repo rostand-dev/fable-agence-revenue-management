@@ -11,7 +11,7 @@ import { AGNES_PROBE } from "./agnes";
 import { CATALOG } from "../llm-registry/catalog";
 
 export type FakeLlmRequest = { provider: "anthropic" | "openai" | "mistral" | "agnes"; apiKey: string; model: string; system: string; user: string; body: any };
-export type FakeLlmReply = string | { status: number; /** corps JSON de l'erreur (défaut {}) */ body?: unknown } | { text: string; stopReason?: string };
+export type FakeLlmReply = string | { status: number; /** corps JSON de l'erreur (défaut {}) */ body?: unknown; /** en-têtes de la réponse (ex. Retry-After) */ headers?: Record<string, string> } | { text: string; stopReason?: string };
 export type FakeLlmServer = { url: string; requests: FakeLlmRequest[]; close: () => Promise<void> };
 
 export async function startFakeLlmServer(respond: (req: FakeLlmRequest, index: number) => FakeLlmReply | Promise<FakeLlmReply>, port = 0): Promise<FakeLlmServer> {
@@ -49,7 +49,7 @@ export async function startFakeLlmServer(respond: (req: FakeLlmRequest, index: n
       const call: FakeLlmRequest = { provider: anthropic ? "anthropic" : mistral ? "mistral" : agnes ? "agnes" : "openai", apiKey, model: String(body.model ?? ""), system, user, body };
       requests.push(call);
       const out = await respond(call, requests.length - 1);
-      if (typeof out === "object" && "status" in out) { res.writeHead(out.status, { "content-type": "application/json" }).end(JSON.stringify(out.body ?? {})); return; }
+      if (typeof out === "object" && "status" in out) { res.writeHead(out.status, { "content-type": "application/json", ...(out.headers ?? {}) }).end(JSON.stringify(out.body ?? {})); return; }
       const text = typeof out === "string" ? out : out.text, stop = typeof out === "string" ? undefined : out.stopReason;
       if (anthropic && body.stream) {
         // flux SSE minimal, tel que l'API Anthropic l'envoie : début, morceaux de texte, fin avec la raison d'arrêt

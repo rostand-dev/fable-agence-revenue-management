@@ -16,6 +16,7 @@ import { buildDemo } from "../engine/demo";
 import { reviewProperty, type EngineInput } from "../engine/detect";
 import type { DetectedOpportunity } from "../engine/types";
 import { generateJson, providerByKey } from "../agents/gateway";
+import { PACE_MAX_TOTAL_WAIT_MS, paceProvider, type Pace } from "./bench-pace";
 import { PROMPTS, type PromptId } from "../agents/prompts";
 import { analysisContext, analysisPrompt, analysisSchema } from "../agents/market-analysis";
 import { opinionContext, opinionPrompt, opinionSchema, ownedOptions, type StrategistId } from "../agents/strategist-opinions";
@@ -119,10 +120,11 @@ export type BenchOutcome =
  * Lance le banc d'un modèle avec LA clé de la personne qui clique, sur des cas synthétiques. Une panne du fournisseur (clé refusée, réseau, quota) ne compte pas comme un échec du modèle :
  * le banc est alors interrompu sans rien écrire. `respond` n'existe que pour les tests (fournisseur injecté).
  */
-export async function runBench(input: { modelId: string; apiKey: string; evaluatedBy: string; provider?: ReturnType<typeof providerByKey> }): Promise<BenchOutcome> {
+export async function runBench(input: { modelId: string; apiKey: string; evaluatedBy: string; provider?: ReturnType<typeof providerByKey>; pace?: Partial<Pace> }): Promise<BenchOutcome> {
   const m = catalogById(input.modelId);
   if (!m) return { ok: false, error: "Ce modèle n'est pas dans le catalogue du routeur." };
-  const provider = input.provider ?? providerByKey(m.provider);
+  // limite de débit du fournisseur (429) : le banc patiente et reprend le même appel au lieu d'abandonner (voir bench-pace.ts)
+  const provider = paceProvider(input.provider ?? providerByKey(m.provider), input.pace);
   const tasks = tasksFor(m.modelId);
   if (tasks.length === 0) return { ok: false, error: "Aucune tâche à évaluer pour ce modèle." };
   const results: Extract<BenchOutcome, { ok: true }>["results"] = [], rows: (typeof schema.llmQualifications.$inferInsert)[] = [];
@@ -132,7 +134,7 @@ export async function runBench(input: { modelId: string; apiKey: string; evaluat
     const cases = benchCases(task);
     let ok = 0;
     for (const c of cases) {
-      const r = await generateJson([{ provider, apiKey: input.apiKey, model: m.modelId, source: "utilisateur" }], { task, system: PROMPTS[task].system, user: c.user, schema: c.schema, maxTokens: PROMPTS[task].maxTokens, maxAttempts: BENCH_MAX_ATTEMPTS });
+      const r = await generateJson([{ provider, apiKey: input.apiKey, model: m.modelId, source: "utilisateur" }], { task, system: PROMPTS[task].system, user: c.user, schema: c.schema, maxTokens: PROMPTS[task].maxTokens, maxAttempts: BENCH_MAX_ATTEMPTS, deadlineMs: 45_000 + PACE_MAX_TOTAL_WAIT_MS });
       const providerFailure = r.meta.tried.some((t) => t.outcome === "PROVIDER_ERROR");
       if (providerFailure && !r.ok) { const c0 = computeCostUsd(book.get(m.modelId)?.price, r.meta.inputTokens, r.meta.outputTokens); return { ok: false, error: `Banc interrompu : ${r.message.replace(/ Repli déterministe\.$/, "")} Aucun résultat enregistré.`, costUsd: costUsd === null || c0 === null ? null : costUsd + c0 }; }
       if (r.ok) ok++;

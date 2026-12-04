@@ -279,6 +279,20 @@ describe("fournisseurs réels contre un faux serveur HTTP", () => {
 
   const agnesCall = () => generateJson([{ provider: agnesProvider, apiKey: "agnes-cle-de-test-0123456789", model: "agnes-3.0-pro", source: "utilisateur" }], call);
 
+  it("Agnes AI : limite de débit (429) = message clair et délai Retry-After conservé (secondes ou date, borné)", async () => {
+    srv = await startFakeLlmServer(() => ({ status: 429, headers: { "retry-after": "12" } }));
+    process.env.AGNES_API_BASE = srv.url + "/agnes";
+    await expect(agnesProvider.complete("k", { model: "agnes-3.0-flash", system: "s", user: "u", maxTokens: 50, timeoutMs: 5000 })).rejects.toMatchObject({ status: 429, retryAfterMs: 12000, message: expect.stringContaining("Trop de requêtes") });
+    await srv.close();
+    srv = await startFakeLlmServer(() => ({ status: 429, headers: { "retry-after": "99999" } }));
+    process.env.AGNES_API_BASE = srv.url + "/agnes";
+    await expect(agnesProvider.complete("k", { model: "agnes-3.0-flash", system: "s", user: "u", maxTokens: 50, timeoutMs: 5000 })).rejects.toMatchObject({ status: 429, retryAfterMs: 300000 });
+    await srv.close();
+    srv = await startFakeLlmServer(() => ({ status: 429 }));
+    process.env.AGNES_API_BASE = srv.url + "/agnes";
+    await expect(agnesProvider.complete("k", { model: "agnes-3.0-flash", system: "s", user: "u", maxTokens: 50, timeoutMs: 5000 })).rejects.toMatchObject({ status: 429, retryAfterMs: null });
+  });
+
   it("Agnes AI : solde épuisé (403 « insufficient_user_quota », relevé réel, code à la racine) = message de solde", async () => {
     srv = await startFakeLlmServer(() => ({ status: 403, body: { message: "Insufficient user quota", type: "AgnesAI_error", code: "insufficient_user_quota" } }));
     process.env.AGNES_API_BASE = srv.url + "/agnes";
