@@ -6,7 +6,7 @@ import { VERSION_COMPLETE } from "./helpers/view";
 test.use(VERSION_COMPLETE);
 
 // US-080 : tableau de bord du portefeuille. Bureau, 390 et 360 px.
-test("Tableau de bord : sections, chiffres cohérents avec la boîte d'opportunités, sans débordement", async ({ page }) => {
+test("Tableau de bord : sections, chiffres cohérents avec la boîte d'opportunités, sans débordement", { tag: "@smoke" }, async ({ page }) => {
   await page.goto("/portefeuille");
   await expect(page.getByRole("heading", { level: 1 })).toContainText(/situation|Rien à arbitrer/);
   for (const t of ["pf-decider", "pf-actions", "pf-logements", "pf-kpi", "pf-integrations"]) await expect(page.getByTestId(t)).toBeVisible();
