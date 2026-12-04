@@ -36,6 +36,9 @@ export const PROFILES: Record<TaskId, TaskProfile> = {
   "marche.market_analysis": { task: "marche.market_analysis", qualifiedBy: "marche.market_analysis", ...TEXT_TASK, estInputTokens: 3500 },
   "pricing.option_opinion": { task: "pricing.option_opinion", qualifiedBy: "pricing.option_opinion", ...TEXT_TASK },
   "distribution.option_opinion": { task: "distribution.option_opinion", qualifiedBy: "distribution.option_opinion", ...TEXT_TASK },
+  // Théo, reporting propriétaire : le moins cher qui convient, avec montée de niveau si besoin
+  "reporting.monthly_report": { task: "reporting.monthly_report", qualifiedBy: "reporting.monthly_report", ...TEXT_TASK, estInputTokens: 1800, estOutputTokens: 900 },
+  "reporting.measure_reading": { task: "reporting.measure_reading", qualifiedBy: "reporting.measure_reading", ...TEXT_TASK, estInputTokens: 700, estOutputTokens: 150 },
   // Victor, l'auditeur indépendant : toujours le niveau premium, jamais rétrogradé
   "audit.independent_review": { task: "audit.independent_review", minTier: "premium", maxTier: "premium", escalate: false, neverDowngrade: true, qualifiedBy: "audit.independent_review", providers: null, estInputTokens: 3000, estOutputTokens: 450 },
   // Conversation avec un agent : économique, sans montée de niveau, en flux (Anthropic seulement)
@@ -44,7 +47,7 @@ export const PROFILES: Record<TaskId, TaskProfile> = {
 
 /** Tâche d'un agent quand elle n'est pas donnée explicitement (une seule tâche à base de modèle par agent). */
 export const TASK_OF_AGENT: Record<string, TaskId> = {
-  direction: "direction.explain_action", marche: "marche.market_analysis", pricing: "pricing.option_opinion", distribution: "distribution.option_opinion", audit: "audit.independent_review",
+  direction: "direction.explain_action", marche: "marche.market_analysis", pricing: "pricing.option_opinion", distribution: "distribution.option_opinion", audit: "audit.independent_review", reporting: "reporting.monthly_report",
 };
 
 export function profileFor(agentId: string, task?: TaskId): TaskProfile {

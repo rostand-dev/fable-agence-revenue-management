@@ -12,6 +12,8 @@ const LOCK: Record<string, { version: string; hash: string }> = {
   "pricing.option_opinion": { version: "2026-11-v1", hash: "9cc20ea98dcb74bd" },
   "distribution.option_opinion": { version: "2026-11-v1", hash: "6dc78b9f62296085" },
   "audit.independent_review": { version: "2026-11-v1", hash: "7a1616653fb59c37" },
+  "reporting.monthly_report": { version: "2026-12-v1", hash: "93902180e84bd0bd" },
+  "reporting.measure_reading": { version: "2026-12-v1", hash: "274516897dcb0e00" },
 };
 
 describe("registre des prompts (US-074)", () => {

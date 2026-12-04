@@ -59,6 +59,8 @@ const EXTRA: Record<string, string[]> = {
   "runner.ts": ["@/db", "drizzle-orm", "../llm-registry/pricebook", "../llm-registry/cap-state"], // pricebook, cap-state : lecture seule (prix validés, dépense du mois)
   // routeur : registre, prix, plafond, profils et aptitudes en LECTURE seule ; les clés du propriétaire viennent de owner-keys
   "llm-config.ts": ["@/db", "drizzle-orm", "../llm-registry/catalog", "../llm-registry/availability", "../llm-registry/cap-state", "../llm-registry/pricebook", "../llm-registry/profiles", "../llm-registry/router"],
+  // Théo : types et fonctions pures du rapport mensuel et des mesures (aucune base, aucun réseau ; leur pureté est vérifiée plus bas)
+  "reporting.ts": ["../experiments/outcome", "../reports/monthly"],
   "owner-keys.ts": ["@/db", "drizzle-orm", "../llm-registry/catalog"],
   // Agnes AI : catalogue (identifiants des modèles à sonder) et adresse de l'API (AGNES_API_BASE), en lecture seule, purs
   "agnes.ts": ["../llm-registry/catalog", "../llm-registry/config"],
@@ -87,7 +89,7 @@ describe("agents : aucune écriture externe (US-075)", () => {
   });
 
   it("les dépendances partagées autorisées n'importent elles-mêmes aucune intégration, aucun service ni la base", () => {
-    for (const rel of ["engine/policy.ts", "engine/types.ts", "privacy/pii.ts", "secret.ts", "dates.ts", "format.ts"]) {
+    for (const rel of ["engine/policy.ts", "engine/types.ts", "privacy/pii.ts", "secret.ts", "dates.ts", "format.ts", "reports/monthly.ts", "experiments/outcome.ts"]) {
       for (const s of specifiers(read(join(LIB, rel)))) {
         expect(s, `${rel} importe « ${s} »`).not.toMatch(/integrations|services|@\/db|node:(fs|child_process|http|https|net|module)|drizzle/);
       }

@@ -72,7 +72,7 @@ test("Rapport mensuel : préparer, refuser un nombre inventé, certifier, figé,
   await page.getByLabel("Texte du rapport").fill(`${before}\n\nRelu et validé.`);
   await page.getByRole("button", { name: "Enregistrer le texte" }).click();
   await expect(page.getByText("Texte enregistré.")).toBeVisible();
-  await expect(page.getByRole("button", { name: /Régénérer \(efface mes retouches\)/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Nouveau brouillon \(efface mes retouches\)/ })).toBeVisible();
 
   // certifier sans cocher la case de relecture est refusé
   await page.getByRole("button", { name: "Certifier le rapport" }).click();
