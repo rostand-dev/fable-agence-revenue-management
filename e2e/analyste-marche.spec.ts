@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { expectNoHorizontalOverflow } from "./helpers/layout";
 import { deplierDossier } from "./helpers/dossier";
+import { attendreTache, instantBase } from "./helpers/taches";
 
 // US-071 : l'analyse de marché d'un dossier (constats qui renvoient à des preuves numérotées). Bureau, mobile 390 et 360 px.
 async function firstDossier(page: Page): Promise<string> {
@@ -47,8 +48,10 @@ test("Revue avec modèle : les constats sont rédigés par l'analyste (faux serv
   test.skip(info.project.name !== "bureau", "revue lancée une seule fois, sur la largeur bureau");
   test.skip(!process.env.ANTHROPIC_API_BASE, "faux serveur de modèle absent");
   await page.goto("/");
+  const depuis = await instantBase();
   await page.getByRole("button", { name: "Relancer la revue" }).click();
-  await expect(page.getByText("Revue terminée.")).toBeVisible({ timeout: 30_000 });
+  // fin attendue en base : la notification « Revue terminée. » peut être reçue par un autre test sur le même compte
+  expect(await attendreTache("REVIEW", depuis)).toBe("Revue terminée.");
   await page.goto(await firstDossier(page));
   await deplierDossier(page);
   const analyse = page.getByTestId("analyse-marche");
@@ -62,8 +65,9 @@ test("Activité d'un agent : le filtre « Avec modèle seulement » ne garde que
   test.skip(!process.env.ANTHROPIC_API_BASE, "faux serveur de modèle absent : aucune intervention avec modèle");
   if (info.project.name === "bureau") {
     await page.goto("/");
+    const depuis = await instantBase();
     await page.getByRole("button", { name: "Relancer la revue" }).click();
-    await expect(page.getByText("Revue terminée.")).toBeVisible({ timeout: 30_000 });
+    expect(await attendreTache("REVIEW", depuis)).toBe("Revue terminée.");
   }
   await page.goto("/equipe/marche?tab=activite");
   const filtre = page.getByTestId("activite-filtre");
