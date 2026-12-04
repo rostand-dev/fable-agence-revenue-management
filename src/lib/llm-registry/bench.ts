@@ -21,6 +21,7 @@ import { analysisContext, analysisPrompt, analysisSchema } from "../agents/marke
 import { opinionContext, opinionPrompt, opinionSchema, ownedOptions, type StrategistId } from "../agents/strategist-opinions";
 import { reviewable, reviewContext, reviewPrompt, reviewSchema } from "../agents/independent-review";
 import { narrativeFacts, OutSchema } from "../services/narrative";
+import { reportingCases } from "./bench-reporting";
 import { catalogById, TIER_RANK } from "./catalog";
 import { computeCostUsd } from "./prices";
 import { getPriceBook } from "./pricebook";
@@ -40,7 +41,7 @@ export const MAX_CASES_PER_TASK = 8;
 export const OBSERVED_WINDOW_DAYS = 30;
 export const OBSERVED_MIN_CALLS = 20;
 
-export const BENCH_TASKS: readonly PromptId[] = ["direction.explain_action", "marche.market_analysis", "pricing.option_opinion", "distribution.option_opinion", "audit.independent_review"];
+export const BENCH_TASKS: readonly PromptId[] = ["direction.explain_action", "marche.market_analysis", "pricing.option_opinion", "distribution.option_opinion", "audit.independent_review", "reporting.monthly_report", "reporting.measure_reading"];
 
 const TODAY = "2026-11-12";
 function inputFor(key: string): EngineInput {
@@ -72,6 +73,8 @@ export function benchCases(task: PromptId, max = MAX_CASES_PER_TASK): BenchCase[
   return built;
 }
 function buildBenchCases(task: PromptId, max: number): BenchCase[] {
+  // Théo : cas synthétiques propres (bilans et mesures), sans passer par le moteur de revue
+  if (task === "reporting.monthly_report" || task === "reporting.measure_reading") return reportingCases(task).slice(0, max);
   const out: BenchCase[] = [];
   const opps: { o: DetectedOpportunity; name: string }[] = [];
   for (const key of ["chatillon", "evry"]) for (const o of reviewProperty(inputFor(key)).opportunities) opps.push({ o, name: buildDemo(TODAY).find((x) => x.key === key)!.name });

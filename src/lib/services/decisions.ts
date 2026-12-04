@@ -3,6 +3,7 @@ import { CHANNEL_LABEL, type Channel } from "@/lib/engine/types";
 import { validateDeclaration, validateMismatch } from "@/lib/promotions/confirmation";
 import { canVerifyManual, cooldownFor, cooldownText, ROLLBACK_REASON } from "@/lib/promotions/lifecycle";
 import { getRunbook } from "./runbook";
+import type { AgentBudget } from "../agents/runner";
 import { cancelExperiment, captureBaseline, createExperiment, markMeasured, measureExperiment, startObservation } from "./experiments";
 import { OUTCOME_LABEL, type Outcome } from "../experiments/outcome";
 import { effectiveDateOf } from "../experiments/windows";
@@ -513,17 +514,18 @@ export async function interruptStuck(actor: Actor, actionId: string) {
  * Mesure prudente (blueprint §17.4) : on compare les nuits réservées avant et après, sans témoin.
  * Une réservation survenue après l'action n'est jamais présentée comme causée par elle.
  */
-export async function measureDueActions(tenantId: string, today: ISODate): Promise<number> {
+export async function measureDueActions(tenantId: string, today: ISODate, budget?: AgentBudget): Promise<number> {
   const due = await db.select().from(revenueActions).where(and(eq(revenueActions.tenantId, tenantId), eq(revenueActions.status, "MEASURING"), lte(revenueActions.measureDueAt, today)));
   let done = 0;
   for (const a of due) try {
     const [o] = await db.select().from(opportunities).where(eq(opportunities.id, a.opportunityId));
     const after = await bookedCount(a.propertyId, o.stayFrom, o.stayTo);
     const before = a.execution?.baseline ?? null;
+    let measurement: any;
     await db.transaction(async (tx) => {
       // US-111 : la mesure compare le rythme observé à la référence figée avant l'action ; elle est écrite dans la même transaction que la clôture
       const m = await measureExperiment(tx, a, { from: o.stayFrom, to: o.stayTo });
-      const measurement = {
+      measurement = {
         outcome: m.result.outcome, observed: m.result.summary, interpretation: m.result.interpretation, reasons: m.result.reasons,
         incrementalCents: null, confidence: m.result.confidence, measuredAt: new Date().toISOString(), baseline: before, after, experimentId: m.experimentId,
       };
@@ -533,6 +535,13 @@ export async function measureDueActions(tenantId: string, today: ISODate): Promi
       await audit(tx, tenantId, agentActor("reporting"), "experiment.measured", "RevenueAction", a.id, `Mesure de « ${a.label} » : résultat ${OUTCOME_LABEL[measurement.outcome as Outcome].toLowerCase()}${measurement.outcome === "POSITIVE" ? " (corrélation, pas causalité)" : ""}.`, { code: o.code, outcome: measurement.outcome, reasons: measurement.reasons, observed: measurement.observed, experimentId: measurement.experimentId });
     });
     done++;
+    // Théo ajoute sa lecture APRÈS la clôture, hors transaction (appel réseau) : un échec du modèle ne touche ni la mesure ni l'action
+    if (budget) try {
+      const { readMeasurement } = await import("./measure-reading");
+      const r = await readMeasurement(budget, o.id, { outcome: measurement.outcome, reasons: measurement.reasons, observed: measurement.observed, interpretation: measurement.interpretation, confidence: measurement.confidence });
+      if (r.run) await db.insert(agentRuns).values(r.run);
+      if (r.reading) await db.update(revenueActions).set({ measurement: { ...measurement, reading: r.reading } }).where(and(eq(revenueActions.id, a.id), eq(revenueActions.tenantId, tenantId), eq(revenueActions.status, "CLOSED")));
+    } catch (e) { console.error("[mesure] lecture de Théo ignorée", a.id, (e as Error).message); }
   } catch (e) { console.error("[mesure] action ignorée", a.id, (e as Error).message); }
   return done;
 }

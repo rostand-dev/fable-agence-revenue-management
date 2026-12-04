@@ -2,7 +2,7 @@
  * Rapport mensuel certifié (US-112, blueprint §6.5). Module pur, sans accès base.
  *
  * Un rapport repose sur un **instantané** : les métriques du mois, figées au moment de la génération. Le texte est assemblé par règles à partir de cet instantané
- * (aucun modèle de langage), puis peut être retouché par une personne habilitée. **Aucun nombre du texte ne peut être absent de l'instantané** : sans cela,
+ * (repli permanent) ou rédigé par Théo (modèle de langage, `agents/reporting.ts`) quand le propriétaire a une clé, puis peut être retouché par une personne habilitée. **Aucun nombre du texte ne peut être absent de l'instantané** : sans cela,
  * la certification est refusée. Une valeur inconnue reste « inconnue », jamais un zéro ; la contribution et l'objectif, non suivis, sont dits inconnus.
  */
 import { fmtMonth, type ISODate } from "../dates";
@@ -216,7 +216,7 @@ function textNumbers(s: ReportSnapshot): Set<number> {
 }
 
 /** Mots qui attribueraient un effet aux actions : rien ne le permet sans période témoin. */
-const CAUSAL = /(grâce à|grace à|à cause (de|des) |a permis|ont permis|a généré|ont généré|a rapporté|ont rapporté|dû à nos|due à nos|résultat de nos|fruit de nos)/i;
+export const CAUSAL = /(grâce à|grace à|à cause (de|des) |a permis|ont permis|a généré|ont généré|a rapporté|ont rapporté|dû à nos|due à nos|résultat de nos|fruit de nos)/i;
 /** Phrases d'inconnues qui doivent rester dans le texte, quoi qu'on retouche. */
 export function requiredPhrases(s: ReportSnapshot): { phrase: string; why: string }[] {
   const out = [

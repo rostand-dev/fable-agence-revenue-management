@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { Page } from "@/components/Page";
 import { ReportEditor } from "@/components/ReportEditor";
 import { ReportStart } from "@/components/ReportStart";
-import { Banner, Metric, State, Vq } from "@/components/ui";
+import { Banner, Byline, Metric, State, Vq } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { fmtDate, fmtMonth, todayISO } from "@/lib/dates";
 import { OUTCOME_LABEL, OUTCOME_REASON_LABEL, type OutcomeReason } from "@/lib/experiments/outcome";
@@ -11,6 +11,7 @@ import { euro, pct } from "@/lib/format";
 import { can, denyMessage } from "@/lib/rbac";
 import { MAX_NARRATIVE, type Trend } from "@/lib/reports/monthly";
 import { getReport } from "@/lib/services/reports";
+import { getDraftProvenance } from "@/lib/services/report-narrative";
 import { DeskNote } from "@/components/DeskOnly";
 import { getViewContext } from "@/lib/view-mode";
 
@@ -27,6 +28,8 @@ export default async function Rapport({ params }: { params: Promise<{ id: string
   // mode poche : le rapport se lit, il se rédige et se certifie sur ordinateur
   const pocket = view.mode === "poche";
   const prev = s.previous?.kpis;
+  // comment le brouillon a été rédigé (modèle ou règles) : montré tant qu'il n'est pas certifié et pas retouché
+  const prov = !certified && !r.edited ? await getDraftProvenance(user.tenantId, r.id) : null;
   const m = fmtMonth(r.month);
   return (
     <Page title="Rapport mensuel" sub={`${s.property.name} · ${m}`} crumbs={[{ label: "Analyse" }, { label: "Rapports mensuels", href: "/rapports" }, { label: m }]}>
@@ -47,6 +50,7 @@ export default async function Rapport({ params }: { params: Promise<{ id: string
       </div>
       <section className="section">
         <h2>Rapport</h2>
+        {prov && <div data-testid="rapport-redaction"><Byline agent="reporting" names={user.settings.agentNames ?? null} what={prov.mode === "LLM" ? "a rédigé ce brouillon à partir des chiffres certifiés : relisez-le avant de certifier" : "brouillon composé par règles (le modèle n'a pas pu rédiger)"} /></div>}
         {certified || !canWrite || pocket
           ? <div className="report-text" data-testid="rapport-texte">{r.narrative.split(/\n{2,}/).filter((x) => x.trim()).map((para, i) => <p key={i} style={{ whiteSpace: "pre-line" }}>{para}</p>)}</div>
           : <ReportEditor key={s.generatedAt} readOn={fmtDate(todayISO(new Date(s.generatedAt)))} reportId={r.id} propertyId={r.propertyId} month={r.month} narrative={r.narrative} edited={r.edited} max={MAX_NARRATIVE} />}
