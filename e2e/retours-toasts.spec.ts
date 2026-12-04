@@ -45,6 +45,8 @@ test.describe("Version complète", () => {
 
   /** Formulaire « Nom de l'espace » : envoyer la valeur affichée la réécrit à l'identique. */
   async function nomEspace(page: Page) {
+    // Horloge pilotable : les délais des notifications (5 s) s'avancent avec `clock.runFor` au lieu d'être attendus (le temps s'écoule normalement sinon).
+    await page.clock.install();
     await page.goto("/parametres/compte");
     const champ = page.locator("#tenantName"), formulaire = page.locator("form").filter({ has: champ });
     const bouton = formulaire.getByRole("button", { name: "Enregistrer le nom" });
@@ -65,9 +67,10 @@ test.describe("Version complète", () => {
     await expect(formulaire.locator(".banner")).toHaveCount(0);
     await bienPlacee(page, toast);
     await capture(page, "retours-toast-reussite");
-    await page.waitForTimeout(3_000);
+    await page.clock.runFor(3_000);
     await expect(toast).toBeVisible();
-    await expect(toast).toBeHidden({ timeout: 5_000 });
+    await page.clock.runFor(2_500);
+    await expect(toast).toBeHidden();
   });
 
   test("La notification reste tant qu'on s'y arrête, et se ferme à la demande", async ({ page }) => {
@@ -77,7 +80,7 @@ test.describe("Version complète", () => {
     await expect(champ).toBeFocused();
     const toast = annonce(page, "Nom de l'espace enregistré."), fermer = toast.getByRole("button", { name: "Fermer la notification" });
     await fermer.focus();
-    await page.waitForTimeout(6_500);
+    await page.clock.runFor(6_500);
     await expect(toast).toBeVisible();
     await fermer.press("Enter");
     await expect(toast).toBeHidden();
@@ -89,11 +92,12 @@ test.describe("Version complète", () => {
     await champ.press("Enter");
     const toast = annonce(page, "Nom de l'espace enregistré.");
     await toast.locator("p").hover();
-    if (isMobile) { await expect(toast).toBeHidden({ timeout: 8_000 }); return; }
-    await page.waitForTimeout(6_500);
+    if (isMobile) { await page.clock.runFor(5_500); await expect(toast).toBeHidden(); return; }
+    await page.clock.runFor(6_500);
     await expect(toast).toBeVisible();
     await page.mouse.move(5, 5);
-    await expect(toast).toBeHidden({ timeout: 8_000 });
+    await page.clock.runFor(5_500);
+    await expect(toast).toBeHidden();
   });
 
   test("Refus : le message reste sous le champ en cause, puis disparaît dès la saisie", async ({ page }) => {
@@ -112,7 +116,7 @@ test.describe("Version complète", () => {
     await expectNoHorizontalOverflow(page, "refus sous le champ");
     await erreur.scrollIntoViewIfNeeded();
     await capture(page, "retours-erreur-champ");
-    await page.waitForTimeout(6_000);
+    await page.clock.runFor(6_000);
     await expect(erreur).toBeVisible();
     await champ.fill(initial);
     await expect(formulaire.getByRole("alert")).toHaveCount(0);
