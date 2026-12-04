@@ -44,7 +44,9 @@ test.describe("Version complète", () => {
   test.use(VERSION_COMPLETE);
 
   /** Formulaire « Nom de l'espace » : envoyer la valeur affichée la réécrit à l'identique. */
-  async function nomEspace(page: Page) {
+  /** `horloge` : horloge pilotable, pour avancer les délais des notifications (5 s) avec `clock.runFor` au lieu de les attendre (le temps s'écoule normalement sinon). */
+  async function nomEspace(page: Page, { horloge = false } = {}) {
+    if (horloge) await page.clock.install();
     await page.goto("/parametres/compte");
     const champ = page.locator("#tenantName"), formulaire = page.locator("form").filter({ has: champ });
     const bouton = formulaire.getByRole("button", { name: "Enregistrer le nom" });
@@ -54,7 +56,7 @@ test.describe("Version complète", () => {
   const trop_court = async (champ: Locator) => { await champ.evaluate((e: HTMLInputElement) => e.removeAttribute("minlength")); await champ.fill("x"); };
 
   test("Réussite : notification annoncée sans prendre le focus, puis effacée ; aucun bandeau", async ({ page }) => {
-    const { champ, formulaire } = await nomEspace(page);
+    const { champ, formulaire } = await nomEspace(page, { horloge: true });
     await expect(page.locator(".toaster"), "zone présente avant la première annonce").toBeAttached();
     await champ.press("Enter");
     const toast = annonce(page, "Nom de l'espace enregistré.");
@@ -65,19 +67,20 @@ test.describe("Version complète", () => {
     await expect(formulaire.locator(".banner")).toHaveCount(0);
     await bienPlacee(page, toast);
     await capture(page, "retours-toast-reussite");
-    await page.waitForTimeout(3_000);
+    await page.clock.runFor(3_000);
     await expect(toast).toBeVisible();
-    await expect(toast).toBeHidden({ timeout: 5_000 });
+    await page.clock.runFor(2_500);
+    await expect(toast).toBeHidden();
   });
 
   test("La notification reste tant qu'on s'y arrête, et se ferme à la demande", async ({ page }) => {
-    const { champ } = await nomEspace(page);
+    const { champ } = await nomEspace(page, { horloge: true });
     await champ.press("Enter");
     // le champ est rendu : fermer la notification y ramènera
     await expect(champ).toBeFocused();
     const toast = annonce(page, "Nom de l'espace enregistré."), fermer = toast.getByRole("button", { name: "Fermer la notification" });
     await fermer.focus();
-    await page.waitForTimeout(6_500);
+    await page.clock.runFor(6_500);
     await expect(toast).toBeVisible();
     await fermer.press("Enter");
     await expect(toast).toBeHidden();
@@ -85,19 +88,20 @@ test.describe("Version complète", () => {
   });
 
   test("Au doigt, toucher la notification ne la retient pas ; à la souris, la survoler la retient", async ({ page, isMobile }) => {
-    const { champ } = await nomEspace(page);
+    const { champ } = await nomEspace(page, { horloge: true });
     await champ.press("Enter");
     const toast = annonce(page, "Nom de l'espace enregistré.");
     await toast.locator("p").hover();
-    if (isMobile) { await expect(toast).toBeHidden({ timeout: 8_000 }); return; }
-    await page.waitForTimeout(6_500);
+    if (isMobile) { await page.clock.runFor(5_500); await expect(toast).toBeHidden(); return; }
+    await page.clock.runFor(6_500);
     await expect(toast).toBeVisible();
     await page.mouse.move(5, 5);
-    await expect(toast).toBeHidden({ timeout: 8_000 });
+    await page.clock.runFor(5_500);
+    await expect(toast).toBeHidden();
   });
 
   test("Refus : le message reste sous le champ en cause, puis disparaît dès la saisie", async ({ page }) => {
-    const { champ, formulaire, bouton } = await nomEspace(page);
+    const { champ, formulaire, bouton } = await nomEspace(page, { horloge: true });
     const initial = await champ.inputValue();
     await trop_court(champ);
     await bouton.click();
@@ -112,7 +116,7 @@ test.describe("Version complète", () => {
     await expectNoHorizontalOverflow(page, "refus sous le champ");
     await erreur.scrollIntoViewIfNeeded();
     await capture(page, "retours-erreur-champ");
-    await page.waitForTimeout(6_000);
+    await page.clock.runFor(6_000);
     await expect(erreur).toBeVisible();
     await champ.fill(initial);
     await expect(formulaire.getByRole("alert")).toHaveCount(0);
@@ -206,8 +210,7 @@ test.describe("Version complète", () => {
   });
 
   test("Après 20 s sans réponse, le bouton dit que c'est plus long que prévu", async ({ page }) => {
-    await page.clock.install();
-    const { bouton } = await nomEspace(page);
+    const { bouton } = await nomEspace(page, { horloge: true });
     const actions = await retenirActions(page);
     await bouton.click();
     await expect.poll(() => actions.nombre()).toBe(1);

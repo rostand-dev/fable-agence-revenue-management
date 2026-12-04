@@ -268,9 +268,16 @@ jobs:
           pattern: blob-report-*
           path: all-blob-reports
           merge-multiple: true
-      # Rapport HTML unique des 4 morceaux (onglet « Artifacts » de l'exécution).
+      # Rapport HTML unique, et rapport JSON pour le résumé de l'exécution (20 tests les plus lents, tests instables : scripts/ci-resume-e2e.ts).
       - if: ${{ always() }}
-        run: if [ -d all-blob-reports ]; then npx playwright merge-reports --reporter html ./all-blob-reports; fi
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: playwright-report.json
+        run: if [ -d all-blob-reports ]; then npx playwright merge-reports --reporter html,json ./all-blob-reports; fi
+      # Informatif : ne fait jamais échouer ce check exigé, même si le script lui-même ne se lance pas.
+      - if: ${{ always() }}
+        name: Résumé des tests E2E (durées, instables)
+        continue-on-error: true
+        run: npx tsx scripts/ci-resume-e2e.ts playwright-report.json
       - if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:

@@ -2,7 +2,12 @@ import { afterEach, describe, expect, it } from "vitest";
 import { publicWebhookUrl, tokenFingerprint, webhookBaseUrl } from "./superhote-webhook";
 
 const env = { ...process.env };
-afterEach(() => { process.env = { ...env }; });
+// Restauré sur place : remplacer l'objet process.env désynchroniserait vi.stubEnv / vi.unstubAllEnvs des autres fichiers de test
+// (exécutés dans le même processus, sans isolation) et y laisserait des variables.
+afterEach(() => {
+  for (const k of Object.keys(process.env)) if (!(k in env)) delete process.env[k];
+  Object.assign(process.env, env);
+});
 
 describe("adresse publique des webhooks", () => {
   it("SUPERHOTE_WEBHOOK_BASE_URL prime sur APP_URL ; l'adresse est normalisée", () => {
