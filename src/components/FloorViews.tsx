@@ -1,3 +1,4 @@
+import { contributionBasis, type CostAnswers } from "@/lib/engine/costs";
 import { floorBreakdown, priceLabsEquivalentCents, type MinPriceCheck } from "@/lib/engine/economics";
 import { CHANNEL_LABEL, type Channel, type EconomicModel } from "@/lib/engine/types";
 import { euro } from "@/lib/format";
@@ -54,8 +55,23 @@ export function MinPriceCard({ check, minPriceCents }: { check: MinPriceCheck; m
   );
 }
 
-/** « soit X € dans PriceLabs, sans remise » sous un plancher exprimé en prix vendu ; majoration inconnue = rien d'inventé. */
+/** « soit X € dans PriceLabs » sous un plancher exprimé en prix vendu ; majoration inconnue = signalée, jamais inventée. Rien si le plancher n'est pas calculable. */
 export function PlEq({ cents, markupPct }: { cents: number; markupPct: number | null | undefined }) {
+  if (!Number.isFinite(cents)) return null;
   const r = priceLabsEquivalentCents(cents, markupPct);
-  return <span className="kpi-note" data-testid="pl-eq" style={{ display: "block", fontFamily: "var(--font)", fontSize: 12, textAlign: "inherit" }}>{r === null ? "majoration inconnue : équivalent PriceLabs non calculable" : `soit ${euro(r)} dans PriceLabs, sans remise`}</span>;
+  return <span className="kpi-note" data-testid="pl-eq" style={{ display: "block", fontFamily: "var(--font)", textAlign: "inherit", color: "var(--quiet)" }}>{r === null ? "majoration inconnue : équivalent PriceLabs non calculable" : `soit ${euro(r)} dans PriceLabs si aucune remise n'est appliquée`}</span>;
+}
+
+/** Phrase « le plus élevé des deux » du plancher stratégique ; null si les réponses ne permettent pas de la dire. Fonction pure, testée. */
+export function basisSentence(answers: CostAnswers | null | undefined): string | null {
+  if (!answers) return null;
+  const b = contributionBasis(answers);
+  if (b.binding === null || b.fixedPerNightCents === null) return null;
+  const fixed = euro(b.fixedPerNightCents);
+  if (answers.hardMode === "none") return `Vous n'avez pas fixé de seuil de dérangement : le plancher stratégique suit vos charges fixes par nuit vendue (${fixed}).`;
+  if (b.hardCents === null) return null;
+  const hard = euro(b.hardCents);
+  return b.binding === "hard" ? `Le plancher stratégique suit votre seuil de dérangement (${hard}), plus élevé que vos charges fixes par nuit vendue (${fixed}).`
+    : b.binding === "fixed" ? `Le plancher stratégique suit vos charges fixes par nuit vendue (${fixed}), plus élevées que votre seuil de dérangement (${hard}).`
+    : `Votre seuil de dérangement et vos charges fixes par nuit vendue sont égaux (${hard}).`;
 }

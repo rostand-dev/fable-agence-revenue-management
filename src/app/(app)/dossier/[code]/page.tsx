@@ -85,6 +85,7 @@ export default async function Dossier({ params, searchParams }: { params: Promis
   const axis = sharedAxis([c.current, c.proposed].filter((x): x is NonNullable<typeof x> => !!x).map((x) => x.steps));
   const model = p.economics as EconomicModel;
   const plMarkups = channelMarkupsOf(p.channelMarkups);
+  const showPl = !p.isDemo && model.origin !== "DEMO";
   const ref = c.proposed ?? c.current ?? cands.find((x) => x.current)?.current ?? null;
   const done = cycleProgress((action?.status as ActionState) ?? null);
   const settled = !open && !action;
@@ -339,8 +340,8 @@ export default async function Dossier({ params, searchParams }: { params: Promis
             {(c.proposed || c.current) && <PromoStack result={c.proposed ?? c.current} capPct={typeof p.strategy?.maxDiscountStackPct === "number" ? p.strategy.maxDiscountStackPct : null} />}
             <div className="bounds">
               <div className="bound bound-cible"><span className="bound-k">Contribution visée par nuit</span><span className="bound-v"><Money cents={model.targetContributionPerNightCents} /></span></div>
-              <div className="bound bound-plancher"><span className="bound-k"><Term id="plancher-strategique">Plancher stratégique</Term> · <Term id="prix-vendu">prix vendu</Term></span><span className="bound-v">{euro(strategyFloorCents(model, ref.channel, ref.nights))}<PlEq cents={strategyFloorCents(model, ref.channel, ref.nights)} markupPct={plMarkups[ref.channel]} /></span></div>
-              <div className="bound bound-plancher"><span className="bound-k"><Term id="plancher-absolu">Plancher absolu</Term> · <Term id="prix-vendu">prix vendu</Term></span><span className="bound-v">{euro(hardFloorCents(model, ref.channel, ref.nights))}<PlEq cents={hardFloorCents(model, ref.channel, ref.nights)} markupPct={plMarkups[ref.channel]} /></span></div>
+              <div className="bound bound-plancher"><span className="bound-k"><Term id="plancher-strategique">Plancher stratégique</Term> · <Term id="prix-vendu">prix vendu</Term></span><span className="bound-v">{euro(strategyFloorCents(model, ref.channel, ref.nights))}{showPl && <PlEq cents={strategyFloorCents(model, ref.channel, ref.nights)} markupPct={plMarkups[ref.channel as "AIRBNB" | "BOOKING"]} />}</span></div>
+              <div className="bound bound-plancher"><span className="bound-k"><Term id="plancher-absolu">Plancher absolu</Term> · <Term id="prix-vendu">prix vendu</Term></span><span className="bound-v">{euro(hardFloorCents(model, ref.channel, ref.nights))}{showPl && <PlEq cents={hardFloorCents(model, ref.channel, ref.nights)} markupPct={plMarkups[ref.channel as "AIRBNB" | "BOOKING"]} />}</span></div>
               <div className="bound"><span className="bound-k">Origine des bornes</span><span className="bound-v" style={{ fontFamily: "var(--font)", fontSize: 13, color: "var(--quiet)" }}>{model.origin === "DEMO" ? "Valeurs de démonstration" : (model.provisional?.length ?? 0) > 0 ? `Planchers provisoires — à confirmer : ${model.provisional!.join(", ")}` : "Modèle économique déclaré"} · économie v{p.economicsVersion}</span></div>
             </div>
             {o.veto && o.signals.vetoText && (

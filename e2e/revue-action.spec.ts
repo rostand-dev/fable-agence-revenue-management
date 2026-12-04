@@ -24,7 +24,7 @@ test("Dossier ouvert : cascade en barres, planchers, promotions empilées, sans 
     await expect(page.getByTestId("floor-gauge")).toContainText("Plancher absolu");
     await expect(page.getByTestId("floor-gauge")).toContainText("Plancher stratégique");
     await expect(page.getByTestId("promo-stack")).toBeVisible();
-    await expect(page.getByTestId("pl-eq").first()).toBeVisible(); // équivalent PriceLabs (ou « majoration inconnue ») sous chaque plancher
+    await expect(page.getByTestId("pl-eq")).toHaveCount(0); // démonstration : pas de majoration réelle, donc aucun équivalent PriceLabs affiché (ni « inconnue » en bruit)
     await expect(page.locator(".wf-warn")).toHaveCount(0);
     // chaque barre reste dans sa piste
     const outside = await page.locator(".wf-track").evaluateAll((tracks) => tracks.filter((t) => { const b = t.querySelector(".wf-bar") as HTMLElement | null; if (!b) return false; const a = t.getBoundingClientRect(), r = b.getBoundingClientRect(); return r.left < a.left - 1 || r.right > a.right + 1; }).length);

@@ -112,7 +112,7 @@ export const GLOSSARY: GlossaryEntry[] = [
   },
   {
     id: "prix-vendu", term: "Prix vendu", category: "prix",
-    plain: "Le prix réellement payé par nuit après toutes les remises, avant la commission de la plateforme. C'est à ce prix que se comparent les planchers. C'est le prix affiché au voyageur (majoration SuperHote comprise) moins les remises ; dans PriceLabs, le même prix est plus bas.",
+    plain: "Le prix réellement payé par nuit après toutes les remises, avant la commission de la plateforme. C'est le prix affiché au voyageur (majoration SuperHote comprise) moins les remises, et c'est à ce prix que se comparent les planchers. Dans PriceLabs, le même prix est plus bas.",
     example: "Prix publié 115 € avec une promotion de 10 % : le prix vendu est 103,50 € la nuit.",
     related: ["prix-publie", "remise", "plancher-absolu"],
   },
