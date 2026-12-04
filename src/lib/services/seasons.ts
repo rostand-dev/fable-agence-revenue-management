@@ -4,7 +4,7 @@ import { properties } from "@/db/schema";
 import { recordAudit } from "@/lib/audit/log";
 import { userActor } from "@/lib/audit/types";
 import { missingEconomics } from "@/lib/engine/economics";
-import { parseSeasons, seasonalFloorGrid } from "@/lib/engine/seasons";
+import { alignHardWithoutThreshold, parseSeasons, seasonalFloorGrid } from "@/lib/engine/seasons";
 import type { EconomicModel, Season } from "@/lib/engine/types";
 import { FLOOR_LOS } from "@/lib/activation-gates";
 import { recordEconomicsVersion } from "@/lib/services/economics-versions";
@@ -46,8 +46,9 @@ export async function saveSeasons(u: Actor, propertyId: string, raw: unknown): P
     if (miss.length) throw new PortfolioError("INVALID", `Renseignez d'abord les coûts et seuils : il manque ${miss.join(", ")}.`);
     const parsed = parseSeasons(raw, previous);
     if (!parsed.ok) throw new PortfolioError("INVALID", parsed.error);
-    const next: EconomicModel = { ...previous };
+    let next: EconomicModel = { ...previous };
     if (parsed.seasons.length) next.seasons = parsed.seasons; else delete next.seasons;
+    next = alignHardWithoutThreshold(next);
     const r = await recordEconomicsVersion(tx, { tenantId: u.tenantId, propertyId, previous, next, createdBy: u.id });
     // même sans nouvelle version (ordre seul), la liste saisie est celle qui reste
     if (!r) { if (JSON.stringify(previous.seasons ?? []) !== JSON.stringify(parsed.seasons)) await tx.update(properties).set({ economics: next }).where(and(eq(properties.id, propertyId), eq(properties.tenantId, u.tenantId))); return { seasons: parsed.seasons, version: null }; }

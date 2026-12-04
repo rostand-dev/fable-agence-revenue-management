@@ -269,7 +269,7 @@ export const MONEY_DICTIONARY: MoneyField[] = [
   f({
     id: "economics.hard_contribution", label: "Seuil de dérangement par nuit", names: ["hardContributionPerNightCents"], group: "ECONOMICS",
     location: "properties.economics.hardContributionPerNightCents", sources: ["OWNER_INPUT"], derivation: "DECLARED",
-    definition: "Contribution minimale absolue par nuit : sous ce seuil, l'auditeur oppose un veto.", taxes: declaredTax, fees: noFee, currency: "EUR", sign: "NON_NEGATIVE", nullable: true, toVerify: VAT_DECLARED_TO_VERIFY,
+    definition: "Contribution minimale absolue par nuit : sous ce seuil, l'auditeur oppose un veto. Si le propriétaire déclare ne pas avoir de seuil (« couvrir les coûts de la nuit me suffit »), la valeur est reprise des charges fixes par nuit vendue (le plus bas entre la base et les saisons).", taxes: declaredTax, fees: noFee, currency: "EUR", sign: "NON_NEGATIVE", nullable: true, toVerify: VAT_DECLARED_TO_VERIFY,
   }),
   f({
     id: "economics.strategy_contribution", label: "Charges fixes à couvrir par nuit vendue", names: ["strategyContributionPerNightCents"], group: "ECONOMICS",

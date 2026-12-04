@@ -43,7 +43,18 @@ export type SeasonsParse = { ok: true; seasons: Season[] } | { ok: false; error:
  * Valide une liste de saisons saisie par le propriétaire. Refuse plutôt que de corriger : libellé, dates MM-JJ, montant entier en centimes,
  * pas de chevauchement, pas plus de MAX_SEASONS, et un plancher stratégique jamais sous le seuil de dérangement du modèle (s'il est connu).
  */
-export function parseSeasons(raw: unknown, model?: Pick<EconomicModel, "hardContributionPerNightCents">): SeasonsParse {
+/**
+ * Sans seuil de dérangement déclaré (« Couvrir les coûts de la nuit me suffit »), le plancher absolu reprend les charges fixes par nuit vendue ;
+ * il ne doit jamais dépasser la couverture d'une saison (sinon une basse saison aurait un plancher stratégique sous le plancher absolu).
+ * Il vaut donc le plus bas des deux. Sans effet quand un seuil est déclaré.
+ */
+export function alignHardWithoutThreshold<T extends Pick<EconomicModel, "answers" | "hardContributionPerNightCents" | "strategyContributionPerNightCents" | "seasons">>(m: T): T {
+  if (m.answers?.hardMode !== "none" || typeof m.strategyContributionPerNightCents !== "number") return m;
+  const lows = (m.seasons ?? []).map((x) => x.strategyContributionPerNightCents);
+  return { ...m, hardContributionPerNightCents: Math.min(m.strategyContributionPerNightCents, ...lows) };
+}
+
+export function parseSeasons(raw: unknown, model?: Pick<EconomicModel, "hardContributionPerNightCents" | "answers">): SeasonsParse {
   if (raw === undefined || raw === null) return { ok: true, seasons: [] };
   if (!Array.isArray(raw)) return { ok: false, error: "Les saisons doivent être une liste." };
   if (raw.length > MAX_SEASONS) return { ok: false, error: `Au plus ${MAX_SEASONS} saisons.` };
@@ -64,7 +75,7 @@ export function parseSeasons(raw: unknown, model?: Pick<EconomicModel, "hardCont
     if (!isMonthDay(r.from) || !isMonthDay(r.to)) return { ok: false, error: `Saison « ${label} » : dates au format MM-JJ (par exemple 07-01).` };
     const c = r.strategyContributionPerNightCents;
     if (typeof c !== "number" || !Number.isInteger(c) || c < 0 || c > 10_000_000) return { ok: false, error: `Saison « ${label} » : la couverture des charges fixes par nuit est un montant en centimes, entier et positif.` };
-    const hard = model?.hardContributionPerNightCents;
+    const hard = model?.answers?.hardMode === "none" ? undefined : model?.hardContributionPerNightCents; // sans seuil déclaré, rien à respecter : le plancher absolu suit les saisons
     if (typeof hard === "number" && c < hard) return { ok: false, error: `Saison « ${label} » : la couverture des charges fixes ne peut pas être sous le seuil de dérangement du logement.` };
     const id = given[i] ?? freeId();
     if (ids.has(id)) return { ok: false, error: `Saison « ${label} » : identifiant en double.` };

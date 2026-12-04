@@ -369,7 +369,7 @@ Coût du linge par séjour. 0 si le linge est compris dans le ménage.
 
 `economics.hard_contribution` · properties.economics.hardContributionPerNightCents
 
-Contribution minimale absolue par nuit : sous ce seuil, l'auditeur oppose un veto.
+Contribution minimale absolue par nuit : sous ce seuil, l'auditeur oppose un veto. Si le propriétaire déclare ne pas avoir de seuil (« couvrir les coûts de la nuit me suffit »), la valeur est reprise des charges fixes par nuit vendue (le plus bas entre la base et les saisons).
 
 `null` = inconnu.
 

@@ -97,7 +97,7 @@ test.describe("sans seuil de dérangement", () => {
     const air = page.getByTestId("panel-AIRBNB");
     await expect(air).toContainText(/127\s*€\s*affiché/); // 102,74 € de charges fixes par nuit vendue
     await expect(air).toContainText("sans seuil de dérangement");
-    await expect(air).not.toContainText(/(^|[^\d])1\s*€\s*affiché/);
+    await expect(air).not.toContainText(/(^|[^\d,])1(,\d+)?\s*€\s*affiché/);
     await expectNoHorizontalOverflow(page, "/couts étape 5 sans seuil");
   });
 });
