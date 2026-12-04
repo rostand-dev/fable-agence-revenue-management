@@ -91,8 +91,9 @@ test("Rapport mensuel : préparer, refuser un nombre inventé, certifier, figé,
 
   // corriger : nouvelle version, la certifiée reste lisible et intacte
   await page.getByRole("button", { name: "Ouvrir une nouvelle version" }).click();
-  await expect(page.getByText("Rapport préparé")).toBeVisible({ timeout: 30_000 });
-  await page.goto("/rapports");
+  // le nouveau brouillon est attendu en base, pas par l'annonce « Rapport préparé » : annoncée une seule fois par compte, elle peut être lue
+  // par un autre test qui tourne en même temps sur le même compte (waitReportDraft recharge ensuite la liste des rapports)
+  await waitReportDraft(page, monthValue(slot()));
   const lignes = page.getByTestId("rapport-ligne");
   await expect(myRow(page, "CERTIFIED")).toHaveCount(1);
   await expect(myRow(page, "DRAFT")).toHaveCount(1);

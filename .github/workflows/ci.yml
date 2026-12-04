@@ -21,6 +21,33 @@ env:
   NEXT_TELEMETRY_DISABLED: "1"
 
 jobs:
+  # Fichiers touchés par la PR : la landing n'est testée que si elle change (ou si la CI elle-même change). Sur main, tout tourne.
+  changements:
+    name: Changements
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read # liste des fichiers de la PR
+    outputs:
+      landing: ${{ steps.diff.outputs.landing }}
+    steps:
+      - id: diff
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then echo "landing=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          # Au-delà de 3 000 fichiers, l'API tronque la liste : on teste alors tout, par prudence.
+          files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files" --paginate --jq '.[].filename')
+          count=$(grep -c . <<<"$files" || true)
+          if [ "$count" -ge 3000 ] || grep -qE '^(landing/|\.github/workflows/ci\.yml$|package(-lock)?\.json$)' <<<"$files"; then
+            echo "landing=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "landing=false" >> "$GITHUB_OUTPUT"
+            echo "Landing non modifiée : son job est ignoré." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   # Types TypeScript et tests purs (moteur, règles, cumul, correspondances d'intégrations, idempotence statique des migrations).
   typecheck-tests:
     name: Typecheck et tests
@@ -93,15 +120,35 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # Cache de compilation de Next.js : une compilation ne refait que ce qui a changé depuis la précédente.
+      - uses: actions/cache@v4
+        with:
+          path: .next/cache
+          key: nextjs-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('src/**', 'public/**', 'next.config.mjs', 'tsconfig.json') }}
+          restore-keys: nextjs-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
       - run: npm run build
+      # Compilation transmise aux tests de bout en bout, qui ne recompilent plus (archive : garde les fichiers cachés et les liens).
+      - run: tar -cf next-build.tar --exclude=.next/cache .next
+      - uses: actions/upload-artifact@v4
+        with:
+          name: next-build
+          path: next-build.tar
+          retention-days: 1
+          if-no-files-found: error
 
   # Tests de bout en bout dans un vrai navigateur (Playwright), bureau et mobile (390 px et 360 px), sur l'application construite
   # et lancée dans la CI avec une base PostgreSQL jetable et le compte de démo. Aucun secret : tout est généré pour la CI.
   # Le rapport HTML, les captures et les traces sont joints à l'exécution (onglet « Artifacts »).
-  tests-e2e:
-    name: Tests E2E (Playwright)
+  # La suite est coupée en 4 morceaux lancés en parallèle (chacun avec sa propre base) ; le job « Tests E2E (Playwright) » ci-dessous réunit les résultats.
+  tests-e2e-morceaux:
+    name: E2E (morceau ${{ matrix.morceau }}/4)
+    needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        morceau: [1, 2, 3, 4]
     services:
       postgres:
         image: postgres:16-alpine
@@ -149,6 +196,8 @@ jobs:
       # Identifiants que Playwright saisit pour se connecter : ceux du compte de démo ci-dessus.
       E2E_EMAIL: demo-e2e@example.test
       E2E_PASSWORD: ci-e2e-demo-passw0rd
+      # Navigateurs lancés en parallèle dans chaque morceau (runner GitHub : 4 cœurs, partagés avec l'application et PostgreSQL).
+      PLAYWRIGHT_WORKERS: "3"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -158,16 +207,75 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
-      - run: npm run build
-      - run: npm run e2e
+      # Clé liée à la version de Playwright : Chromium n'est retéléchargé que si Playwright change.
+      - id: pw
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - id: navigateurs
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+      - if: steps.navigateurs.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+      # Navigateur repris du cache : seules les bibliothèques système manquent sur un runner neuf.
+      - if: steps.navigateurs.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+      - uses: actions/download-artifact@v4
+        with:
+          name: next-build
+      - run: tar -xf next-build.tar && rm next-build.tar
+      - run: npx playwright test --shard=${{ matrix.morceau }}/4 --reporter=list,blob
+      # Rapport « blob » (captures et traces comprises), fusionné par le job suivant.
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
+          name: blob-report-${{ matrix.morceau }}
+          path: blob-report/
+          retention-days: 1
+          if-no-files-found: ignore
+
+  # Nom inchangé : c'est le check exigé par la protection de main. Il échoue si un morceau a échoué ou n'a pas tourné (compilation en échec).
+  tests-e2e:
+    name: Tests E2E (Playwright)
+    needs: tests-e2e-morceaux
+    # always() et non !cancelled() : une exécution annulée doit laisser ce check exigé en échec, jamais « ignoré » (compté comme réussi par GitHub).
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Résultat des morceaux
+        id: resultat
+        env:
+          RESULTAT: ${{ needs.tests-e2e-morceaux.result }}
+        run: |
+          echo "Morceaux E2E : $RESULTAT"
+          [ "$RESULTAT" = "success" ] || { echo "::error title=Tests E2E::Au moins un morceau a échoué, a été annulé ou n'a pas tourné ($RESULTAT)."; exit 1; }
+      # Le rapport est fusionné même en cas d'échec, pour diagnostiquer.
+      - if: ${{ always() }}
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - if: ${{ always() }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - if: ${{ always() }}
+        run: npm ci
+      - if: ${{ always() }}
+        uses: actions/download-artifact@v4
+        with:
+          pattern: blob-report-*
+          path: all-blob-reports
+          merge-multiple: true
+      # Rapport HTML unique des 4 morceaux (onglet « Artifacts » de l'exécution).
+      - if: ${{ always() }}
+        run: if [ -d all-blob-reports ]; then npx playwright merge-reports --reporter html ./all-blob-reports; fi
+      - if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
           name: playwright-report
-          path: |
-            playwright-report/
-            test-results/
+          path: playwright-report/
           retention-days: 7
           if-no-files-found: ignore
 
@@ -175,6 +283,9 @@ jobs:
   # mouvement réduit, et aucune erreur JavaScript ni ressource manquante. Pas de base de données ni de compte : un serveur statique suffit.
   landing:
     name: Landing (Playwright)
+    needs: changements
+    # En cas de doute (job « Changements » en échec), la landing est testée.
+    if: ${{ !cancelled() && needs.changements.outputs.landing != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -186,7 +297,18 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      # Clé liée à la version de Playwright : Chromium n'est retéléchargé que si Playwright change.
+      - id: pw
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - id: navigateurs
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+      - if: steps.navigateurs.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+      - if: steps.navigateurs.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
       # L'image de production est construite et lancée telle que Coolify la lancera : nginx, en-têtes de sécurité (CSP stricte),
       # page 404 et config.js généré depuis LANDING_APP_URL. Les tests tournent contre elle, pas contre un serveur de développement.
       - run: docker build -t nuitsignal-landing landing

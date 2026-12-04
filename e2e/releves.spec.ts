@@ -6,6 +6,7 @@ import { superhoteGappedRaw, superhoteRaw } from "../src/test/statements-sample"
 import { AIRBNB_TWO_LISTINGS_REFUND, airbnbFile, bookingFile, csvFile, insertSourceReservations } from "./helpers/statements";
 import { annonce, couper, focusPlace } from "./helpers/toasts";
 import { VERSION_COMPLETE } from "./helpers/view";
+import { attendreTache, instantBase } from "./helpers/taches";
 
 // US-054 (2/2) : import des relevés, choix de l'annonce, écarts, remboursement confirmé, attestation calculée. Bureau, 390 et 360 px.
 const toRemove = useCreated();
@@ -20,6 +21,14 @@ async function property(page: Page, info: TestInfo, source?: Parameters<typeof i
     await insertSourceReservations(c, id, source);
   } finally { await c.end(); }
   return id;
+}
+
+/** Importe un relevé et attend la fin de l'import en base (sa notification peut être reçue par un autre test sur le même compte), puis relit l'écran. */
+async function importer(page: Page, propertyId: string, cliquer: () => Promise<void>) {
+  const depuis = await instantBase();
+  await cliquer();
+  await attendreTache("STATEMENT_IMPORT", depuis, { propertyId });
+  await page.reload();
 }
 
 test.describe("version complète", () => {
@@ -59,8 +68,11 @@ test.describe("version complète", () => {
     await expect(form.getByRole("alert")).toContainText("cochez celle de ce logement");
     await file.setInputFiles(airbnbFile(AIRBNB_TWO_LISTINGS_REFUND));
     await page.getByRole("checkbox", { name: /Studio fictif/ }).check();
+    const depuis = await instantBase();
     await send.click();
-    await expect(annonce(page, "Relevé Airbnb importé : 10 réservations lues.")).toBeVisible();
+    // fin de l'import attendue en base (la notification peut être reçue par un autre test sur le même compte), puis écran relu
+    expect(await attendreTache("STATEMENT_IMPORT", depuis, { propertyId: id })).toContain("Relevé Airbnb importé : 10 réservations lues.");
+    await page.reload();
     await expect(page.getByTestId("statement-listings")).toHaveCount(0); // formulaire remis à zéro
     await expect(page.getByTestId("statement-AIRBNB")).toContainText("10 réservations lues");
     await expect(page.getByTestId("statement-ignored")).toContainText("réservations d'autres annonces (3)");
@@ -75,7 +87,7 @@ test.describe("version complète", () => {
     // Booking.com : non comparable tant que l'encaissement n'est pas déclaré
     await file.setInputFiles(bookingFile());
     await expect(preview).toContainText("Booking.com : 12 réservations");
-    await send.click();
+    await importer(page, id, () => send.click());
     await expect(page.getByTestId("statement-BOOKING")).toContainText("12 réservations lues");
     await expect(page.getByTestId("statement-summary")).toContainText("12 non comparables");
     const booking = page.getByTestId("booking-collection");
@@ -160,7 +172,7 @@ test.describe("version complète", () => {
     await booking.getByRole("button", { name: "Enregistrer l'encaissement" }).click();
     for (const [f, ref] of [[airbnbFile(), "AIRBNB"], [bookingFile(), "BOOKING"]] as const) {
       await form.getByLabel("Fichier CSV du relevé").setInputFiles(f);
-      await form.getByRole("button", { name: "Importer le relevé" }).click();
+      await importer(page, id, () => form.getByRole("button", { name: "Importer le relevé" }).click());
       await expect(page.getByTestId(`statement-${ref}`)).toContainText("réservations lues");
     }
     await expect(summary).toContainText("2 en écart. 1 non comparable");
@@ -232,7 +244,7 @@ test.describe("version complète", () => {
     await booking.getByRole("button", { name: "Enregistrer l'encaissement" }).click();
     for (const [f, ref] of [[airbnbFile(), "AIRBNB"], [bookingFile(), "BOOKING"]] as const) {
       await form.getByLabel("Fichier CSV du relevé").setInputFiles(f);
-      await form.getByRole("button", { name: "Importer le relevé" }).click();
+      await importer(page, id, () => form.getByRole("button", { name: "Importer le relevé" }).click());
       await expect(page.getByTestId(`statement-${ref}`)).toContainText("réservations lues");
     }
     await expect(summary).toContainText("0 en écart. 1 non comparable");
