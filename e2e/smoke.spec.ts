@@ -10,7 +10,7 @@ const PAGES_ORDINATEUR = ["/bilan", "/integrations", "/methode", "/parametres", 
 
 const verifier = (pages: string[]) => {
   for (const path of pages) {
-    test(`page ${path} : s'ouvre, titre visible, sans débordement`, async ({ page }) => {
+    test(`page ${path} : s'ouvre, titre visible, sans débordement`, { tag: "@smoke" }, async ({ page }) => {
       const errors: string[] = [];
       page.on("pageerror", (e) => errors.push(e.message));
       const res = await page.goto(path);
@@ -29,7 +29,7 @@ test.describe("Écrans de réglage et de lecture longue, version complète", () 
   verifier(PAGES_ORDINATEUR);
 });
 
-test("la page de connexion est lisible sans session", async ({ browser, baseURL }) => {
+test("la page de connexion est lisible sans session", { tag: "@smoke" }, async ({ browser, baseURL }) => {
   const ctx = await browser.newContext({ baseURL, storageState: { cookies: [], origins: [] }, httpCredentials });
   const page = await ctx.newPage();
   await page.goto("/connexion");

@@ -38,7 +38,7 @@ const listeComplete = (page: Page) => page.locator("article.sit").evaluateAll((e
 test.describe("Sur téléphone, compte de démonstration", () => {
   test.skip(({ isMobile }) => !isMobile, "mode poche : largeurs de téléphone");
 
-  test("Accueil : phrase d'état, trois compteurs, situation prioritaire, tendances par logement", async ({ page }) => {
+  test("Accueil : phrase d'état, trois compteurs, situation prioritaire, tendances par logement", { tag: "@smoke" }, async ({ page }) => {
     const errors: string[] = []; page.on("pageerror", (e) => errors.push(e.message));
     await page.goto("/portefeuille");
     await expect(page.getByRole("heading", { level: 1 })).toContainText(/situation|Rien à arbitrer/);

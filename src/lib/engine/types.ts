@@ -29,6 +29,11 @@ export type EconomicModel = {
   origin: "DEMO" | "DECLARED";
   /** Part de taxe de séjour dans le montant total des réservations transmis par le PMS, en %. null = inconnue. */
   touristTaxPct?: number | null;
+  /**
+   * Part de taxe de séjour par canal, en % (choix « un taux par plateforme »). Absente : `touristTaxPct` vaut pour tous les canaux.
+   * Un canal absent d'ici (direct, inconnu) prend `touristTaxPct`, qui vaut alors le plus haut des taux par canal (prudence).
+   */
+  touristTaxPctByChannel?: Partial<Record<"AIRBNB" | "BOOKING", number>>;
   /** Saisons (US-052), facultatives : absentes, le plancher stratégique est le même toute l'année. */
   seasons?: Season[];
   /** Libellés des valeurs données comme estimations provisoires, à confirmer */

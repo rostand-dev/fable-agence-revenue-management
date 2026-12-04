@@ -22,7 +22,7 @@ async function ouvrirPlus(page: Page) {
 test.describe("Manifeste, icônes et métadonnées", () => {
   test.beforeEach(({}, info) => test.skip(info.project.name !== "bureau", "indépendant de la largeur : une seule passe"));
 
-  test("Le manifeste est valide et chaque icône répond à la taille annoncée", async ({ request }) => {
+  test("Le manifeste est valide et chaque icône répond à la taille annoncée", { tag: "@smoke" }, async ({ request }) => {
     const res = await request.get("/manifest.webmanifest");
     expect(res.status()).toBe(200);
     expect(res.headers()["content-type"]).toContain("application/manifest+json");

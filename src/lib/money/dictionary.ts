@@ -80,7 +80,7 @@ export const MONEY_DICTIONARY: MoneyField[] = [
     taxes: { cityTax: EXC, vat: UNK }, fees: { cleaning: EXC, commission: INC, paymentFee: INC }, currency: "EUR", sign: "NON_NEGATIVE", signNote: "Plancher à 0 si ménage + taxe dépassent le total.", nullable: false,
     caveats: [
       "Réservation reprise d'un relevé Booking.com, ou ajoutée d'après lui quand la source ne la transmet pas (origine `STATEMENT`), après confirmation (`amounts_from_statement`) : montant du relevé − taxe de séjour confirmée, ménage COMPRIS (le relevé ne le détaille pas) ; commission, frais de paiement et taxe de séjour sont alors ceux du relevé ou saisis.",
-      "Taxe et ménage ne sont exclus que si SuperHote fournit la ligne `city_tax` / `cleaning_fee` : une ligne absente est comptée 0, et le brut les contient alors (superhote-reservations.ts, `?? 0`).",
+      "Taxe et ménage ne sont exclus que si SuperHote fournit la ligne `city_tax` / `cleaning_fee` : une ligne de ménage absente est comptée 0. Taxe inconnue (`city_tax_cents` null) : retirée à la part déclarée pour le canal si le propriétaire a choisi un taux par plateforme (`touristTaxPctByChannel`), sinon le brut la contient (superhote-reservations.ts).",
       "Chemin de repli PriceLabs : `rental_revenue` sinon `total_cost`, dont la taxe de séjour n'est retirée que si le propriétaire a déclaré une part (`touristTaxPct`, entre 0 et 50 % exclus) ; le ménage n'y est pas retiré, et PriceLabs arrondit à l'euro.",
       "L'écran du logement affiche « hors ménage et taxes de séjour » pour la démo mais « montant total des réservations, net de commissions » pour les données réelles : le second libellé ne correspond pas à la définition ci-dessus.",
     ],
@@ -269,7 +269,7 @@ export const MONEY_DICTIONARY: MoneyField[] = [
   f({
     id: "economics.hard_contribution", label: "Seuil de dérangement par nuit", names: ["hardContributionPerNightCents"], group: "ECONOMICS",
     location: "properties.economics.hardContributionPerNightCents", sources: ["OWNER_INPUT"], derivation: "DECLARED",
-    definition: "Contribution minimale absolue par nuit : sous ce seuil, l'auditeur oppose un veto.", taxes: declaredTax, fees: noFee, currency: "EUR", sign: "NON_NEGATIVE", nullable: true, toVerify: VAT_DECLARED_TO_VERIFY,
+    definition: "Contribution minimale absolue par nuit : sous ce seuil, l'auditeur oppose un veto. Si le propriétaire déclare ne pas avoir de seuil (« couvrir les coûts de la nuit me suffit »), la valeur est reprise des charges fixes par nuit vendue (le plus bas entre la base et les saisons).", taxes: declaredTax, fees: noFee, currency: "EUR", sign: "NON_NEGATIVE", nullable: true, toVerify: VAT_DECLARED_TO_VERIFY,
   }),
   f({
     id: "economics.strategy_contribution", label: "Charges fixes à couvrir par nuit vendue", names: ["strategyContributionPerNightCents"], group: "ECONOMICS",
@@ -293,9 +293,16 @@ export const MONEY_DICTIONARY: MoneyField[] = [
   f({
     id: "economics.tourist_tax_pct", label: "Part de taxe de séjour dans le total des réservations", names: ["touristTaxPct"], group: "ECONOMICS",
     location: "properties.economics.touristTaxPct (pourcentage, pas un montant)", sources: ["OWNER_INPUT"], derivation: "DECLARED",
-    definition: "Pourcentage retiré du total des réservations PriceLabs pour obtenir l'hébergement brut. Sans objet pour SuperHote, qui fournit la taxe par réservation.",
+    definition: "Pourcentage retiré du total des réservations PriceLabs pour obtenir l'hébergement brut. Pour SuperHote, qui fournit la taxe par réservation, ne sert qu'en repli quand la taxe d'une réservation est inconnue, et seulement avec des taux par canal.",
     taxes: { cityTax: INC, vat: NA }, fees: noFee, currency: "EUR", sign: "NON_NEGATIVE", nullable: true,
-    caveats: ["Appliqué seulement entre 0 et 50 % exclus."],
+    caveats: ["Appliqué seulement entre 0 et 50 % exclus.", "Avec des taux par canal (`touristTaxPctByChannel`), vaut le plus haut d'entre eux et s'applique aux canaux sans taux propre (direct, inconnu)."],
+  }),
+  f({
+    id: "economics.tourist_tax_pct_by_channel", label: "Part de taxe de séjour par canal", names: ["touristTaxPctByChannel"], group: "ECONOMICS",
+    location: "properties.economics.touristTaxPctByChannel (pourcentages par canal, pas des montants)", sources: ["OWNER_INPUT"], derivation: "DECLARED",
+    definition: "Part de taxe de séjour dans le montant payé, propre à Airbnb et à Booking.com, proposée par Inès d'après les réservations SuperHote de l'année (Σ taxe ÷ Σ total_price) puis validée par le propriétaire. Retirée en repli : réservations PriceLabs, et réservations SuperHote dont la taxe est inconnue ; la taxe réelle d'une réservation reste prioritaire.",
+    taxes: { cityTax: INC, vat: NA }, fees: noFee, currency: "EUR", sign: "NON_NEGATIVE", nullable: true,
+    caveats: ["Appliqué seulement entre 0 et 50 % exclus.", "Le tarif de la commune est fixe, mais sa part varie d'un séjour à l'autre (par adulte et par nuit, mineurs exonérés, plafond, ménage hors assiette) : c'est une moyenne."],
   }),
   f({
     id: "superhote.fee_line", label: "Ligne de retenue à l'hôte", names: ["ShFeeLine.cents"], group: "SUPERHOTE_RAW",
@@ -335,6 +342,20 @@ export const MONEY_DICTIONARY: MoneyField[] = [
     definition: "Prix de vente minimal par nuit (hébergement, avant commission) pour atteindre la contribution visée sur un séjour de n nuits, formule du blueprint §8.3. Arrondi à l'unité supérieure.",
     taxes: { cityTax: EXC, vat: UNK }, fees: { cleaning: EXC, commission: INC, paymentFee: INC }, currency: "EUR", sign: "NON_NEGATIVE", nullable: false,
     caveats: ["Comparable à un prix d'hébergement brut, pas au prix catalogue PriceLabs tant que ses inclusions restent inconnues."], toVerify: VAT_DECLARED_TO_VERIFY,
+  }),
+  f({
+    id: "floor.displayed_vs_pricelabs", label: "Plancher : prix affiché, équivalent PriceLabs et minimum majoré", names: ["displayedCents", "priceLabsFloorCents", "priceLabsEquivalentCents", "priceLabsFromFactorCents", "markedUpCents", "floorCents", "advisedCents"], group: "FLOOR_SIMULATION",
+    location: "economics.ts · floorBreakdown · minPriceCheck · priceLabsEquivalentCents (arithmétique de PB-13, signals.ts ; le wizard compare sur un séjour de 2 nuits)", sources: ["COMPUTED"], derivation: "DERIVED",
+    definition: "Un plancher exprimé en prix affiché au voyageur (majoration SuperHote comprise, hors ménage et taxe, avant promotions), et le même prix côté PriceLabs : prix affiché ÷ (1 + majoration), arrondi à l'euro supérieur. Le minimum PriceLabs est comparé aux planchers après majoration par canal ; une majoration inconnue n'est jamais prise pour 0 %. `advisedCents` est le plus haut des planchers PriceLabs.",
+    taxes: { cityTax: EXC, vat: UNK }, fees: { cleaning: EXC, commission: INC, paymentFee: INC }, currency: "EUR", sign: "NON_NEGATIVE", nullable: true,
+    caveats: ["Nul quand la majoration du canal est inconnue : le canal est alors non comparable."], toVerify: VAT_DECLARED_TO_VERIFY,
+  }),
+  f({
+    id: "floor.breakdown_lines", label: "Plancher : lignes du calcul « Voir le calcul »", names: ["stayCostPerNightCents", "nightlyCostCents", "fixedPerNightCents", "marginCents"], group: "FLOOR_SIMULATION",
+    location: "economics.ts · floorBreakdown ; costs.ts · contributionBasis", sources: ["COMPUTED"], derivation: "DERIVED",
+    definition: "Lignes qui détaillent le passage du prix affiché au net par nuit : part du ménage et du linge non récupérée par les frais facturés, ramenée à la nuit (négative si le ménage dégage une marge) ; coût d'une nuit occupée ; charges fixes par nuit vendue ; écart entre charges fixes par nuit et seuil de dérangement (le plus élevé des deux fixe le plancher stratégique).",
+    taxes: { cityTax: EXC, vat: UNK }, fees: { cleaning: INC, commission: EXC, paymentFee: EXC }, currency: "EUR", sign: "SIGNED", nullable: true,
+    caveats: ["Réponses du propriétaire : valeurs provisoires possibles."], toVerify: VAT_DECLARED_TO_VERIFY,
   }),
   f({
     id: "floor.break_even", label: "Prix minimal du seuil de rentabilité (prix brut par nuit)", names: ["breakEvenPriceCents", "grossNightlyCents"], group: "FLOOR_SIMULATION",

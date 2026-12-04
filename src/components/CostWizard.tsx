@@ -1,14 +1,16 @@
 "use client";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState, useTransition } from "react";
 import { saveCostsAction } from "@/app/actions/costs";
-import { fixedMonthly, modelFromAnswers, parseNum, touristTaxPct, variablePerNight, type CostAnswers } from "@/lib/engine/costs";
-import { breakEvenNights, breakEvenPriceCents, hardFloorCents, missingEconomics, NIGHTS_PER_MONTH, strategyFloorCents } from "@/lib/engine/economics";
+import { contributionBasis, fixedMonthly, modelFromAnswers, parseNum, touristTaxPct, touristTaxPctByChannel, variablePerNight, withTaxMeasure, type CostAnswers } from "@/lib/engine/costs";
+import { breakEvenNights, breakEvenPriceCents, hardFloorCents, minPriceCheck, priceLabsEquivalentCents, missingEconomics, NIGHTS_PER_MONTH, strategyFloorCents } from "@/lib/engine/economics";
 import { CHANNEL_LABEL, type Channel, type EconomicModel } from "@/lib/engine/types";
 import { euro } from "@/lib/format";
-import type { ObservedCommission } from "@/lib/integrations/superhote-map";
+import { TOURIST_TAX_GAP_PTS, type ObservedCommission, type ObservedTouristTax } from "@/lib/integrations/superhote-map";
 import { Avatar } from "./Avatar";
 import { Icon } from "./Icon";
+import { AmountLegend, FloorCalc, MinPriceCard } from "./FloorViews";
 import { useDelayed, useFocusBack } from "./pending";
 import { moveToTop } from "./StepTop";
 import { navActive } from "@/lib/nav-progress";
@@ -25,8 +27,12 @@ export type CostHints = {
   observedFeeSh: { pct: number; n: number; from: string; to: string } | null;
   /** Taux relevés chez SuperHote, source de vérité, avec la période des séjours utilisés */
   observedSh: Record<string, ObservedCommission>;
+  /** Part de taxe de séjour mesurée par canal chez SuperHote (séjours de l'année), facultative */
+  observedTax?: Record<string, ObservedTouristTax>;
   nightsSold: number | null; monthsCovered: number | null; avgStay: number | null;
   minPriceCents: number | null;
+  /** Majoration SuperHote par canal, en % (null = inconnue). Sert à convertir un prix affiché en prix PriceLabs. */
+  markups?: Partial<Record<Channel, number | null>>;
 };
 const STEPS = ["Commissions", "Taxe de séjour", "Ménage et linge", "Coût d'une nuit", "Dérangement", "Charges fixes", "Objectif", "Résultat"];
 const LAST = STEPS.length - 1;
@@ -127,6 +133,9 @@ function BreakEven({ model, fixed, nightsM, avgStay, rentCounted }: { model: Eco
   );
 }
 
+/** Suggestion de taux de taxe mesuré pour un canal. */
+const taxSuggest = (o: ObservedTouristTax | undefined) => o ? { label: `Reprendre ${fr(o.pct, 1)} % — mesuré sur ${o.n} séjour${o.n > 1 ? "s" : ""} SuperHote, du ${frDate(o.from)} au ${frDate(o.to)}`, value: fr(o.pct, 1) } : undefined;
+
 /**
  * `doneHref` : où aller après validation (par défaut la fiche, onglet Économie).
  * `quitHref` : dans le parcours de création, le bouton « Enregistrer et quitter » de l'en-tête soumet le formulaire `funnel-form` rendu ici.
@@ -134,6 +143,8 @@ function BreakEven({ model, fixed, nightsM, avgStay, rentCounted }: { model: Eco
 export function CostWizard({ propertyId, propertyName, initial, hints, startAt, doneHref, quitHref }: { propertyId: string; propertyName: string; initial: CostAnswers; hints: CostHints; startAt: number; doneHref?: string; quitHref?: string }) {
   const [a, setA] = useState<CostAnswers>({ nightMode: "calc", linenMode: "", taxMode: "calc", provisional: [], ...initial });
   const [step, setStep] = useState(startAt);
+  // étape 2 affichée : la mesure d'Inès est proposée (voir `withTaxMeasure`)
+  useEffect(() => { if (step === 1) setA((s) => withTaxMeasure(s, hints.observedTax)); }, [step, hints.observedTax]);
   // chaque changement de question ramène en haut, focus sur « Étape X sur 8 » (pas au premier affichage)
   const here = useRef<HTMLParagraphElement>(null), firstStep = useRef(true);
   useEffect(() => { if (firstStep.current) { firstStep.current = false; return; } moveToTop(here.current); }, [step]);
@@ -157,6 +168,8 @@ export function CostWizard({ propertyId, propertyName, initial, hints, startAt, 
   const miss = missingEconomics(model);
   const channels = Object.keys(model.channels) as Channel[];
   const v = variablePerNight(a), fixed = fixedMonthly(a), nightsM = parseNum(a.nightsMonth);
+  const basis = contributionBasis(a);
+  const minCheck = miss.length === 0 && hints.minPriceCents !== null && hints.minPriceCents > 0 && channels.length > 0 ? minPriceCheck(model, hints.markups, hints.minPriceCents) : null;
   const monthly = hints.nightsSold !== null && hints.monthsCovered ? Math.round(hints.nightsSold / hints.monthsCovered) : null;
 
   const alive = useRef(true);
@@ -193,6 +206,12 @@ export function CostWizard({ propertyId, propertyName, initial, hints, startAt, 
   latest.current = save;
 
   const tax = touristTaxPct(a);
+  const taxByCh = touristTaxPctByChannel(a);
+  const taxObs = (["AIRBNB", "BOOKING"] as const).filter((c) => hints.observedTax?.[c]).map((c) => [c, hints.observedTax![c]] as [string, ObservedTouristTax]);
+  // canal sans aucune taxe alors que l'autre en a : taxe absente de l'API plutôt que vraiment nulle (alerte dédiée, pas d'écart affiché)
+  const untaxed = taxObs.filter(([, o]) => o.pct === 0).map(([c]) => c);
+  const taxGap = hints.observedTax?.AIRBNB && hints.observedTax?.BOOKING && untaxed.length !== 1 ? Math.abs(hints.observedTax.AIRBNB.pct - hints.observedTax.BOOKING.pct) : null;
+  const taxTooHigh = [a.taxAirbnb, a.taxBooking, a.taxPct].some((x) => (parseNum(x) ?? 0) >= 50);
   return (
     <Ctx.Provider value={{ a, set, prov, toggle, ines: hints.ines }}>
     {quitHref && <form id="funnel-form" hidden data-pending={pending ? "" : undefined} onSubmit={(e) => { e.preventDefault(); if (pending) return; setAsked("quit"); save(false, () => router.push(quitHref)); }} />}
@@ -221,15 +240,42 @@ export function CostWizard({ propertyId, propertyName, initial, hints, startAt, 
         </>)}
 
         {step === 1 && (<>
-          <Say>Le montant que votre logiciel de réservation me transmet est ce que paie le voyageur, taxe de séjour comprise. Or cette taxe est collectée puis reversée à la commune : ce n'est pas un revenu. Dites-moi quelle part elle représente, pour que je ne gonfle pas vos chiffres.</Say>
+          {taxObs.length ? (
+            <Say>Le montant que votre logiciel de réservation me transmet est ce que paie le voyageur, taxe de séjour comprise. Or cette taxe est collectée puis reversée à la commune : ce n'est pas un revenu. J'ai relu vos réservations SuperHote de l'année et mesuré sa part sur chaque plateforme. Le tarif de la commune est fixe, mais sa part varie selon les voyageurs : elle est due par adulte et par nuit, et plafonnée.</Say>
+          ) : (
+            <Say>Le montant que votre logiciel de réservation me transmet est ce que paie le voyageur, taxe de séjour comprise. Or cette taxe est collectée puis reversée à la commune : ce n'est pas un revenu. Dites-moi quelle part elle représente, pour que je ne gonfle pas vos chiffres.</Say>
+          )}
+          {taxObs.length > 0 && (
+            <div className="block block-faits" style={{ marginBottom: 14 }}>
+              <h3>Part de taxe de séjour mesurée</h3>
+              <dl>
+                {taxObs.map(([ch, o]) => <div key={ch}><dt>{CHANNEL_LABEL[ch as Channel] ?? ch} · {o.n} séjour{o.n > 1 ? "s" : ""}, du {frDate(o.from)} au {frDate(o.to)}</dt><dd>{fr(o.pct, 1)} %</dd></div>)}
+              </dl>
+            </div>
+          )}
+          {taxGap !== null && taxGap >= TOURIST_TAX_GAP_PTS && (
+            <div className="banner banner-attention" role="note" style={{ marginBottom: 10 }}><Icon name="alert" /><div><p className="banner-title">Airbnb et Booking.com n'appliquent pas la même part : {fr(taxGap, 1)} point{taxGap >= 1.95 ? "s" : ""} d'écart</p><p className="banner-body">La règle de la commune est la même partout : vérifiez le paramétrage de la taxe sur chaque plateforme (classement de l'annonce, taux). L'écart peut aussi venir de voyageurs différents (plus d'enfants, prix au plafond).</p></div></div>
+          )}
+          {untaxed.length === 1 && (
+            <div className="banner banner-attention" role="note" style={{ marginBottom: 10 }}><Icon name="alert" /><div><p className="banner-title">Aucune taxe de séjour lue sur {CHANNEL_LABEL[untaxed[0] as Channel] ?? untaxed[0]}</p><p className="banner-body">L'autre plateforme en a : vérifiez le paramétrage de la taxe sur {CHANNEL_LABEL[untaxed[0] as Channel] ?? untaxed[0]}, ou sa remontée par SuperHote. Je ne reprends pas ce 0 % : la plateforme prendra la part la plus haute.</p></div></div>
+          )}
+          {taxObs.filter(([, o]) => o.zeroTax > 0).map(([ch, o]) => (
+            <div key={`${ch}-zero`} className="banner banner-attention" role="note" style={{ marginBottom: 10 }}><Icon name="alert" /><div><p className="banner-title">{o.zeroTax} séjour{o.zeroTax > 1 ? "s" : ""} {CHANNEL_LABEL[ch as Channel] ?? ch} sans taxe de séjour</p><p className="banner-body">Taxe sans doute ajoutée dans SuperHote sans remonter par son API : {o.zeroTax > 1 ? "ils sont écartés" : "il est écarté"} de la mesure. À confirmer d'après le relevé, dans Validations{quitHref ? ", une fois le logement créé" : ""}.{!quitHref && <> <Link href={`/logements/${propertyId}/validations`}>Ouvrir Validations</Link></>}</p></div></div>
+          ))}
           <div className="options">
+            {(taxObs.length > 0 || a.taxMode === "channels" || a.taxMode === "max") && (<>
+              <Choice field="taxMode" value="channels" label="Un taux par plateforme (recommandé)" note="Chaque réservation garde la part de sa plateforme. Les réservations directes prennent la plus haute, par prudence." />
+              <Choice field="taxMode" value="max" label="Un seul taux, le plus prudent" note="La plus haute des deux parts, pour toutes les plateformes : votre revenu net sera un peu sous-estimé sur l'autre." />
+            </>)}
             <Choice field="taxMode" value="calc" label="Je la calcule avec mes statistiques" note="Dans SuperHote : Statistiques → Général, sur une année. Relevez « Taxes de séjour » et « Revenus bruts des réservations »." />
             <Choice field="taxMode" value="direct" label="Je connais le pourcentage" note="La part de la taxe dans le montant total payé par le voyageur." />
             <Choice field="taxMode" value="none" label="Aucune taxe de séjour n'est comprise dans mes montants" note="Je compte alors 0 % : c'est un zéro que vous déclarez." />
           </div>
+          {(a.taxMode === "channels" || a.taxMode === "max") && <div className="form-grid" style={{ marginTop: 14 }}><Field k="taxAirbnb" label="Part de taxe sur Airbnb" unit="%" suggest={taxSuggest(hints.observedTax?.AIRBNB)} /><Field k="taxBooking" label="Part de taxe sur Booking.com" unit="%" suggest={taxSuggest(hints.observedTax?.BOOKING)} /></div>}
           {a.taxMode === "calc" && <div className="form-grid" style={{ marginTop: 14 }}><Field k="taxYear" label="Taxes de séjour sur l'année" unit="€" /><Field k="grossYear" label="Revenus bruts des réservations sur la même année" unit="€" help="Le total payé par les voyageurs." /></div>}
           {a.taxMode === "direct" && <div className="form-grid" style={{ marginTop: 14 }}><Field k="taxPct" label="Part de la taxe de séjour" unit="% du montant" /></div>}
-          <p className="kpi-note">{tax === null ? "Sans réponse, je ne retire rien : votre revenu net affiché restera surestimé du montant de la taxe. Cette étape n'empêche pas de calculer les planchers." : <>Part retenue : <strong style={{ color: "var(--ink)" }}>{fr(tax, 1)} %</strong> du montant de chaque réservation, retirée du revenu et de la base des commissions estimées.</>}</p>
+          {taxTooHigh && <p className="help" role="alert" style={{ color: "var(--attention-ink)" }}>Une part de 50 % ou plus n'est pas plausible : elle serait ignorée. Vérifiez la valeur saisie.</p>}
+          <p className="kpi-note">{tax === null ? "Sans réponse, je ne retire rien : votre revenu net affiché restera surestimé du montant de la taxe. Cette étape n'empêche pas de calculer les planchers." : taxByCh && Object.keys(taxByCh).length ? <>Parts retenues : {(Object.entries(taxByCh) as [Channel, number][]).map(([c, v], i) => <span key={c}>{i ? " · " : ""}{CHANNEL_LABEL[c]} <strong style={{ color: "var(--ink)" }}>{fr(v, 1)} %</strong></span>)} · autres réservations <strong style={{ color: "var(--ink)" }}>{fr(tax, 1)} %</strong>. Quand SuperHote fournit la taxe d'une réservation, je retire la taxe réelle ; ces parts servent sinon.</> : <>Part retenue : <strong style={{ color: "var(--ink)" }}>{fr(tax, 1)} %</strong> du montant de chaque réservation, retirée du revenu et de la base des commissions estimées{a.taxMode === "max" ? ", sur toutes les plateformes" : ""}.</>}</p>
         </>)}
 
         {step === 2 && (<>
@@ -279,10 +325,11 @@ export function CostWizard({ propertyId, propertyName, initial, hints, startAt, 
             <button type="button" className="chip" aria-pressed={a.hardMode === "none"} onClick={() => setA((s) => ({ ...s, hardMode: "none", provisional: (s.provisional ?? []).filter((x) => x !== "hard") }))}>Couvrir les coûts de la nuit me suffit</button>
           </div>
           {a.hardMode === "none" ? (
-            <div className="banner banner-tech" role="status" style={{ marginTop: 14 }}><Icon name="info" /><div><p className="banner-title">Je compte 0 € de seuil de dérangement</p><p className="banner-body">C'est un zéro que vous déclarez, pas une valeur manquante. Le plancher absolu devient le prix qui couvre juste les coûts de la nuit (commission, ménage, linge, consommations). L'équipe pourra donc accepter une nuit qui ne vous laisse rien, après votre validation commentée sous le plancher stratégique. Vous pourrez fixer un seuil plus tard.</p></div></div>
+            <div className="banner banner-tech" role="status" style={{ marginTop: 14 }}><Icon name="info" /><div><p className="banner-title">Pas de seuil de dérangement : le plancher absolu reprend vos charges fixes</p><p className="banner-body">Sans seuil, le plancher absolu est le prix qui couvre les coûts de la nuit <strong>et</strong> sa part de vos charges fixes par nuit vendue (à renseigner à la question suivante). Il est donc égal au plancher stratégique : l'équipe ne propose jamais de prix en dessous, et l'auditeur y oppose son veto. Fixez un seuil plus haut si vous voulez une marge de sécurité.</p></div></div>
           ) : (
             <div className="form-grid" style={{ marginTop: 14 }}><Field k="hard" label="Seuil de dérangement" unit="€ par nuit" provKey="hard" /></div>
           )}
+          <p className="kpi-note" data-testid="hard-vs-fixed-note" style={{ marginTop: 10 }}>Ce seuil ne s&apos;ajoute pas à vos charges fixes (question suivante) : <strong style={{ color: "var(--ink)" }}>le plus élevé des deux</strong> fixe le plancher stratégique, c&apos;est-à-dire le prix sous lequel une validation commentée vous est demandée.{a.hardMode === "none" ? " Sans seuil, ce sont vos charges fixes qui fixent aussi le plancher absolu." : basis.hardCents !== null && basis.fixedPerNightCents !== null ? ` Aujourd'hui : ${fr(basis.hardCents / 100)} € de seuil contre ${fr(basis.fixedPerNightCents / 100)} € de charges fixes par nuit vendue.` : ""}</p>
         </>)}
 
         {step === 5 && (<>
@@ -297,7 +344,7 @@ export function CostWizard({ propertyId, propertyName, initial, hints, startAt, 
           <label className="pick" style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14, color: "var(--ink)", marginTop: 14, minHeight: 44, cursor: "pointer" }}><input type="checkbox" checked={a.rentCounted !== "no"} aria-describedby="rent-counted-h" onChange={(e) => set("rentCounted", e.target.checked ? "yes" : "no")} style={{ width: 16, height: 16, accentColor: "var(--blue-core)" }} />Compter mon loyer ou mon crédit dans les charges à couvrir</label>
           <p className="kpi-note" id="rent-counted-h" style={{ marginTop: 2 }}>{a.rentCounted === "no" ? "Décoché : le seuil de rentabilité ne couvre que les autres charges, vous ne récupérez pas votre mensualité ou votre loyer. Le plancher stratégique en tient compte : il sera plus bas." : "Coché : le seuil de rentabilité inclut votre mensualité ou votre loyer, c'est le vrai seuil à partir duquel vous ne perdez plus d'argent."}</p>
           <label className="pick" style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13, color: "var(--quiet)", marginTop: 10, cursor: "pointer" }}><input type="checkbox" checked={prov.includes("fixed")} onChange={() => toggle("fixed")} style={{ width: 16, height: 16, accentColor: "var(--blue-core)" }} />Ces charges sont des estimations provisoires</label>
-          <p className="kpi-note">{fixed === null ? "Aucune charge fixe indiquée pour l'instant." : !nightsM ? `Charges fixes : ${fr(fixed)} € par mois. Indiquez vos nuits vendues pour les répartir.` : <>Charges fixes : {fr(fixed)} € par mois, soit <strong style={{ color: "var(--ink)" }}>{fr(fixed / nightsM)} € à couvrir par nuit vendue</strong>. C'est le plancher stratégique : en dessous, une validation commentée vous est demandée.</>}</p>
+          <p className="kpi-note">{fixed === null ? "Aucune charge fixe indiquée pour l'instant." : !nightsM ? `Charges fixes : ${fr(fixed)} € par mois. Indiquez vos nuits vendues pour les répartir.` : <>Charges fixes : {fr(fixed)} € par mois, soit <strong style={{ color: "var(--ink)" }}>{fr(fixed / nightsM)} € à couvrir par nuit vendue</strong>.{basis.binding === "hard" ? <> Votre seuil de dérangement ({fr(basis.hardCents! / 100)} €) est plus élevé : c&apos;est lui qui fixe le plancher stratégique, ces charges ne le font pas monter.</> : basis.binding === "fixed" ? <> C&apos;est plus que votre seuil de dérangement ({fr(basis.hardCents! / 100)} €) : ce montant fixe le plancher stratégique, et en dessous une validation commentée vous est demandée.</> : <> C&apos;est la contribution que retient le plancher stratégique : en dessous, une validation commentée vous est demandée.</>}</>}</p>
 
         </>)}
 
@@ -316,7 +363,7 @@ export function CostWizard({ propertyId, propertyName, initial, hints, startAt, 
               <thead><tr><th scope="col">Canal</th><th scope="col" className="num">Séjour</th><th scope="col" className="num">Plancher absolu</th><th scope="col" className="num">Plancher stratégique</th></tr></thead>
               <tbody>{channels.flatMap((c) => [2, 7, 28].map((n) => <tr key={c + n}><th scope="row">{CHANNEL_LABEL[c]}</th><td className="num">{n} nuits</td><td className="num">{euro(hardFloorCents(model, c, n))}</td><td className="num">{euro(strategyFloorCents(model, c, n))}</td></tr>))}</tbody>
             </table></div>
-            <p className="kpi-note">Prix vendu minimal par nuit, après remises de la plateforme. Il baisse quand le séjour s'allonge, car le ménage se répartit sur plus de nuits.</p>
+            <p className="kpi-note">Prix affiché minimal par nuit (majoration SuperHote comprise, après remises de la plateforme). Il baisse quand le séjour s'allonge, car le ménage se répartit sur plus de nuits.</p>
             {fixed !== null && <BreakEven model={model} fixed={fixed} nightsM={nightsM} avgStay={hints.avgStay} rentCounted={a.rentCounted !== "no"} />}
             {prov.length > 0 && <div className="banner banner-tech" role="status" style={{ marginTop: 14 }}><Icon name="info" /><div><p className="banner-title">{model.provisional!.length} valeur{model.provisional!.length > 1 ? "s" : ""} provisoire{model.provisional!.length > 1 ? "s" : ""}</p><p className="banner-body">{model.provisional!.join(", ")}. La revue démarre quand même ; chaque dossier portera la mention « planchers provisoires » jusqu'à votre confirmation.</p></div></div>}
           </>)}
@@ -335,24 +382,27 @@ export function CostWizard({ propertyId, propertyName, initial, hints, startAt, 
       <aside className="evidence" aria-labelledby="live-h">
         <header><h3 id="live-h">Ce que ça donne</h3><p>Mis à jour à chaque réponse.</p></header>
         <div className="evidence-body">
-          {miss.length === 0 ? channels.map((c) => (
-            <div className="block block-faits" key={c} style={{ marginBottom: 10 }}>
+          {miss.length === 0 && <AmountLegend />}
+          {miss.length === 0 ? channels.map((c) => {
+            const pct = hints.markups?.[c];
+            const hardC = hardFloorCents(model, c, 2), stratC = strategyFloorCents(model, c, 2);
+            const pl = (cents: number) => { const r = priceLabsEquivalentCents(cents, pct); return r === null ? "majoration inconnue" : `${euro(r)} dans PriceLabs`; };
+            return (
+            <div className="block block-faits" key={c} data-testid={`panel-${c}`} style={{ marginBottom: 10 }}>
               <h3>{CHANNEL_LABEL[c]} · séjour de 2 nuits</h3>
               <dl>
-                <div><dt>Jamais en dessous de</dt><dd>{euro(hardFloorCents(model, c, 2))}</dd></div>
-                <div><dt>Validation commentée sous</dt><dd>{euro(strategyFloorCents(model, c, 2))}</dd></div>
+                <div><dt>Plancher absolu · jamais en dessous de<span className="kpi-note" style={{ display: "block", margin: 0 }}>{pl(hardC)}</span></dt><dd>{euro(hardC)} affiché</dd></div>
+                <div><dt>Plancher stratégique · validation commentée sous<span className="kpi-note" style={{ display: "block", margin: 0 }}>{stratC === hardC ? (a.hardMode === "none" ? "même prix : sans seuil de dérangement, vos charges fixes fixent aussi le plancher absolu" : "même prix : vos charges fixes ne montent pas au-dessus du seuil de dérangement") : pl(stratC)}</span></dt><dd>{euro(stratC)} affiché</dd></div>
               </dl>
-            </div>
-          )) : (
+              <FloorCalc model={model} channel={c} kind="hard" />
+            </div>);
+          }) : (
             <div className="block block-interpretations" style={{ marginBottom: 10 }}>
               <h3>Planchers pas encore calculables</h3>
               <p className="muted" style={{ margin: "6px 0 0" }}>Il manque : {miss.join(", ")}.</p>
             </div>
           )}
-          {miss.length === 0 && hints.minPriceCents !== null && channels.length > 0 && (() => {
-            const worst = Math.max(...channels.map((c) => hardFloorCents(model, c, 2)));
-            return <div className="block block-comparaisons" style={{ marginBottom: 10 }}><h3>Face à votre prix minimum PriceLabs</h3><p className="muted" style={{ margin: "6px 0 0" }}>Votre prix minimum est de {euro(hints.minPriceCents)}. {hints.minPriceCents >= worst ? `Il reste au-dessus de votre plancher absolu le plus haut (${euro(worst)}) avant remise de plateforme.` : `Il est en dessous de votre plancher absolu le plus haut (${euro(worst)}) : PriceLabs peut publier un prix que l'auditeur refusera.`}</p></div>;
-          })()}
+          {minCheck && hints.minPriceCents !== null && <MinPriceCard check={minCheck} minPriceCents={hints.minPriceCents} />}
           <div className="block" style={{ marginBottom: 0 }}>
             <h3>Vos réponses</h3>
             <dl>
@@ -360,6 +410,8 @@ export function CostWizard({ propertyId, propertyName, initial, hints, startAt, 
               <div><dt>Coût d'une nuit occupée</dt><dd>{v === null ? "inconnu" : fr(v) + " €"}</dd></div>
               <div><dt>Charges à couvrir par mois</dt><dd>{fixed !== null ? fr(fixed) + " €" : "inconnu"}</dd></div>
               <div><dt>Charges fixes par nuit vendue</dt><dd>{fixed !== null && nightsM ? fr(fixed / nightsM) + " €" : "inconnu"}</dd></div>
+              <div><dt>Seuil de dérangement</dt><dd>{basis.hardCents === null ? "inconnu" : euro(basis.hardCents)}</dd></div>
+              <div><dt>Retenu pour le plancher stratégique</dt><dd>{basis.binding === null ? "inconnu" : basis.binding === "fixed" ? "Charges fixes par nuit" : basis.binding === "hard" ? "Seuil de dérangement" : "Les deux, à égalité"}</dd></div>
               <div><dt>Valeurs provisoires</dt><dd>{prov.length}</dd></div>
             </dl>
           </div>

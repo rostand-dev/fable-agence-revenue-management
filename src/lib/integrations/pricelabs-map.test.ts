@@ -105,4 +105,10 @@ describe("PriceLabs → modèle interne", () => {
     expect(mapReservations([row], model)[0]).toMatchObject({ grossRoomCents: 93000, commissionCents: 9300 });
     expect(mapReservations([row], { ...model, touristTaxPct: null })[0].grossRoomCents).toBe(100000); // inconnue : rien n'est retiré
   });
+  it("taux de taxe par canal : chaque réservation prend la part de sa plateforme, les autres canaux le taux commun", () => {
+    const row = (ch: string) => ({ reservation_id: ch, check_in: "2026-03-01", check_out: "2026-03-03", booking_status: "booked", booked_date: "2026-02-01", rental_revenue: "NA", total_cost: "1000", no_of_days: 2, booking_channel: ch, ota_commission: "0.0" });
+    const model: any = { touristTaxPct: 5, touristTaxPctByChannel: { AIRBNB: 3, BOOKING: 5 }, channels: {} };
+    const [ab, bk, dir] = mapReservations([row("airbnb"), row("booking.com"), row("direct")], model);
+    expect([ab.grossRoomCents, bk.grossRoomCents, dir.grossRoomCents]).toEqual([97000, 95000, 95000]);
+  });
 });

@@ -4,7 +4,7 @@ import { recordAudit } from "../audit/log";
 import type { AuditType } from "../audit/types";
 import { listRentals } from "../integrations/superhote";
 import type { EconomicModel } from "../engine/types";
-import { observedCommission, observedPaymentFee } from "../integrations/superhote-map";
+import { observedCommission, observedPaymentFee, observedTouristTax } from "../integrations/superhote-map";
 import { addDays, todayISO } from "../dates";
 import { applyCalendarEffect, reconcileReservations, type ReconcileResult } from "./reservation-ingest";
 import { withTenant } from "@/db/tenant";
@@ -88,7 +88,7 @@ export async function syncSuperhote(tenantId: string, propertyId: string): Promi
       try { rec = await withTenant(tenantId, (tx) => reconcileReservations(tx, { tenantId, propertyId: p.id, model: p.economics as EconomicModel, reservations: snap.reservations, readAt: new Date(snap.at) })); }
       catch (e) { console.error("[superhote] réconciliation impossible :", e instanceof Error ? e.message : e); throw new SyncError("Les réservations lues n'ont pas pu être enregistrées (erreur technique). Rien n'a été modifié."); }
     }
-    const lastSync = snap?.ok ? { ok: true, at: snap.at, reservations: snap.reservations.filter((r) => !r.canceled).length, nights: snap.calendar.length, reservationsSource: "SUPERHOTE", observedCommission: observedCommission(snap.reservations), observedPaymentFee: observedPaymentFee(snap.reservations) } : { ok: false, at: snap?.at ?? new Date().toISOString(), error: snap && !snap.ok ? snap.error : "Lecture impossible." };
+    const lastSync = snap?.ok ? { ok: true, at: snap.at, reservations: snap.reservations.filter((r) => !r.canceled).length, nights: snap.calendar.length, reservationsSource: "SUPERHOTE", observedCommission: observedCommission(snap.reservations), observedPaymentFee: observedPaymentFee(snap.reservations), observedTouristTax: observedTouristTax(snap.reservations, todayISO(new Date(snap.at))) } : { ok: false, at: snap?.at ?? new Date().toISOString(), error: snap && !snap.ok ? snap.error : "Lecture impossible." };
     await db.update(properties).set({ superhote: { ...p.superhote, lastSync, ...(rec ? { lastReconcile: rec } : {}) } }).where(eq(properties.id, p.id));
     if (!lastSync.ok) throw new SyncError((lastSync as any).error);
   }
@@ -115,7 +115,7 @@ export async function refreshSuperhoteReservations(tenantId: string, propertyId:
     return { ok: false, error };
   }
   const { error: _e, ...kept } = prev;
-  const lastSync = { ...kept, ok: true, at: snap.at, reservations: snap.reservations.filter((r) => !r.canceled).length, nights: snap.calendar.length, reservationsSource: "SUPERHOTE", observedCommission: observedCommission(snap.reservations), observedPaymentFee: observedPaymentFee(snap.reservations) };
+  const lastSync = { ...kept, ok: true, at: snap.at, reservations: snap.reservations.filter((r) => !r.canceled).length, nights: snap.calendar.length, reservationsSource: "SUPERHOTE", observedCommission: observedCommission(snap.reservations), observedPaymentFee: observedPaymentFee(snap.reservations), observedTouristTax: observedTouristTax(snap.reservations, todayISO(new Date(snap.at))) };
   let outcome: { rec: ReconcileResult; patched: number };
   try {
     outcome = await withTenant(tenantId, async (tx) => {

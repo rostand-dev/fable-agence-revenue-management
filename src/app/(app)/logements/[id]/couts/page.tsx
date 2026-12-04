@@ -13,6 +13,7 @@ import { lastMonths, medianLos, monthlyKpis } from "@/lib/engine/metrics";
 import type { EconomicModel, Strategy } from "@/lib/engine/types";
 import { Reserved } from "@/components/Reserved";
 import { can } from "@/lib/rbac";
+import { channelMarkupsOf } from "@/lib/services/review";
 
 export const metadata = { title: "Coûts et seuils" };
 export default async function Couts({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ etape?: string }> }) {
@@ -40,7 +41,7 @@ export default async function Couts({ params, searchParams }: { params: Promise<
         <p>Huit écrans courts, une question concrète à la fois. {ines} en déduit vos planchers : le prix en dessous duquel l'équipe ne proposera jamais rien. Si vous ne savez pas, laissez vide ou donnez une estimation provisoire ; vos réponses sont enregistrées à chaque étape.</p>
       </div>
       <CostWizard propertyId={p.id} propertyName={p.name} startAt={step} initial={answersFromModel(p.economics as EconomicModel)}
-        hints={{ ines, observed: p.pricelabs?.lastSync?.observedCommission ?? {}, observedSh: p.superhote?.lastSync?.observedCommission ?? {}, observedFeeSh: p.superhote?.lastSync?.observedPaymentFee ?? null, nightsSold, monthsCovered: k.length || null, avgStay: medianLos(resas), minPriceCents: (p.strategy as Strategy)?.minPriceCents ?? null }} />
+        hints={{ ines, observed: p.pricelabs?.lastSync?.observedCommission ?? {}, observedSh: p.superhote?.lastSync?.observedCommission ?? {}, observedFeeSh: p.superhote?.lastSync?.observedPaymentFee ?? null, observedTax: p.superhote?.lastSync?.observedTouristTax ?? {}, nightsSold, monthsCovered: k.length || null, avgStay: medianLos(resas), minPriceCents: (p.strategy as Strategy)?.minPriceCents ?? null, markups: channelMarkupsOf(p.channelMarkups) }} />
     </Page>
   );
 }

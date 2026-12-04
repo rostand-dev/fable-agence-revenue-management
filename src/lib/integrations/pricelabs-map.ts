@@ -1,3 +1,4 @@
+import { taxPctFor } from "../engine/costs";
 import type { ISODate } from "../dates";
 import type { EconomicModel } from "../engine/types";
 
@@ -116,7 +117,9 @@ export function mapReservations(rows: any[], model: EconomicModel | null, overri
     const status: PlReservation["status"] = cancelled ? "CANCELLED" : st === "blocked" || gross <= 0 ? "BLOCKED" : raw === "INCONNU" && ov === "EXCLUDE" ? "DUPLICATE" : "CONFIRMED";
     const rate = model?.channels?.[channel as "AIRBNB" | "BOOKING"];
     const given = pos(r.ota_commission);
-    const tax = model?.touristTaxPct && model.touristTaxPct > 0 && model.touristTaxPct < 50 ? model.touristTaxPct : 0;
+    // part de taxe du canal de la réservation (choix « un taux par plateforme »), sinon le taux commun
+    const declared = taxPctFor(model, channel);
+    const tax = declared && declared > 0 && declared < 50 ? declared : 0;
     const grossCents = Math.round(gross * 100 * (1 - tax / 100));
     out.push({
       externalId: String(r.reservation_id), channel, checkIn: String(r.check_in).slice(0, 10), checkOut: String(r.check_out).slice(0, 10),

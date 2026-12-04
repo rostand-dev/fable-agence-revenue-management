@@ -54,7 +54,7 @@
 *, *::before, *::after { box-sizing: border-box; }
 
 /* Toute cible d'ancre s'arrête sous les bandes collantes plutôt que derrière. */
-:target, [id] { scroll-margin-top: calc(var(--topbar-h, 0px) + var(--nav-h, 0px) + var(--crumbs-h, 0px) + 20px); }
+:target, [id] { scroll-margin-top: calc(var(--topbar-h, 0px) + var(--nav-h, 0px) + var(--crumbs-h, 0px) + var(--jobs-h, 0px) + 20px); }
 
 [data-icon] { display: inline-flex; align-items: center; flex: none; }
 
@@ -941,7 +941,7 @@ td .vq, th .vq { font-size: 12.5px; }
 /* --- sélecteur persistant + en-tête d'identité --- */
 .persistent-select {
   position: sticky;
-  top: calc(var(--topbar-h, 0px) + var(--nav-h, 0px) + var(--crumbs-h, 0px));
+  top: calc(var(--topbar-h, 0px) + var(--nav-h, 0px) + var(--crumbs-h, 0px) + var(--jobs-h, 0px));
   z-index: 14;
   display: flex;
   align-items: center;
@@ -1139,7 +1139,7 @@ td .vq, th .vq { font-size: 12.5px; }
 
 .evidence {
   position: sticky;
-  top: calc(var(--topbar-h, 0px) + var(--nav-h, 0px) + var(--crumbs-h, 0px) + 16px);
+  top: calc(var(--topbar-h, 0px) + var(--nav-h, 0px) + var(--crumbs-h, 0px) + var(--jobs-h, 0px) + 16px);
   border: 1px solid var(--line);
   border-radius: var(--r-md);
   background: var(--surface);

@@ -29,7 +29,7 @@ Revenu d'hébergement après remise de l'hôte, avant commission et frais de pai
 Signe : Plancher à 0 si ménage + taxe dépassent le total.
 
 - Réserve : Réservation reprise d'un relevé Booking.com, ou ajoutée d'après lui quand la source ne la transmet pas (origine `STATEMENT`), après confirmation (`amounts_from_statement`) : montant du relevé − taxe de séjour confirmée, ménage COMPRIS (le relevé ne le détaille pas) ; commission, frais de paiement et taxe de séjour sont alors ceux du relevé ou saisis.
-- Réserve : Taxe et ménage ne sont exclus que si SuperHote fournit la ligne `city_tax` / `cleaning_fee` : une ligne absente est comptée 0, et le brut les contient alors (superhote-reservations.ts, `?? 0`).
+- Réserve : Taxe et ménage ne sont exclus que si SuperHote fournit la ligne `city_tax` / `cleaning_fee` : une ligne de ménage absente est comptée 0. Taxe inconnue (`city_tax_cents` null) : retirée à la part déclarée pour le canal si le propriétaire a choisi un taux par plateforme (`touristTaxPctByChannel`), sinon le brut la contient (superhote-reservations.ts).
 - Réserve : Chemin de repli PriceLabs : `rental_revenue` sinon `total_cost`, dont la taxe de séjour n'est retirée que si le propriétaire a déclaré une part (`touristTaxPct`, entre 0 et 50 % exclus) ; le ménage n'y est pas retiré, et PriceLabs arrondit à l'euro.
 - Réserve : L'écran du logement affiche « hors ménage et taxes de séjour » pour la démo mais « montant total des réservations, net de commissions » pour les données réelles : le second libellé ne correspond pas à la définition ci-dessus.
 
@@ -328,6 +328,7 @@ Prix médian réservé du voisinage PriceLabs (`Median Booked Price`), sinon 50e
 | Contribution visée par nuit vendue | `targetContributionPerNightCents` | Propriétaire / Calcul | calculé | — | **inconnu** | — | — | — | ≥ 0 | à confirmer |
 | Réponses brutes du parcours « Coûts et seuils » | `CostAnswers` | Propriétaire | déclaré | — | **inconnu** | — | — | — | ≥ 0 | à confirmer |
 | Part de taxe de séjour dans le total des réservations | `touristTaxPct` | Propriétaire | déclaré | inclus | — | — | — | — | ≥ 0 | établi |
+| Part de taxe de séjour par canal | `touristTaxPctByChannel` | Propriétaire | déclaré | inclus | — | — | — | — | ≥ 0 | établi |
 | Charges fixes du mois (seuil de rentabilité) | `fixedMonthlyCents`, `fixedCents` | Propriétaire / Calcul | calculé | — | **inconnu** | — | — | — | ≥ 0 | à confirmer |
 
 ### Frais de ménage facturés (réglage)
@@ -368,7 +369,7 @@ Coût du linge par séjour. 0 si le linge est compris dans le ménage.
 
 `economics.hard_contribution` · properties.economics.hardContributionPerNightCents
 
-Contribution minimale absolue par nuit : sous ce seuil, l'auditeur oppose un veto.
+Contribution minimale absolue par nuit : sous ce seuil, l'auditeur oppose un veto. Si le propriétaire déclare ne pas avoir de seuil (« couvrir les coûts de la nuit me suffit »), la valeur est reprise des charges fixes par nuit vendue (le plus bas entre la base et les saisons).
 
 `null` = inconnu.
 
@@ -404,11 +405,23 @@ Unité : euros (pas des centimes).
 
 `economics.tourist_tax_pct` · properties.economics.touristTaxPct (pourcentage, pas un montant)
 
-Pourcentage retiré du total des réservations PriceLabs pour obtenir l'hébergement brut. Sans objet pour SuperHote, qui fournit la taxe par réservation.
+Pourcentage retiré du total des réservations PriceLabs pour obtenir l'hébergement brut. Pour SuperHote, qui fournit la taxe par réservation, ne sert qu'en repli quand la taxe d'une réservation est inconnue, et seulement avec des taux par canal.
 
 `null` = inconnu.
 
 - Réserve : Appliqué seulement entre 0 et 50 % exclus.
+- Réserve : Avec des taux par canal (`touristTaxPctByChannel`), vaut le plus haut d'entre eux et s'applique aux canaux sans taux propre (direct, inconnu).
+
+### Part de taxe de séjour par canal
+
+`economics.tourist_tax_pct_by_channel` · properties.economics.touristTaxPctByChannel (pourcentages par canal, pas des montants)
+
+Part de taxe de séjour dans le montant payé, propre à Airbnb et à Booking.com, proposée par Inès d'après les réservations SuperHote de l'année (Σ taxe ÷ Σ total_price) puis validée par le propriétaire. Retirée en repli : réservations PriceLabs, et réservations SuperHote dont la taxe est inconnue ; la taxe réelle d'une réservation reste prioritaire.
+
+`null` = inconnu.
+
+- Réserve : Appliqué seulement entre 0 et 50 % exclus.
+- Réserve : Le tarif de la commune est fixe, mais sa part varie d'un séjour à l'autre (par adulte et par nuit, mineurs exonérés, plafond, ménage hors assiette) : c'est une moyenne.
 
 ### Charges fixes du mois (seuil de rentabilité)
 
@@ -424,6 +437,8 @@ Somme des charges mensuelles saisies : loyer ou mensualité de crédit (comptée
 |---|---|---|---|---|---|---|---|---|---|---|
 | Coût de séjour non récupéré | `unrecoveredStayCostCents` | Calcul | calculé | — | **inconnu** | inclus | exclu | exclu | signé | à confirmer |
 | Plancher brut par nuit (dur, stratégique) | `floorGrossNightlyCents`, `hardFloorCents`, `strategyFloorCents`, `hardCents`, `strategyCents` | Calcul | calculé | exclu | **inconnu** | exclu | inclus | inclus | ≥ 0 | à confirmer |
+| Plancher : prix affiché, équivalent PriceLabs et minimum majoré | `displayedCents`, `priceLabsFloorCents`, `priceLabsEquivalentCents`, `priceLabsFromFactorCents`, `markedUpCents`, `floorCents`, `advisedCents` | Calcul | calculé | exclu | **inconnu** | exclu | inclus | inclus | ≥ 0 | à confirmer |
+| Plancher : lignes du calcul « Voir le calcul » | `stayCostPerNightCents`, `nightlyCostCents`, `fixedPerNightCents`, `marginCents` | Calcul | calculé | exclu | **inconnu** | inclus | exclu | exclu | signé | à confirmer |
 | Prix minimal du seuil de rentabilité (prix brut par nuit) | `breakEvenPriceCents`, `grossNightlyCents` | Calcul | calculé | exclu | **inconnu** | exclu | inclus | inclus | ≥ 0 | à confirmer |
 | Prix vendu par nuit (simulation) | `soldNightlyCents`, `publishedNightlyCents`, `soldAtMinCents` | PriceLabs / Calcul | calculé | **inconnu** | **inconnu** | **inconnu** | inclus | inclus | ≥ 0 | à confirmer |
 | Revenu net d'hébergement (simulation) | `netRoomCents` | Calcul | calculé | exclu | **inconnu** | exclu | exclu | exclu | ≥ 0 | à confirmer |
@@ -447,6 +462,26 @@ Signe : Négatif = le ménage dégage une marge.
 Prix de vente minimal par nuit (hébergement, avant commission) pour atteindre la contribution visée sur un séjour de n nuits, formule du blueprint §8.3. Arrondi à l'unité supérieure.
 
 - Réserve : Comparable à un prix d'hébergement brut, pas au prix catalogue PriceLabs tant que ses inclusions restent inconnues.
+
+### Plancher : prix affiché, équivalent PriceLabs et minimum majoré
+
+`floor.displayed_vs_pricelabs` · economics.ts · floorBreakdown · minPriceCheck · priceLabsEquivalentCents (arithmétique de PB-13, signals.ts ; le wizard compare sur un séjour de 2 nuits)
+
+Un plancher exprimé en prix affiché au voyageur (majoration SuperHote comprise, hors ménage et taxe, avant promotions), et le même prix côté PriceLabs : prix affiché ÷ (1 + majoration), arrondi à l'euro supérieur. Le minimum PriceLabs est comparé aux planchers après majoration par canal ; une majoration inconnue n'est jamais prise pour 0 %. `advisedCents` est le plus haut des planchers PriceLabs.
+
+`null` = inconnu.
+
+- Réserve : Nul quand la majoration du canal est inconnue : le canal est alors non comparable.
+
+### Plancher : lignes du calcul « Voir le calcul »
+
+`floor.breakdown_lines` · economics.ts · floorBreakdown ; costs.ts · contributionBasis
+
+Lignes qui détaillent le passage du prix affiché au net par nuit : part du ménage et du linge non récupérée par les frais facturés, ramenée à la nuit (négative si le ménage dégage une marge) ; coût d'une nuit occupée ; charges fixes par nuit vendue ; écart entre charges fixes par nuit et seuil de dérangement (le plus élevé des deux fixe le plancher stratégique).
+
+`null` = inconnu.
+
+- Réserve : Réponses du propriétaire : valeurs provisoires possibles.
 
 ### Prix minimal du seuil de rentabilité (prix brut par nuit)
 
@@ -712,7 +747,7 @@ Signe : Positif = le montant de gauche dépasse celui de droite.
 
 ## À confirmer
 
-55 montants sur 61 ont au moins une inclusion non établie. Aucune valeur n'est supposée : tant qu'ils restent inconnus, toute décision qui en dépend devra demander une validation humaine (US-003, pas encore implémenté).
+57 montants sur 64 ont au moins une inclusion non établie. Aucune valeur n'est supposée : tant qu'ils restent inconnus, toute décision qui en dépend devra demander une validation humaine (US-003, pas encore implémenté).
 
 - TVA : SuperHote ne dit pas si `total_price` est TTC. Lire `vat_rate` des lignes `price_details` sur des réservations réelles. — `reservation.gross_room`
 - TVA sur le ménage : lire `vat_rate` de la ligne `cleaning_fee` sur des réservations réelles. — `reservation.cleaning`
@@ -724,7 +759,7 @@ Signe : Positif = le montant de gauche dépasse celui de droite.
 - Taxe, TVA, ménage : non précisés par SuperHote. Comparer à ce qu'affiche chaque canal pour la même nuit. — `superhote.calendar_price`
 - La documentation PriceLabs (Customer API) ne dit pas si les prix incluent taxe de séjour, TVA ou ménage. À lever par un cas concret : comparer le prix d'une nuit à ce que voit le voyageur sur le canal. — `price.engine`, `price.recommended`, `price.sent`, `price.published_estimate`, `price.shown_in_calendar`, `price.published_actual`, `price.night_in_action`, `strategy.base_price`, `strategy.min_price`, `strategy.max_price`, `price.display_euros`, `price.shown_night`, `sim.sold_nightly`, `kpi.avg_free_price`
 - Taxes, TVA et ménage non précisés par PriceLabs pour les données de voisinage. — `market.adr`
-- Préciser dans le parcours « Coûts et seuils » si les montants saisis s'entendent TTC ou HT. — `economics.cleaning_fee_charged`, `economics.cleaning_cost`, `economics.linen_cost`, `economics.nightly_variable_cost`, `economics.hard_contribution`, `economics.strategy_contribution`, `economics.target_contribution`, `economics.answers`, `floor.unrecovered_stay_cost`, `economics.fixed_monthly`, `floor.gross_nightly`, `floor.break_even`, `sim.contribution`, `sim.expected_delta`, `sim.incremental`
+- Préciser dans le parcours « Coûts et seuils » si les montants saisis s'entendent TTC ou HT. — `economics.cleaning_fee_charged`, `economics.cleaning_cost`, `economics.linen_cost`, `economics.nightly_variable_cost`, `economics.hard_contribution`, `economics.strategy_contribution`, `economics.target_contribution`, `economics.answers`, `floor.unrecovered_stay_cost`, `economics.fixed_monthly`, `floor.gross_nightly`, `floor.displayed_vs_pricelabs`, `floor.breakdown_lines`, `floor.break_even`, `sim.contribution`, `sim.expected_delta`, `sim.incremental`
 - Selon le type de ligne, le montant est ou non TTC : à lire avec `vat_rate` sur des réservations réelles. — `superhote.fee_line`
 - Hérite de la TVA du prix publié en entrée de la cascade (voir `price.engine`). — `sim.net_room`
 - Fixer une inclusion par clé d'étape (`published`, `promo`, `gross`, `commission`, `fee`, `net`, `stay`, `variable`, `contribution`) si ce montant doit être consommé automatiquement. — `sim.waterfall_step`

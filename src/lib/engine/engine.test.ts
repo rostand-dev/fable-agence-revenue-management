@@ -253,9 +253,9 @@ describe("charges du mois et seuil de rentabilité", () => {
     expect(() => breakEvenPriceCents(m, "AIRBNB", 2, 0, 60000)).toThrow();
     expect(modelFromAnswers({ ...a, linenMode: "service", linenCost: "10" }).nightlyVariableCostCents).toBe(0); // linge et coût par nuit restent indépendants
   });
-  it("« couvrir les coûts de la nuit me suffit » est un seuil de dérangement à 0, déclaré", () => {
+  it("« couvrir les coûts de la nuit me suffit » : sans seuil, le plancher absolu reprend les charges fixes par nuit vendue", () => {
     const m = modelFromAnswers({ ...a, hard: "30", hardMode: "none", provisional: ["hard"] });
-    expect(m.hardContributionPerNightCents).toBe(0);                 // la valeur saisie est ignorée
+    expect(m.hardContributionPerNightCents).toBe(3000);              // la valeur saisie est ignorée : 600 € ÷ 20 nuits, comme le plancher stratégique
     expect(m.provisional).toEqual([]);
     expect(m.strategyContributionPerNightCents).toBe(3000);          // 600 € ÷ 20 nuits, plus de plancher de dérangement
     expect(missingEconomics(m)).toHaveLength(0);

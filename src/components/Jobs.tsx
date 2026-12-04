@@ -1,6 +1,6 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { isActive, type JobView } from "@/lib/jobs/types";
 import { announce, toast } from "@/lib/toasts";
 import { Icon } from "./Icon";
@@ -76,9 +76,20 @@ export function JobsProvider({ initial, pollMs, children }: { initial: JobView[]
 /** Panneau de progression : une carte par tâche active, avec ses étapes. On peut quitter la page, la fin est annoncée où que l'on soit. */
 export function JobsPanel() {
   const jobs = useJobs();
-  if (jobs.length === 0) return null;
+  const box = useRef<HTMLElement>(null), shown = jobs.length > 0;
+  // la hauteur réelle du bandeau est publiée (--jobs-h) : les éléments collants de la page se placent sous lui, comme sous la barre de titre
+  useLayoutEffect(() => {
+    const el = box.current, root = document.documentElement;
+    if (!el) return;
+    const sync = () => root.style.setProperty("--jobs-h", `${el.offsetHeight}px`);
+    sync();
+    const ro = new ResizeObserver(sync);
+    ro.observe(el);
+    return () => { ro.disconnect(); root.style.setProperty("--jobs-h", "0px"); };
+  }, [shown]);
+  if (!shown) return null;
   return (
-    <aside className="jobs-panel" aria-label="Tâches en arrière-plan" data-testid="taches-panneau">
+    <aside ref={box} className="jobs-panel" aria-label="Tâches en arrière-plan" data-testid="taches-panneau">
       {jobs.map((j) => <JobCard key={j.id} job={j} />)}
     </aside>
   );
