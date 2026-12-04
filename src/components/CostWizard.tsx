@@ -3,13 +3,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState, useTransition } from "react";
 import { saveCostsAction } from "@/app/actions/costs";
-import { fixedMonthly, modelFromAnswers, parseNum, touristTaxPct, touristTaxPctByChannel, variablePerNight, withTaxMeasure, type CostAnswers } from "@/lib/engine/costs";
-import { breakEvenNights, breakEvenPriceCents, hardFloorCents, missingEconomics, NIGHTS_PER_MONTH, strategyFloorCents } from "@/lib/engine/economics";
+import { contributionBasis, fixedMonthly, modelFromAnswers, parseNum, touristTaxPct, touristTaxPctByChannel, variablePerNight, withTaxMeasure, type CostAnswers } from "@/lib/engine/costs";
+import { breakEvenNights, breakEvenPriceCents, hardFloorCents, minPriceCheck, priceLabsEquivalentCents, missingEconomics, NIGHTS_PER_MONTH, strategyFloorCents } from "@/lib/engine/economics";
 import { CHANNEL_LABEL, type Channel, type EconomicModel } from "@/lib/engine/types";
 import { euro } from "@/lib/format";
 import { TOURIST_TAX_GAP_PTS, type ObservedCommission, type ObservedTouristTax } from "@/lib/integrations/superhote-map";
 import { Avatar } from "./Avatar";
 import { Icon } from "./Icon";
+import { AmountLegend, FloorCalc, MinPriceCard } from "./FloorViews";
 import { useDelayed, useFocusBack } from "./pending";
 import { moveToTop } from "./StepTop";
 import { navActive } from "@/lib/nav-progress";
@@ -30,6 +31,8 @@ export type CostHints = {
   observedTax?: Record<string, ObservedTouristTax>;
   nightsSold: number | null; monthsCovered: number | null; avgStay: number | null;
   minPriceCents: number | null;
+  /** Majoration SuperHote par canal, en % (null = inconnue). Sert à convertir un prix affiché en prix PriceLabs. */
+  markups?: Partial<Record<Channel, number | null>>;
 };
 const STEPS = ["Commissions", "Taxe de séjour", "Ménage et linge", "Coût d'une nuit", "Dérangement", "Charges fixes", "Objectif", "Résultat"];
 const LAST = STEPS.length - 1;
@@ -165,6 +168,8 @@ export function CostWizard({ propertyId, propertyName, initial, hints, startAt, 
   const miss = missingEconomics(model);
   const channels = Object.keys(model.channels) as Channel[];
   const v = variablePerNight(a), fixed = fixedMonthly(a), nightsM = parseNum(a.nightsMonth);
+  const basis = contributionBasis(a);
+  const minCheck = miss.length === 0 && hints.minPriceCents !== null && channels.length > 0 ? minPriceCheck(model, hints.markups, hints.minPriceCents) : null;
   const monthly = hints.nightsSold !== null && hints.monthsCovered ? Math.round(hints.nightsSold / hints.monthsCovered) : null;
 
   const alive = useRef(true);
@@ -324,6 +329,7 @@ export function CostWizard({ propertyId, propertyName, initial, hints, startAt, 
           ) : (
             <div className="form-grid" style={{ marginTop: 14 }}><Field k="hard" label="Seuil de dérangement" unit="€ par nuit" provKey="hard" /></div>
           )}
+          <p className="kpi-note" data-testid="hard-vs-fixed-note" style={{ marginTop: 10 }}>Ce seuil ne s&apos;ajoute pas à vos charges fixes (question suivante) : <strong style={{ color: "var(--ink)" }}>le plus élevé des deux</strong> fixe le plancher stratégique, c&apos;est-à-dire le prix sous lequel une validation commentée vous est demandée.{basis.hardCents !== null && basis.fixedPerNightCents !== null ? ` Aujourd'hui : ${fr(basis.hardCents / 100)} € de seuil contre ${fr(basis.fixedPerNightCents / 100)} € de charges fixes par nuit vendue.` : ""}</p>
         </>)}
 
         {step === 5 && (<>
@@ -338,7 +344,7 @@ export function CostWizard({ propertyId, propertyName, initial, hints, startAt, 
           <label className="pick" style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14, color: "var(--ink)", marginTop: 14, minHeight: 44, cursor: "pointer" }}><input type="checkbox" checked={a.rentCounted !== "no"} aria-describedby="rent-counted-h" onChange={(e) => set("rentCounted", e.target.checked ? "yes" : "no")} style={{ width: 16, height: 16, accentColor: "var(--blue-core)" }} />Compter mon loyer ou mon crédit dans les charges à couvrir</label>
           <p className="kpi-note" id="rent-counted-h" style={{ marginTop: 2 }}>{a.rentCounted === "no" ? "Décoché : le seuil de rentabilité ne couvre que les autres charges, vous ne récupérez pas votre mensualité ou votre loyer. Le plancher stratégique en tient compte : il sera plus bas." : "Coché : le seuil de rentabilité inclut votre mensualité ou votre loyer, c'est le vrai seuil à partir duquel vous ne perdez plus d'argent."}</p>
           <label className="pick" style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13, color: "var(--quiet)", marginTop: 10, cursor: "pointer" }}><input type="checkbox" checked={prov.includes("fixed")} onChange={() => toggle("fixed")} style={{ width: 16, height: 16, accentColor: "var(--blue-core)" }} />Ces charges sont des estimations provisoires</label>
-          <p className="kpi-note">{fixed === null ? "Aucune charge fixe indiquée pour l'instant." : !nightsM ? `Charges fixes : ${fr(fixed)} € par mois. Indiquez vos nuits vendues pour les répartir.` : <>Charges fixes : {fr(fixed)} € par mois, soit <strong style={{ color: "var(--ink)" }}>{fr(fixed / nightsM)} € à couvrir par nuit vendue</strong>. C'est le plancher stratégique : en dessous, une validation commentée vous est demandée.</>}</p>
+          <p className="kpi-note">{fixed === null ? "Aucune charge fixe indiquée pour l'instant." : !nightsM ? `Charges fixes : ${fr(fixed)} € par mois. Indiquez vos nuits vendues pour les répartir.` : <>Charges fixes : {fr(fixed)} € par mois, soit <strong style={{ color: "var(--ink)" }}>{fr(fixed / nightsM)} € à couvrir par nuit vendue</strong>.{basis.binding === "hard" ? <> Votre seuil de dérangement ({fr(basis.hardCents! / 100)} €) est plus élevé : c&apos;est lui qui fixe le plancher stratégique, ces charges ne le font pas monter.</> : basis.binding === "fixed" ? <> C&apos;est plus que votre seuil de dérangement ({fr(basis.hardCents! / 100)} €) : ce montant fixe le plancher stratégique, et en dessous une validation commentée vous est demandée.</> : <> C&apos;est la contribution que retient le plancher stratégique : en dessous, une validation commentée vous est demandée.</>}</>}</p>
 
         </>)}
 
@@ -357,7 +363,7 @@ export function CostWizard({ propertyId, propertyName, initial, hints, startAt, 
               <thead><tr><th scope="col">Canal</th><th scope="col" className="num">Séjour</th><th scope="col" className="num">Plancher absolu</th><th scope="col" className="num">Plancher stratégique</th></tr></thead>
               <tbody>{channels.flatMap((c) => [2, 7, 28].map((n) => <tr key={c + n}><th scope="row">{CHANNEL_LABEL[c]}</th><td className="num">{n} nuits</td><td className="num">{euro(hardFloorCents(model, c, n))}</td><td className="num">{euro(strategyFloorCents(model, c, n))}</td></tr>))}</tbody>
             </table></div>
-            <p className="kpi-note">Prix vendu minimal par nuit, après remises de la plateforme. Il baisse quand le séjour s'allonge, car le ménage se répartit sur plus de nuits.</p>
+            <p className="kpi-note">Prix affiché minimal par nuit (majoration SuperHote comprise, après remises de la plateforme). Il baisse quand le séjour s'allonge, car le ménage se répartit sur plus de nuits.</p>
             {fixed !== null && <BreakEven model={model} fixed={fixed} nightsM={nightsM} avgStay={hints.avgStay} rentCounted={a.rentCounted !== "no"} />}
             {prov.length > 0 && <div className="banner banner-tech" role="status" style={{ marginTop: 14 }}><Icon name="info" /><div><p className="banner-title">{model.provisional!.length} valeur{model.provisional!.length > 1 ? "s" : ""} provisoire{model.provisional!.length > 1 ? "s" : ""}</p><p className="banner-body">{model.provisional!.join(", ")}. La revue démarre quand même ; chaque dossier portera la mention « planchers provisoires » jusqu'à votre confirmation.</p></div></div>}
           </>)}
@@ -376,24 +382,27 @@ export function CostWizard({ propertyId, propertyName, initial, hints, startAt, 
       <aside className="evidence" aria-labelledby="live-h">
         <header><h3 id="live-h">Ce que ça donne</h3><p>Mis à jour à chaque réponse.</p></header>
         <div className="evidence-body">
-          {miss.length === 0 ? channels.map((c) => (
-            <div className="block block-faits" key={c} style={{ marginBottom: 10 }}>
+          {miss.length === 0 && <AmountLegend />}
+          {miss.length === 0 ? channels.map((c) => {
+            const pct = hints.markups?.[c];
+            const hardC = hardFloorCents(model, c, 2), stratC = strategyFloorCents(model, c, 2);
+            const pl = (cents: number) => { const r = priceLabsEquivalentCents(cents, pct); return r === null ? "majoration inconnue" : `${euro(r)} dans PriceLabs`; };
+            return (
+            <div className="block block-faits" key={c} data-testid={`panel-${c}`} style={{ marginBottom: 10 }}>
               <h3>{CHANNEL_LABEL[c]} · séjour de 2 nuits</h3>
               <dl>
-                <div><dt>Jamais en dessous de</dt><dd>{euro(hardFloorCents(model, c, 2))}</dd></div>
-                <div><dt>Validation commentée sous</dt><dd>{euro(strategyFloorCents(model, c, 2))}</dd></div>
+                <div><dt>Jamais en dessous de<span className="kpi-note" style={{ display: "block", margin: 0 }}>{pl(hardC)}</span></dt><dd>{euro(hardC)} affiché</dd></div>
+                <div><dt>Validation commentée sous<span className="kpi-note" style={{ display: "block", margin: 0 }}>{stratC === hardC ? "même prix : vos charges fixes ne montent pas au-dessus du seuil de dérangement" : pl(stratC)}</span></dt><dd>{euro(stratC)} affiché</dd></div>
               </dl>
-            </div>
-          )) : (
+              <FloorCalc model={model} channel={c} kind="hard" />
+            </div>);
+          }) : (
             <div className="block block-interpretations" style={{ marginBottom: 10 }}>
               <h3>Planchers pas encore calculables</h3>
               <p className="muted" style={{ margin: "6px 0 0" }}>Il manque : {miss.join(", ")}.</p>
             </div>
           )}
-          {miss.length === 0 && hints.minPriceCents !== null && channels.length > 0 && (() => {
-            const worst = Math.max(...channels.map((c) => hardFloorCents(model, c, 2)));
-            return <div className="block block-comparaisons" style={{ marginBottom: 10 }}><h3>Face à votre prix minimum PriceLabs</h3><p className="muted" style={{ margin: "6px 0 0" }}>Votre prix minimum est de {euro(hints.minPriceCents)}. {hints.minPriceCents >= worst ? `Il reste au-dessus de votre plancher absolu le plus haut (${euro(worst)}) avant remise de plateforme.` : `Il est en dessous de votre plancher absolu le plus haut (${euro(worst)}) : PriceLabs peut publier un prix que l'auditeur refusera.`}</p></div>;
-          })()}
+          {minCheck && hints.minPriceCents !== null && <MinPriceCard check={minCheck} minPriceCents={hints.minPriceCents} />}
           <div className="block" style={{ marginBottom: 0 }}>
             <h3>Vos réponses</h3>
             <dl>
@@ -401,6 +410,8 @@ export function CostWizard({ propertyId, propertyName, initial, hints, startAt, 
               <div><dt>Coût d'une nuit occupée</dt><dd>{v === null ? "inconnu" : fr(v) + " €"}</dd></div>
               <div><dt>Charges à couvrir par mois</dt><dd>{fixed !== null ? fr(fixed) + " €" : "inconnu"}</dd></div>
               <div><dt>Charges fixes par nuit vendue</dt><dd>{fixed !== null && nightsM ? fr(fixed / nightsM) + " €" : "inconnu"}</dd></div>
+              <div><dt>Seuil de dérangement</dt><dd>{basis.hardCents === null ? "inconnu" : euro(basis.hardCents)}</dd></div>
+              <div><dt>Retenu pour le plancher stratégique</dt><dd>{basis.binding === null ? "inconnu" : basis.binding === "fixed" ? "Charges fixes par nuit" : basis.binding === "hard" ? "Seuil de dérangement" : "Les deux, à égalité"}</dd></div>
               <div><dt>Valeurs provisoires</dt><dd>{prov.length}</dd></div>
             </dl>
           </div>

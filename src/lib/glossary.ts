@@ -340,14 +340,14 @@ export const GLOSSARY: GlossaryEntry[] = [
   },
   {
     id: "plancher-absolu", term: "Plancher absolu", aka: ["Seuil de dérangement", "Contribution minimale absolue"], category: "garde",
-    plain: "Le prix minimal en dessous duquel vous ne voulez pas accueillir quelqu'un, car la nuit ne couvre même pas ses coûts et le dérangement. L'agence ne propose jamais d'action sous ce prix, et l'auditeur y oppose son veto.",
+    plain: "Le prix minimal en dessous duquel vous ne voulez pas accueillir quelqu'un, car la nuit ne couvre même pas ses coûts et le dérangement. Il s'exprime en prix affiché au voyageur (majoration SuperHote comprise) ; dans PriceLabs, le même prix est plus bas. L'agence ne propose jamais d'action sous ce prix, et l'auditeur y oppose son veto.",
     example: "Si votre seuil est de 30 € de contribution par nuit, le plancher absolu est le prix vendu qui laisse 30 € après commission, ménage et coûts variables. En dessous, vous perdriez de l'argent à accueillir.",
     seeIn: { label: "Fiche d'un logement, onglet Économie", href: "/logements" },
     related: ["plancher-strategique", "veto", "contribution"],
   },
   {
     id: "plancher-strategique", term: "Plancher stratégique", aka: ["Couverture des charges fixes", "Contribution de sécurité"], category: "garde",
-    plain: "Le prix qui, en plus des coûts de la nuit, couvre sa part de vos charges fixes. Entre le plancher absolu et le plancher stratégique, descendre le prix est possible mais demande votre validation commentée.",
+    plain: "Le prix qui, en plus des coûts de la nuit, couvre sa part de vos charges fixes. Si votre seuil de dérangement est plus élevé que cette part de charges fixes, c'est lui qui fixe le plancher stratégique : les deux ne s'additionnent pas. Entre le plancher absolu et le plancher stratégique, descendre le prix est possible mais demande votre validation commentée.",
     example: "900 € de charges fixes ÷ 20 nuits vendues attendues = 45 € à couvrir par nuit vendue. Le plancher stratégique est le prix qui laisse 45 € de contribution.",
     seeIn: { label: "Fiche d'un logement, onglet Économie", href: "/logements" },
     related: ["plancher-absolu", "charges-fixes", "validation-commentee"],
