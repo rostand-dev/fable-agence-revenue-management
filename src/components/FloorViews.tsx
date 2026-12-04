@@ -68,7 +68,7 @@ export function basisSentence(answers: CostAnswers | null | undefined): string |
   const b = contributionBasis(answers);
   if (b.binding === null || b.fixedPerNightCents === null) return null;
   const fixed = euro(b.fixedPerNightCents);
-  if (answers.hardMode === "none") return `Vous n'avez pas fixé de seuil de dérangement : le plancher stratégique suit vos charges fixes par nuit vendue (${fixed}).`;
+  if (answers.hardMode === "none") return `Vous n'avez pas fixé de seuil de dérangement : le plancher absolu reprend vos charges fixes par nuit vendue (${fixed}), il est égal au plancher stratégique.`;
   if (b.hardCents === null) return null;
   const hard = euro(b.hardCents);
   return b.binding === "hard" ? `Le plancher stratégique suit votre seuil de dérangement (${hard}), plus élevé que vos charges fixes par nuit vendue (${fixed}).`

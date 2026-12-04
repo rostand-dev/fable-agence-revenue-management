@@ -14,7 +14,8 @@ export function missingEconomics(m: EconomicModel, channel?: Channel): string[] 
     ["hardContributionPerNightCents", "seuil de dérangement"],
     ["strategyContributionPerNightCents", "couverture des charges fixes"],
   ];
-  for (const [k, label] of need) if (m[k] === null || m[k] === undefined) miss.push(label);
+  // sans seuil déclaré, le plancher absolu vient des charges fixes : on ne réclame pas un seuil que le propriétaire a décliné
+  for (const [k, label] of need) if (!(k === "hardContributionPerNightCents" && m.answers?.hardMode === "none") && (m[k] === null || m[k] === undefined)) miss.push(label);
   const chans = channel ? [channel] : (Object.keys(m.channels ?? {}) as Channel[]);
   if (chans.length === 0) miss.push("commission par canal");
   for (const c of chans) if (!m.channels?.[c]) miss.push("commission " + CHANNEL_LABEL[c]);

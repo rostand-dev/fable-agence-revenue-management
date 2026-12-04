@@ -86,8 +86,10 @@ export function taxPctFor(model: Pick<EconomicModel, "touristTaxPct" | "touristT
  */
 export type ContributionBasis = { fixedPerNightCents: number | null; hardCents: number | null; binding: "hard" | "fixed" | "equal" | null; /** marge du plus haut sur l'autre */ marginCents: number | null };
 export function contributionBasis(a: CostAnswers): ContributionBasis {
-  const hard = a.hardMode === "none" ? 0 : parseNum(a.hard), fixed = fixedMonthly(a), nights = parseNum(a.nightsMonth);
+  const fixed = fixedMonthly(a), nights = parseNum(a.nightsMonth);
   const fixedPerNight = fixed !== null && nights ? fixed / nights : null;
+  // sans seuil de dérangement déclaré, le plancher absolu reprend les charges fixes par nuit vendue (voir modelFromAnswers)
+  const hard = a.hardMode === "none" ? fixedPerNight : parseNum(a.hard);
   const hardCents = cents(hard), fixedCents = fixedPerNight === null ? null : Math.round(fixedPerNight * 100);
   if (hardCents === null || fixedCents === null) return { fixedPerNightCents: fixedCents, hardCents, binding: null, marginCents: null };
   return { fixedPerNightCents: fixedCents, hardCents, binding: hardCents === fixedCents ? "equal" : hardCents > fixedCents ? "hard" : "fixed", marginCents: Math.abs(hardCents - fixedCents) };
@@ -103,8 +105,11 @@ export function modelFromAnswers(a: CostAnswers): EconomicModel {
   const ab = parseNum(a.airbnbPct), bk = parseNum(a.bookingPct);
   if (ab !== null) channels.AIRBNB = { commissionPct: ab, paymentFeePct: 0 };
   if (bk !== null) channels.BOOKING = { commissionPct: bk, paymentFeePct: parseNum(a.bookingFeePct) ?? 0 };
-  const hard = a.hardMode === "none" ? 0 : parseNum(a.hard), fixed = fixedMonthly(a), nights = parseNum(a.nightsMonth), goal = parseNum(a.goalMonth);
+  const fixed = fixedMonthly(a), nights = parseNum(a.nightsMonth), goal = parseNum(a.goalMonth);
   const perNightFixed = fixed !== null && nights ? fixed / nights : null;
+  // « couvrir les coûts de la nuit me suffit » : sans seuil de dérangement, le plancher absolu reprend les charges fixes par nuit vendue.
+  // Un plancher qui ne couvrirait que les coûts de la nuit tomberait à quelques euros dès que le ménage facturé dépasse son coût : un veto sans effet.
+  const hard = a.hardMode === "none" ? perNightFixed : parseNum(a.hard);
   // le plancher stratégique couvre les charges fixes ; il ne descend jamais sous le seuil de dérangement
   const strategy = perNightFixed === null ? null : Math.max(perNightFixed, hard ?? 0);
   const target = perNightFixed !== null && goal !== null && nights ? Math.max((fixed! + goal) / nights, strategy ?? 0) : null;

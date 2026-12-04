@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { alignHardWithoutThreshold, parseSeasons } from "./seasons";
+import { missingEconomics } from "./economics";
 import { contributionBasis, modelFromAnswers, type CostAnswers } from "./costs";
 import { floorBreakdown, floorGrossNightlyCents, hardFloorCents, minPriceCheck, priceLabsEquivalentCents, priceLabsFromFactorCents, strategyFloorCents } from "./economics";
 
@@ -99,8 +101,13 @@ describe("contributionBasis : lequel des deux montants fixe les planchers", () =
   it("égaux à l'euro près : « equal »", () => {
     expect(contributionBasis({ ...EVRY, hard: "102,74" }).binding).toBe("equal");
   });
-  it("« couvrir les coûts me suffit » : seuil de 0 déclaré, les charges fixes fixent", () => {
-    expect(contributionBasis({ ...EVRY, hardMode: "none", hard: "" })).toMatchObject({ hardCents: 0, binding: "fixed" });
+  it("« couvrir les coûts me suffit » : sans seuil, le plancher absolu reprend les charges fixes par nuit (égalité)", () => {
+    expect(contributionBasis({ ...EVRY, hardMode: "none", hard: "" })).toMatchObject({ hardCents: 10274, fixedPerNightCents: 10274, binding: "equal" });
+  });
+  it("« couvrir les coûts me suffit » : plancher absolu = plancher stratégique, plus 1 € (régression signalée sur Évry)", () => {
+    const m = modelFromAnswers({ ...EVRY, hardMode: "none", hard: "" });
+    expect(m.hardContributionPerNightCents).toBe(m.strategyContributionPerNightCents);
+    for (const c of ["AIRBNB", "BOOKING"] as const) { expect(hardFloorCents(m, c, 2)).toBe(strategyFloorCents(m, c, 2)); expect(hardFloorCents(m, c, 2)).toBeGreaterThan(12000); }
   });
   it("inconnu tant qu'une des deux valeurs manque", () => {
     expect(contributionBasis({ ...EVRY, hard: "" }).binding).toBeNull();
@@ -127,5 +134,26 @@ describe("arrondi et bornes", () => {
     const c = minPriceCheck(modelFromAnswers(EVRY as any), { AIRBNB: NaN, BOOKING: Infinity }, 12000);
     expect(c.rows.every((r) => r.state === "unknown")).toBe(true);
     expect(c.advisedCents).toBeNull();
+  });
+});
+
+describe("sans seuil de dérangement : saisons et valeurs manquantes", () => {
+  const none = modelFromAnswers({ ...EVRY, hardMode: "none", hard: "" });
+  it("une basse saison est acceptée (rien à respecter) et le plancher absolu la suit", () => {
+    const low = [{ label: "Basse saison", from: "11-01", to: "02-28", strategyContributionPerNightCents: 5000 }];
+    expect(parseSeasons(low, none).ok).toBe(true);
+    const aligned = alignHardWithoutThreshold({ ...none, seasons: [{ id: "s1", ...low[0] }] });
+    expect(aligned.hardContributionPerNightCents).toBe(5000);
+    expect(alignHardWithoutThreshold(none).hardContributionPerNightCents).toBe(none.strategyContributionPerNightCents);
+  });
+  it("avec un seuil déclaré, une saison sous ce seuil reste refusée et rien n'est réaligné", () => {
+    const set = modelFromAnswers(EVRY);
+    expect(parseSeasons([{ label: "Basse saison", from: "11-01", to: "02-28", strategyContributionPerNightCents: 5000 }], set).ok).toBe(false);
+    expect(alignHardWithoutThreshold(set)).toBe(set);
+  });
+  it("charges fixes inconnues : on ne réclame pas un seuil que le propriétaire a décliné", () => {
+    const m = modelFromAnswers({ ...EVRY, hardMode: "none", hard: "", rent: "", coop: "", insurance: "", subs: "", taxes: "", other: "" });
+    expect(missingEconomics(m)).not.toContain("seuil de dérangement");
+    expect(missingEconomics(m)).toContain("couverture des charges fixes");
   });
 });

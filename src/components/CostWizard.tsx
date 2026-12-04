@@ -325,11 +325,11 @@ export function CostWizard({ propertyId, propertyName, initial, hints, startAt, 
             <button type="button" className="chip" aria-pressed={a.hardMode === "none"} onClick={() => setA((s) => ({ ...s, hardMode: "none", provisional: (s.provisional ?? []).filter((x) => x !== "hard") }))}>Couvrir les coûts de la nuit me suffit</button>
           </div>
           {a.hardMode === "none" ? (
-            <div className="banner banner-tech" role="status" style={{ marginTop: 14 }}><Icon name="info" /><div><p className="banner-title">Je compte 0 € de seuil de dérangement</p><p className="banner-body">C'est un zéro que vous déclarez, pas une valeur manquante. Le plancher absolu devient le prix qui couvre juste les coûts de la nuit (commission, ménage, linge, consommations). L'équipe pourra donc accepter une nuit qui ne vous laisse rien, après votre validation commentée sous le plancher stratégique. Vous pourrez fixer un seuil plus tard.</p></div></div>
+            <div className="banner banner-tech" role="status" style={{ marginTop: 14 }}><Icon name="info" /><div><p className="banner-title">Pas de seuil de dérangement : le plancher absolu reprend vos charges fixes</p><p className="banner-body">Sans seuil, le plancher absolu est le prix qui couvre les coûts de la nuit <strong>et</strong> sa part de vos charges fixes par nuit vendue (à renseigner à la question suivante). Il est donc égal au plancher stratégique : l'équipe ne propose jamais de prix en dessous, et l'auditeur y oppose son veto. Fixez un seuil plus haut si vous voulez une marge de sécurité.</p></div></div>
           ) : (
             <div className="form-grid" style={{ marginTop: 14 }}><Field k="hard" label="Seuil de dérangement" unit="€ par nuit" provKey="hard" /></div>
           )}
-          <p className="kpi-note" data-testid="hard-vs-fixed-note" style={{ marginTop: 10 }}>Ce seuil ne s&apos;ajoute pas à vos charges fixes (question suivante) : <strong style={{ color: "var(--ink)" }}>le plus élevé des deux</strong> fixe le plancher stratégique, c&apos;est-à-dire le prix sous lequel une validation commentée vous est demandée.{basis.hardCents !== null && basis.fixedPerNightCents !== null ? ` Aujourd'hui : ${fr(basis.hardCents / 100)} € de seuil contre ${fr(basis.fixedPerNightCents / 100)} € de charges fixes par nuit vendue.` : ""}</p>
+          <p className="kpi-note" data-testid="hard-vs-fixed-note" style={{ marginTop: 10 }}>Ce seuil ne s&apos;ajoute pas à vos charges fixes (question suivante) : <strong style={{ color: "var(--ink)" }}>le plus élevé des deux</strong> fixe le plancher stratégique, c&apos;est-à-dire le prix sous lequel une validation commentée vous est demandée.{a.hardMode === "none" ? " Sans seuil, ce sont vos charges fixes qui fixent aussi le plancher absolu." : basis.hardCents !== null && basis.fixedPerNightCents !== null ? ` Aujourd'hui : ${fr(basis.hardCents / 100)} € de seuil contre ${fr(basis.fixedPerNightCents / 100)} € de charges fixes par nuit vendue.` : ""}</p>
         </>)}
 
         {step === 5 && (<>
@@ -392,7 +392,7 @@ export function CostWizard({ propertyId, propertyName, initial, hints, startAt, 
               <h3>{CHANNEL_LABEL[c]} · séjour de 2 nuits</h3>
               <dl>
                 <div><dt>Plancher absolu · jamais en dessous de<span className="kpi-note" style={{ display: "block", margin: 0 }}>{pl(hardC)}</span></dt><dd>{euro(hardC)} affiché</dd></div>
-                <div><dt>Plancher stratégique · validation commentée sous<span className="kpi-note" style={{ display: "block", margin: 0 }}>{stratC === hardC ? "même prix : vos charges fixes ne montent pas au-dessus du seuil de dérangement" : pl(stratC)}</span></dt><dd>{euro(stratC)} affiché</dd></div>
+                <div><dt>Plancher stratégique · validation commentée sous<span className="kpi-note" style={{ display: "block", margin: 0 }}>{stratC === hardC ? (a.hardMode === "none" ? "même prix : sans seuil de dérangement, vos charges fixes fixent aussi le plancher absolu" : "même prix : vos charges fixes ne montent pas au-dessus du seuil de dérangement") : pl(stratC)}</span></dt><dd>{euro(stratC)} affiché</dd></div>
               </dl>
               <FloorCalc model={model} channel={c} kind="hard" />
             </div>);

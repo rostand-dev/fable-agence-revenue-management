@@ -87,6 +87,21 @@ test.describe("version complète", () => {
   });
 });
 
+test.describe("sans seuil de dérangement", () => {
+  test.use(VERSION_COMPLETE);
+  test("« Couvrir les coûts de la nuit me suffit » : le plancher absolu reprend les charges fixes (127 €), plus 1 €", async ({ page }, info) => {
+    test.skip(!process.env.DATABASE_URL, "Logement posé en base : DATABASE_URL requis.");
+    const id = await property(page, info, { markups: M, minPriceCents: 12000, answers: { ...ANSWERS, hardMode: "none", hard: "" } });
+    await page.goto(`/logements/${id}/couts?etape=5`);
+    await expect(page.getByText("le plancher absolu reprend vos charges fixes").first()).toBeVisible();
+    const air = page.getByTestId("panel-AIRBNB");
+    await expect(air).toContainText(/127\s*€\s*affiché/); // 102,74 € de charges fixes par nuit vendue
+    await expect(air).toContainText("sans seuil de dérangement");
+    await expect(air).not.toContainText(/(^|[^\d,])1(,\d+)?\s*€\s*affiché/);
+    await expectNoHorizontalOverflow(page, "/couts étape 5 sans seuil");
+  });
+});
+
 test.describe("onglet Économie", () => {
   test.use(VERSION_COMPLETE);
   test("Planchers affichés, seuil vs charges fixes et minimum PriceLabs majoré, même vocabulaire que le parcours", async ({ page }, info) => {

@@ -302,6 +302,13 @@
       "when": 1796166380952,
       "tag": "0042_taches_perimetre",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1796407214549,
+      "tag": "0043_plancher_absolu_sans_seuil",
+      "breakpoints": true
     }
   ]
 }

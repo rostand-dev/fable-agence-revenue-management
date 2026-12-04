@@ -8,7 +8,7 @@ import { requireUser } from "@/lib/auth";
 import { refused } from "@/lib/rights";
 import { modelFromAnswers, type CostAnswers } from "@/lib/engine/costs";
 import { missingEconomics } from "@/lib/engine/economics";
-import { parseSeasons } from "@/lib/engine/seasons";
+import { alignHardWithoutThreshold, parseSeasons } from "@/lib/engine/seasons";
 import { runDailyReview } from "@/lib/services/review";
 import { syncPriceLabs } from "@/lib/services/pricelabs-sync";
 import { advance } from "@/lib/onboarding";
@@ -52,6 +52,7 @@ export async function saveCostsAction(propertyId: string, raw: CostAnswers, fina
     if (kept.length) {
       if (final) { const chk = parseSeasons(kept, model); if (!chk.ok) { seasonError = `${chk.error} Ajustez d'abord les saisons du logement.`; return; } }
       model.seasons = kept;
+      Object.assign(model, alignHardWithoutThreshold(model));
     }
     await tx.update(schema.properties).set({
       economics: model,
