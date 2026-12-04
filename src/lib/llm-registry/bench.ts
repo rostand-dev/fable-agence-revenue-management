@@ -106,6 +106,31 @@ export async function estimateBenchCostUsd(modelId: string): Promise<{ costUsd: 
   return { costUsd: total, maxUsd: total * BENCH_MAX_ATTEMPTS, calls };
 }
 
+/** Libellés des tâches du banc (affichés sur la carte du modèle). */
+export const TASK_LABELS: Record<string, string> = {
+  "direction.explain_action": "Direction : explication d'une action",
+  "marche.market_analysis": "Marché : analyse",
+  "pricing.option_opinion": "Pricing : avis sur une option",
+  "distribution.option_opinion": "Distribution : avis sur une option",
+  "audit.independent_review": "Audit : revue indépendante",
+};
+/** Cause d'un cas échoué, en clair (rédigée ici : jamais un texte venu du modèle). */
+export const FAILURE_LABELS: Record<string, string> = {
+  INVALID_JSON: "JSON absent ou invalide",
+  SCHEMA: "schéma ou garde-fou non respecté",
+  TRUNCATED: "réponse coupée par la limite de longueur",
+  PROVIDER_ERROR: "délai total dépassé",
+};
+export type BenchFailures = { failures: Record<string, number>; sample: string | null };
+/** Cumule la cause d'un cas échoué : nombre par cause, et un exemple de détail technique (rédigé par nous, 200 signes au plus) pour la cause la plus fréquente. */
+export function addFailure(acc: BenchFailures & { samples?: Record<string, string> }, outcome: string, detail?: string): void {
+  acc.failures[outcome] = (acc.failures[outcome] ?? 0) + 1;
+  acc.samples ??= {};
+  if (detail && !acc.samples[outcome]) acc.samples[outcome] = detail.slice(0, 200);
+  const top = Object.entries(acc.failures).sort((a, b) => b[1] - a[1])[0]?.[0];
+  acc.sample = top ? acc.samples[top] ?? null : null;
+}
+
 /** Statut d'un banc : pur et testable. */
 export function benchVerdict(ok: number, total: number): { status: "QUALIFIED" | "SUSPENDED"; score: number; reason: string | null } {
   const score = total === 0 ? 0 : ok / total;
@@ -133,18 +158,19 @@ export async function runBench(input: { modelId: string; apiKey: string; evaluat
   for (const task of tasks) {
     const cases = benchCases(task);
     let ok = 0;
+    const fails: BenchFailures & { samples?: Record<string, string> } = { failures: {}, sample: null };
     for (const c of cases) {
       const r = await generateJson([{ provider, apiKey: input.apiKey, model: m.modelId, source: "utilisateur" }], { task, system: PROMPTS[task].system, user: c.user, schema: c.schema, maxTokens: PROMPTS[task].maxTokens, maxAttempts: BENCH_MAX_ATTEMPTS, deadlineMs: 70_000 + PACE_MAX_TOTAL_MS });
       // « Délai total dépassé » n'est pas une panne du fournisseur (réponse déjà reçue, correction coupée par le délai) : pas d'interruption du banc
       const providerFailure = r.meta.tried.some((t) => t.outcome === "PROVIDER_ERROR" && t.detail !== "Délai total dépassé.");
       if (providerFailure && !r.ok) { const c0 = computeCostUsd(book.get(m.modelId)?.price, r.meta.inputTokens, r.meta.outputTokens); return { ok: false, error: `Banc interrompu : ${r.message.replace(/ Repli déterministe\.$/, "")} Aucun résultat enregistré.`, costUsd: costUsd === null || c0 === null ? null : costUsd + c0 }; }
-      if (r.ok) ok++;
+      if (r.ok) ok++; else { const last = r.meta.tried[r.meta.tried.length - 1]; addFailure(fails, last?.outcome ?? "INVALID_JSON", last?.detail); }
       const c1 = computeCostUsd(book.get(m.modelId)?.price, r.meta.inputTokens, r.meta.outputTokens);
       costUsd = costUsd === null || c1 === null ? null : costUsd + c1;
     }
     const v = benchVerdict(ok, cases.length);
     results.push({ task, ok, total: cases.length, status: v.status, score: v.score });
-    rows.push({ modelId: m.modelId, task, status: v.status, benchScore: v.score.toFixed(4), benchCases: cases.length, reason: v.reason, details: { ok, total: cases.length, threshold: QUALIFY_THRESHOLD }, evaluatedAt: new Date(), evaluatedBy: input.evaluatedBy });
+    rows.push({ modelId: m.modelId, task, status: v.status, benchScore: v.score.toFixed(4), benchCases: cases.length, reason: v.reason, details: { ok, total: cases.length, threshold: QUALIFY_THRESHOLD, failures: fails.failures, sample: fails.sample }, evaluatedAt: new Date(), evaluatedBy: input.evaluatedBy });
   }
   // tout est écrit d'un bloc : jamais un résultat à moitié enregistré
   await db.transaction(async (tx) => {

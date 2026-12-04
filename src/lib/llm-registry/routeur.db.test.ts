@@ -209,6 +209,10 @@ describe("banc d'évaluation et suspension (base réelle)", () => {
     const [row] = await db.select().from(schema.llmQualifications).where(eq(schema.llmQualifications.modelId, "claude-haiku-5-5"));
     expect(row.status).toBe("SUSPENDED");
     expect(row.reason).toContain("banc insuffisant");
+    // la cause des échecs est enregistrée avec le verdict (affichée sur la carte du modèle)
+    const d: any = row.details;
+    expect(d.failures).toEqual({ INVALID_JSON: row.benchCases });
+    expect(typeof d.sample).toBe("string");
   });
 
   it("panne du fournisseur pendant le banc (clé refusée, réseau) : interrompu, rien d'enregistré, pas de faux échec du modèle", async () => {

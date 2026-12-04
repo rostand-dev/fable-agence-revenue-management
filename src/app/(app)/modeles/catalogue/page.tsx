@@ -10,7 +10,7 @@ import { PROVIDER_LABEL } from "@/lib/agents/owner-keys";
 import { requireUser } from "@/lib/auth";
 import { fmtDateTime } from "@/lib/dates";
 import { isLlmAdmin } from "@/lib/llm-registry/admin";
-import { BENCH_HOURLY_LIMIT, BENCH_MODEL_COOLDOWN_MIN, QUALIFY_THRESHOLD } from "@/lib/llm-registry/bench";
+import { BENCH_HOURLY_LIMIT, BENCH_MODEL_COOLDOWN_MIN, QUALIFY_THRESHOLD, TASK_LABELS } from "@/lib/llm-registry/bench";
 import { fmtEur } from "@/lib/llm-registry/cap-message";
 import { getCapState, usdToEur } from "@/lib/llm-registry/cap-state";
 import { modelsOverview, MODEL_STATE_LABEL, type ModelRow, type ModelState } from "@/lib/llm-registry/overview";
@@ -41,6 +41,21 @@ function ModelCard({ r, admin }: { r: ModelRow; admin: boolean }) {
           ["Dernière évaluation", r.evaluatedAt ? fmtDateTime(r.evaluatedAt) : <Vq>jamais évalué</Vq>],
           ["Prix validé ($ par million de jetons)", r.price ? price(r.price) : <Vq>inconnu : le modèle n'est pas routé</Vq>],
         ]} />
+        {r.suspensions.length > 0 && (
+          <details data-testid="suspensions" style={{ margin: "10px 0 0" }}>
+            <summary style={{ cursor: "pointer", minHeight: 44, display: "flex", alignItems: "center", textDecoration: "underline" }}>Pourquoi {r.suspensions.length > 1 ? `${r.suspensions.length} tâches sont suspendues` : "une tâche est suspendue"}</summary>
+            <ul className="muted" style={{ margin: "6px 0 0", paddingLeft: 18, overflowWrap: "anywhere" }}>
+              {r.suspensions.map((x) => (
+                <li key={x.task} style={{ margin: "0 0 8px" }}>
+                  <strong>{TASK_LABELS[x.task] ?? x.task}</strong>
+                  {x.ok !== null && x.total !== null ? ` : ${x.ok} cas réussi${x.ok > 1 ? "s" : ""} sur ${x.total}` : x.reason ? ` : ${x.reason}` : ""}
+                  {x.failures.length > 0 && <> ; échecs : {x.failures.map((f) => `${f.count} × ${f.label}`).join(", ")}</>}
+                  {x.sample && <><br /><span style={{ opacity: 0.8 }}>Exemple : {x.sample}</span></>}
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
         {r.pending && (
           <div data-testid="price-pending">
             <Banner role="attention" title="Nouveau prix détecté : à valider">

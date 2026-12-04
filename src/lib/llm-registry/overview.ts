@@ -6,7 +6,7 @@ import { and, eq, gte, lt, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { AGENTS } from "@/lib/agents/registry";
 import { loadOwnerKeys } from "@/lib/agents/owner-keys";
-import { estimateBenchCostUsd, tasksFor } from "./bench";
+import { estimateBenchCostUsd, FAILURE_LABELS, tasksFor } from "./bench";
 import { BENCH_AGENT_ID } from "./bench-guard";
 import { CATALOG, type CatalogModel } from "./catalog";
 import { monthStart, usdToEur } from "./cap-state";
@@ -34,6 +34,8 @@ export type ModelRow = {
   tasksTotal: number;
   tasksQualified: number;
   tasksSuspended: number;
+  /** Pour chaque tâche suspendue : réussite au dernier banc et cause des échecs (causes en clair, exemple technique rédigé par nous) */
+  suspensions: { task: string; ok: number | null; total: number | null; reason: string | null; failures: { label: string; count: number }[]; sample: string | null }[];
   /** Date du dernier banc ou contrôle de production */
   evaluatedAt: Date | null;
   price: PriceEntry | null;
@@ -78,6 +80,7 @@ export async function modelsOverview(tenantId: string): Promise<ModelRow[]> {
     const est = await estimateBenchCostUsd(m.modelId);
     rows.push({
       model: m, lifecycle, retiresAt: reg?.retiresAt ?? null, hasKey: !!key, available, tasksTotal: total, tasksQualified: qualified, tasksSuspended: suspended,
+      suspensions: mine.filter((q) => q.status === "SUSPENDED").map((q) => { const d: any = q.details ?? {}; return { task: q.task, ok: typeof d.ok === "number" ? d.ok : null, total: typeof d.total === "number" ? d.total : null, reason: q.reason, failures: Object.entries((d.failures ?? {}) as Record<string, number>).filter(([, n]) => Number(n) > 0).sort((a, b) => b[1] - a[1]).map(([k, n]) => ({ label: FAILURE_LABELS[k] ?? "cause inconnue", count: Number(n) })), sample: typeof d.sample === "string" ? d.sample.slice(0, 200) : null }; }),
       evaluatedAt: mine.reduce<Date | null>((a, q) => (!a || q.evaluatedAt > a ? q.evaluatedAt : a), null),
       price: v ? snapshotToPrice(v) : null, pending: p ? snapshotToPrice(p) : null, pendingId: p?.id ?? null,
       state: modelState({ lifecycle, hasPending: !!p, available, tasksTotal: total, tasksQualified: qualified, tasksSuspended: suspended }),

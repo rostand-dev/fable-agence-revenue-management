@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import pg from "pg";
 import { expectNoHorizontalOverflow } from "./helpers/layout";
 import { VERSION_COMPLETE } from "./helpers/view";
 import { annonce } from "./helpers/toasts";
@@ -83,4 +84,29 @@ test("Fiche agent : « Automatique » est le choix par défaut du modèle, et le
   await page.goto("/modeles/cles");
   await page.locator("#llm-keys").getByRole("link", { name: "Catalogue" }).click();
   await expect(page).toHaveURL(/\/modeles\/catalogue$/);
+});
+
+test("Catalogue : une tâche suspendue explique pourquoi (cas réussis, cause des échecs), lisible et sans débordement", async ({ page }, info) => {
+  // un modèle par format d'écran : les trois formats tournent en parallèle sur la même base
+  const model = ({ bureau: "agnes-3.0-flash", "mobile-390": "agnes-3.0-pro", "mobile-360": "agnes-2.5-pro" } as Record<string, string>)[info.project.name];
+  test.skip(!model || !process.env.DATABASE_URL, "base de données non accessible depuis ce test (Preview)");
+  const db = new pg.Client({ connectionString: process.env.DATABASE_URL }); await db.connect();
+  try {
+    await db.query("insert into llm_models (model_id, provider, label, tier) values ($1,'agnes',$1,'eco') on conflict (model_id) do nothing", [model]);
+    await db.query("delete from llm_qualifications where model_id = $1", [model]);
+    await db.query(
+      "insert into llm_qualifications (model_id, task, status, bench_score, bench_cases, reason, details, evaluated_by) values ($1,'direction.explain_action','SUSPENDED',0.5,8,'banc insuffisant : 4 cas réussis sur 8 (seuil 95 %)',$2::jsonb,'e2e')",
+      [model, JSON.stringify({ ok: 4, total: 8, threshold: 0.95, failures: { INVALID_JSON: 3, SCHEMA: 1 }, sample: "Aucun objet JSON dans la réponse." })],
+    );
+    await page.goto("/modeles/catalogue");
+    const carte = page.getByTestId(`model-${model}`);
+    const bloc = carte.getByTestId("suspensions");
+    await expect(bloc).toContainText("Pourquoi une tâche est suspendue");
+    await bloc.locator("summary").click();
+    for (const t of ["Direction : explication d'une action", "4 cas réussis sur 8", "3 × JSON absent ou invalide", "1 × schéma ou garde-fou non respecté", "Aucun objet JSON dans la réponse."]) await expect(bloc).toContainText(t);
+    await expectNoHorizontalOverflow(page, "catalogue : tâche suspendue");
+    await bloc.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: test.info().outputPath("suspension.png"), fullPage: true });
+    await test.info().attach("suspension", { path: test.info().outputPath("suspension.png"), contentType: "image/png" });
+  } finally { await db.query("delete from llm_qualifications where model_id = $1", [model]); await db.end(); }
 });
