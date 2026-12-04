@@ -1,0 +1,61 @@
+/**
+ * Largeurs d'écran des tests E2E (CI plus rapide, sans perte de couverture responsive).
+ *
+ * Tous les fichiers tournent sur bureau (1280 px) et sur téléphone courant (mobile-390) : comportement du mode poche, version complète
+ * ouverte sur téléphone (« Afficher quand même ») et absence de débordement horizontal restent contrôlés partout.
+ * La largeur de petit téléphone (mobile-360) est réservée aux fichiers de mise en page : tout fichier qui n'est PAS dans SANS_360.
+ * Un nouveau fichier n'a rien à déclarer : il tourne par défaut aux trois largeurs. L'ajouter à SANS_360 seulement s'il ne vérifie rien
+ * de propre aux écrans étroits (mise en page, troncature, barre basse, cibles tactiles).
+ */
+export const SANS_360 = [
+  "alertes",
+  "analyste-marche",
+  "avis-strateges",
+  "budget-agents",
+  "couts-seuils-transparence",
+  "cycle-dossiers",
+  "droits-roles",
+  "experiments-baseline",
+  "experiments-resultat",
+  "fiche-hubs",
+  "ia-modeles",
+  "inbox-filtres",
+  "ingestion-erreurs",
+  "jobs-panel-scroll",
+  "journal-filtres",
+  "logement-d90",
+  "mapping",
+  "modeles-llm",
+  "parametres",
+  "passerelle-llm",
+  "performance",
+  "playbooks",
+  "portefeuille",
+  "preuve-ecriture",
+  "pricelabs-fake",
+  "priorisation",
+  "promotions-compilateur",
+  "promotions-confirmation",
+  "promotions-cycle-de-vie",
+  "promotions-guide",
+  "promotions-registre",
+  "quality-checklist",
+  "rapports-mensuels",
+  "releves",
+  "retours-bouton",
+  "retours-decisions",
+  "retours-navigation",
+  "retours-toasts",
+  "revue-action",
+  "seasons",
+  "seconde-lecture",
+  "simulator",
+  "strategy-builder",
+  "tableau-de-bord",
+  "taches-arriere-plan",
+  "taxe-sejour",
+  "transitions",
+  "validations-actif",
+  "versions-economie",
+  "webhook-superhote",
+];

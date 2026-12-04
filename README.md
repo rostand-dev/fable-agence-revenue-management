@@ -224,6 +224,8 @@ Un quatrième contrôle, **Tests E2E (Playwright)**, ouvre l'application dans un
 
 Le workflow `.github/workflows/preview-smoke.yml` rejoue, sur la Preview Coolify de chaque PR, les seuls tests étiquetés `@smoke` (connexion, pages principales, mode poche, dossier, application installable), sur bureau et mobile 390 px : la suite complète tourne déjà dans la CI. Pour ajouter un parcours essentiel à ce test de fumée : `test("…", { tag: "@smoke" }, async (…) => …)`. En local : `npx playwright test --grep @smoke`.
 
+Largeurs ciblées (`e2e/couverture.ts`) : tous les fichiers de tests tournent sur bureau et en 390 px ; la largeur 360 px (petit téléphone) est réservée aux fichiers de mise en page. Ceux qui n'en vérifient rien sont listés dans `SANS_360`. Un nouveau fichier tourne par défaut aux trois largeurs.
+
 ## Landing (site vitrine)
 
 Le site vitrine `nuitsignal.rosyops.io` vit dans `landing/` : site statique avec sa propre image nginx, déployé comme une application Coolify distincte (*Base Directory* `/landing`, *Watch Paths* `landing/**`). Voir `landing/README.md`. Tests : `npm run e2e:landing` (job CI « Landing » : image Docker construite puis testée dans Chrome).
