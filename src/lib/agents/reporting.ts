@@ -28,7 +28,7 @@ const val = (v: string | null, unit = "") => (v === null ? "inconnu" : v + unit)
 export function reportFacts(s: ReportSnapshot): string {
   const k = s.kpis, trend = (t: Trend) => TREND_LABEL[t];
   const lines: string[] = [
-    `Logement : ${s.property.name}`,
+    `Logement : ${oneLine(s.property.name)}`,
     `Mois : ${fmtMonth(s.month)}${s.previous ? ` (comparé à ${fmtMonth(s.previous.month)})` : " (aucun mois précédent exploitable)"}`,
   ];
   if (k.nights === 0) lines.push("Aucune nuit vendue ce mois-ci : performance non établie.");
@@ -90,9 +90,13 @@ export function measureFacts(m: MeasureFacts): string {
   ].join("\n");
 }
 
+/** Une donnée saisie par la personne reste sur une seule ligne : elle ne peut pas imiter une ligne de consigne. */
+const oneLine = (x: string): string => x.replace(/\s+/g, " ").trim();
+
 const Reading = z.object({ reading: z.string().min(40).max(520) });
 export type ReadingOut = z.infer<typeof Reading>;
-const CAUSE_OR_WITNESS = /(témoin|cause|causalité|attribu)/i;
+const NO_WITNESS = /(période témoin|sans témoin|aucun témoin|pas de témoin)/i;
+const NOT_PROVEN = /(ne prouve pas|n'est pas démontr|pas démontré|aucun effet n'est attribu|non démontr)/i;
 
 export function measureReadingSchema(m: MeasureFacts) {
   const allowed = new Set(numbersOf(measureFacts(m)));
@@ -105,7 +109,8 @@ export function measureReadingSchema(m: MeasureFacts) {
     if (PRESCRIPTIVE.test(t)) bad("Tu lis la mesure, tu ne proposes aucune action.");
     if (!low.includes(OUTCOME_LABEL[m.outcome].toLowerCase())) bad(`Le texte doit nommer le résultat classé par le moteur : « ${OUTCOME_LABEL[m.outcome].toLowerCase()} ».`);
     for (const x of others) if (new RegExp(`(?<![\\p{L}])${x}(?![\\p{L}])`, "iu").test(t)) bad(`Le texte nomme « ${x} » alors que le résultat est « ${OUTCOME_LABEL[m.outcome].toLowerCase()} » : ne le requalifie pas.`);
-    if (!CAUSE_OR_WITNESS.test(t)) bad("Rappelle qu'aucune période témoin n'existe et que l'action n'est pas démontrée comme la cause.");
+    if (!NO_WITNESS.test(t) || !NOT_PROVEN.test(t)) bad("Rappelle qu'aucune période témoin n'existe (« sans période témoin ») et que l'action n'est pas démontrée comme la cause (« ne prouve pas »).");
+    if (/[€$£]/.test(t)) bad("Aucun montant ne figure dans les faits de cette mesure : n'en cite pas.");
     if (numbersOf(t).some((n) => !allowed.has(n))) bad("Un chiffre ne figure pas dans les faits fournis.");
   });
 }

@@ -8,7 +8,7 @@ import { cancelExperiment, captureBaseline, createExperiment, markMeasured, meas
 import { OUTCOME_LABEL, type Outcome } from "../experiments/outcome";
 import { effectiveDateOf } from "../experiments/windows";
 import { commitStrategy } from "./strategy";
-import { and, eq, gte, inArray, lte, ne } from "drizzle-orm";
+import { and, eq, gte, inArray, lte, ne, sql } from "drizzle-orm";
 import { db, newId, schema } from "@/db";
 import { addDays, todayISO, type ISODate } from "../dates";
 import { assertTransition, type ActionState } from "../engine/stateMachine";
@@ -514,9 +514,11 @@ export async function interruptStuck(actor: Actor, actionId: string) {
  * Mesure prudente (blueprint §17.4) : on compare les nuits réservées avant et après, sans témoin.
  * Une réservation survenue après l'action n'est jamais présentée comme causée par elle.
  */
+/** Au plus ce nombre de lectures par passage : chacune est un appel réseau en série, la revue quotidienne ne doit pas s'allonger sans borne. */
+const MAX_READINGS_PER_PASS = 5;
 export async function measureDueActions(tenantId: string, today: ISODate, budget?: AgentBudget): Promise<number> {
   const due = await db.select().from(revenueActions).where(and(eq(revenueActions.tenantId, tenantId), eq(revenueActions.status, "MEASURING"), lte(revenueActions.measureDueAt, today)));
-  let done = 0;
+  let done = 0, readings = 0;
   for (const a of due) try {
     const [o] = await db.select().from(opportunities).where(eq(opportunities.id, a.opportunityId));
     const after = await bookedCount(a.propertyId, o.stayFrom, o.stayTo);
@@ -536,11 +538,12 @@ export async function measureDueActions(tenantId: string, today: ISODate, budget
     });
     done++;
     // Théo ajoute sa lecture APRÈS la clôture, hors transaction (appel réseau) : un échec du modèle ne touche ni la mesure ni l'action
-    if (budget) try {
+    if (budget && readings < MAX_READINGS_PER_PASS) try {
+      readings++;
       const { readMeasurement } = await import("./measure-reading");
       const r = await readMeasurement(budget, o.id, { outcome: measurement.outcome, reasons: measurement.reasons, observed: measurement.observed, interpretation: measurement.interpretation, confidence: measurement.confidence });
       if (r.run) await db.insert(agentRuns).values(r.run);
-      if (r.reading) await db.update(revenueActions).set({ measurement: { ...measurement, reading: r.reading } }).where(and(eq(revenueActions.id, a.id), eq(revenueActions.tenantId, tenantId), eq(revenueActions.status, "CLOSED")));
+      if (r.reading) await db.update(revenueActions).set({ measurement: sql`${revenueActions.measurement} || ${JSON.stringify({ reading: r.reading })}::jsonb` }).where(and(eq(revenueActions.id, a.id), eq(revenueActions.tenantId, tenantId), eq(revenueActions.status, "CLOSED")));
     } catch (e) { console.error("[mesure] lecture de Théo ignorée", a.id, (e as Error).message); }
   } catch (e) { console.error("[mesure] action ignorée", a.id, (e as Error).message); }
   return done;

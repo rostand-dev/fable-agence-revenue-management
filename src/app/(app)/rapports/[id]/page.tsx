@@ -29,7 +29,7 @@ export default async function Rapport({ params }: { params: Promise<{ id: string
   const pocket = view.mode === "poche";
   const prev = s.previous?.kpis;
   // comment le brouillon a été rédigé (modèle ou règles) : montré tant qu'il n'est pas certifié et pas retouché
-  const prov = !certified && !r.edited ? await getDraftProvenance(user.tenantId, r.id) : null;
+  const prov = !certified && !r.edited ? await getDraftProvenance(user.tenantId, r) : null;
   const m = fmtMonth(r.month);
   return (
     <Page title="Rapport mensuel" sub={`${s.property.name} · ${m}`} crumbs={[{ label: "Analyse" }, { label: "Rapports mensuels", href: "/rapports" }, { label: m }]}>

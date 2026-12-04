@@ -216,7 +216,7 @@ function textNumbers(s: ReportSnapshot): Set<number> {
 }
 
 /** Mots qui attribueraient un effet aux actions : rien ne le permet sans période témoin. */
-export const CAUSAL = /(grâce à|grace à|à cause (de|des) |a permis|ont permis|a généré|ont généré|a rapporté|ont rapporté|dû à nos|due à nos|résultat de nos|fruit de nos)/i;
+export const CAUSAL = /(grâce à|grace à|à cause (de|des) |a permis|ont permis|a généré|ont généré|a rapporté|ont rapporté|dû à nos|due à nos|résultat de nos|fruit de nos|est la cause|sont la cause|a entraîné|ont entraîné|a provoqué|ont provoqué|a fait (progresser|baisser|monter|grimper)|explique (cette|la|ce))/i;
 /** Phrases d'inconnues qui doivent rester dans le texte, quoi qu'on retouche. */
 export function requiredPhrases(s: ReportSnapshot): { phrase: string; why: string }[] {
   const out = [

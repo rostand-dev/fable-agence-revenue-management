@@ -12,6 +12,7 @@ test.skip(!hasDatabase(), "DATABASE_URL absent : espace de test non modifiable s
 test.describe.configure({ mode: "default" });
 
 const monthValue = (offset: number) => { const d = new Date(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() - offset); return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`; };
+const monthLabel = () => new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${monthValue(slot())}-01T00:00:00Z`));
 const slot = () => ({ bureau: 13, "mobile-390": 14, "mobile-360": 15 } as Record<string, number>)[test.info().project.name] ?? 16;
 async function clean() {
   const c = new pg.Client({ connectionString: process.env.DATABASE_URL });
@@ -32,7 +33,7 @@ test.describe("bilan mensuel", () => {
     await page.getByLabel("Mois à rapporter").selectOption(monthValue(slot()));
     await page.getByRole("button", { name: "Préparer ou actualiser le rapport" }).click();
     await waitReportDraft(page, monthValue(slot()));
-    await page.locator(`[data-testid="rapport-ligne"][data-status="DRAFT"]`).first().getByRole("link").click();
+    await page.locator(`[data-testid="rapport-ligne"][data-status="DRAFT"]`).filter({ hasText: monthLabel() }).first().getByRole("link").click();
     await expect(page.getByTestId("rapport-etat")).toContainText("Brouillon");
     // la provenance : modèle (clé factice du compte de démo + faux serveur de modèle) ; sinon le brouillon par règles le dit aussi
     const prov = page.getByTestId("rapport-redaction");

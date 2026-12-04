@@ -54,7 +54,17 @@ describe("Théo : brouillon du bilan mensuel", () => {
     expect(r.narrative).toBe(draftNarrative(r.snapshot));
     expect(reportCalls()).toBe(0);
     expect(await runs("draftReport")).toHaveLength(0);
-    expect(await getDraftProvenance(t.tenantId, r.id)).toBeNull();
+    expect(await getDraftProvenance(t.tenantId, r)).toBeNull();
+  });
+
+  it("régénéré sans clé après un brouillon rédigé par Théo : la provenance de l'ancien texte n'est pas reprise", async () => {
+    await clearRuns();
+    const first = await draftReport(as("OWNER"), propertyId, MONTHS[2]);
+    expect(await getDraftProvenance(t.tenantId, first)).toMatchObject({ mode: "LLM" });
+    await setOwnerKey(t.tenantId, null);
+    const again = await draftReport(as("OWNER"), propertyId, MONTHS[2], { replaceEdits: true });
+    expect(again.narrative).toBe(draftNarrative(again.snapshot));
+    expect(await getDraftProvenance(t.tenantId, again)).toBeNull();
   });
 
   it("avec clé : texte rédigé par le modèle, chiffres certifiés intacts, trace rattachée au rapport, audit qui le dit", async () => {
@@ -67,8 +77,8 @@ describe("Théo : brouillon du bilan mensuel", () => {
     expect(r.edited).toBe(false);
     const [run] = await runs("draftReport");
     expect(run).toMatchObject({ promptId: "reporting.monthly_report", promptVersion: "2026-12-v1", provider: "anthropic", mode: "LLM", opportunityId: null });
-    expect((run.trace as any).reportId).toBe(r.id);
-    expect(await getDraftProvenance(t.tenantId, r.id)).toMatchObject({ mode: "LLM" });
+    expect((run.trace as any).narrativeHash).toBeTruthy();
+    expect(await getDraftProvenance(t.tenantId, r)).toMatchObject({ mode: "LLM" });
     const a = await db.execute(sql`select summary, payload from audit_events where tenant_id = ${t.tenantId} and type = ${"report.drafted"} and entity_id = ${r.id} order by created_at desc limit 1`) as { rows: { summary: string; payload: any }[] };
     expect(a.rows[0].summary).toMatch(/rédigé par Théo/);
     expect(a.rows[0].payload.writtenBy).toBe("LLM");
@@ -108,7 +118,7 @@ describe("Théo : brouillon du bilan mensuel", () => {
     expect(r.narrative).not.toMatch(/987/);
     const [run] = await runs("draftReport");
     expect(run).toMatchObject({ mode: "DETERMINISTIC", fallbackReason: "INVALID_OUTPUT" });
-    expect(await getDraftProvenance(t.tenantId, r.id)).toMatchObject({ mode: "DETERMINISTIC", reason: "INVALID_OUTPUT" });
+    expect(await getDraftProvenance(t.tenantId, r)).toMatchObject({ mode: "DETERMINISTIC", reason: "INVALID_OUTPUT" });
   });
 
   it("fournisseur en panne : la préparation du rapport n'est jamais bloquée", async () => {
@@ -122,7 +132,7 @@ describe("Théo : brouillon du bilan mensuel", () => {
     const other = await makeTenant("theo-autre");
     const r = await getReportOf(MONTHS[0]);
     expect(await getReport(other.tenantId, r.id)).toBeNull();
-    expect(await getDraftProvenance(other.tenantId, r.id)).toBeNull();
+    expect(await getDraftProvenance(other.tenantId, r)).toBeNull();
   });
 });
 const getReportOf = async (month: string) => {

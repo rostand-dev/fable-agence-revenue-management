@@ -87,3 +87,19 @@ describe("Théo : lecture d'une mesure — contrôles du texte du modèle", () =
     expect(issues(measureReadingSchema(pos), { reading: ok + " Trois réservations en 7 jours sont observées." })).toEqual([]);
   });
 });
+
+describe("Théo : lecture de mesure — contrôles renforcés", () => {
+  const m = BENCH_MEASURES[0];
+  const label = measureFacts(m).match(/Résultat classé par le moteur : ([^\n.]+)/)?.[1] ?? "";
+  const base = `Le résultat classé est « ${label} » : il décrit ce qui s'est passé après l'action, sans période témoin, et ne prouve pas que l'action en soit la cause.`;
+  it("accepte une lecture qui nomme le résultat, l'absence de témoin et la non-preuve", () => {
+    expect(issues(measureReadingSchema(m), { reading: base })).toEqual([]);
+  });
+  it("refuse une phrase qui affirme la cause, même si le mot « cause » y figure", () => {
+    expect(issues(measureReadingSchema(m), { reading: `Le résultat classé est « ${label} » et l'action est la cause de cette évolution, sans période témoin ni autre réserve notable.` }).length).toBeGreaterThan(0);
+  });
+  it("refuse un montant en euros absent des faits, et une lecture sans mention de la non-preuve", () => {
+    expect(issues(measureReadingSchema(m), { reading: base + " Soit 120 € de plus." }).length).toBeGreaterThan(0);
+    expect(issues(measureReadingSchema(m), { reading: `Le résultat classé est « ${label} », observé après l'action, avec une période témoin absente de ce relevé.` }).length).toBeGreaterThan(0);
+  });
+});

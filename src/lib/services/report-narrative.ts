@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { FALLBACK_LABEL, openBudget, runAgentTask } from "../agents/runner";
@@ -28,11 +29,17 @@ export async function composeReportNarrative(tenantId: string, snapshot: ReportS
   return { narrative: rules, mode: "DETERMINISTIC", model: null, reason: out.reason ?? (out.mode === "LLM" ? "INVALID_OUTPUT" : null), run: out.mode === "LLM" && run ? { ...run, mode: "DETERMINISTIC", fallbackReason: "INVALID_OUTPUT" } : run };
 }
 
+export const narrativeHash = (text: string): string => createHash("sha256").update(text.replace(/\s+/g, " ").trim()).digest("hex").slice(0, 32);
+
 export type DraftProvenance = { mode: "LLM" | "DETERMINISTIC"; model: string | null; reason: string | null };
-/** Comment le brouillon d'un rapport a été rédigé (dernière trace de Théo pour ce rapport) ; null si aucun modèle n'était en jeu. */
-export async function getDraftProvenance(tenantId: string, reportId: string): Promise<DraftProvenance | null> {
-  const [r] = await db.select({ mode: schema.agentRuns.mode, model: schema.agentRuns.model, reason: schema.agentRuns.fallbackReason }).from(schema.agentRuns)
-    .where(and(eq(schema.agentRuns.tenantId, tenantId), eq(schema.agentRuns.agentId, "reporting"), eq(schema.agentRuns.operation, "draftReport"), sql`${schema.agentRuns.trace}->>'reportId' = ${reportId}`))
+/**
+ * Comment le texte actuel du brouillon a été rédigé : la trace de Théo dont l'empreinte est celle du texte affiché.
+ * Un texte régénéré sans modèle, retouché puis ramené aux règles, ou concurrent d'une autre régénération ne reprend donc jamais la provenance d'un autre texte ; null alors.
+ */
+export async function getDraftProvenance(tenantId: string, r: { propertyId: string; month: string; narrative: string }): Promise<DraftProvenance | null> {
+  const [x] = await db.select({ mode: schema.agentRuns.mode, model: schema.agentRuns.model, reason: schema.agentRuns.fallbackReason }).from(schema.agentRuns)
+    .where(and(eq(schema.agentRuns.tenantId, tenantId), eq(schema.agentRuns.agentId, "reporting"), eq(schema.agentRuns.operation, "draftReport"),
+      sql`${schema.agentRuns.trace}->>'propertyId' = ${r.propertyId}`, sql`${schema.agentRuns.trace}->>'month' = ${r.month}`, sql`${schema.agentRuns.trace}->>'narrativeHash' = ${narrativeHash(r.narrative)}`))
     .orderBy(desc(schema.agentRuns.createdAt)).limit(1);
-  return r ? { mode: r.mode === "LLM" ? "LLM" : "DETERMINISTIC", model: r.model, reason: r.reason } : null;
+  return x ? { mode: x.mode === "LLM" ? "LLM" : "DETERMINISTIC", model: x.model, reason: x.reason } : null;
 }
