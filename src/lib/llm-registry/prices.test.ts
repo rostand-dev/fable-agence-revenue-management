@@ -14,10 +14,24 @@ const FILE = {
   "mistral/mistral-small-latest": { input_cost_per_token: 1.5e-7, output_cost_per_token: 6e-7 },
 };
 
+describe("prix officiels du catalogue (fournisseurs absents de LiteLLM)", () => {
+  it("chaque modèle Agnes a un prix officiel daté et sourcé, et seulement eux", () => {
+    for (const m of CATALOG) {
+      if (m.provider !== "agnes") { expect(m.officialPrice).toBeUndefined(); continue; }
+      expect(m.officialPrice!.input).toBeGreaterThan(0);
+      expect(m.officialPrice!.output).toBeGreaterThan(m.officialPrice!.input);
+      expect(m.officialPrice!.checkedAt).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(m.officialPrice!.source).toContain("agnes-ai.com");
+    }
+    expect(CATALOG.filter((m) => m.provider === "agnes").map((m) => m.modelId)).toEqual(["agnes-3.0-flash", "agnes-3.0-pro", "agnes-2.5-pro"]);
+  });
+});
+
 describe("prix : lecture du fichier LiteLLM", () => {
   const facts = parseLitellmPrices(FILE);
-  it("les 5 modèles du catalogue sont lus, en USD par million de jetons sans bruit de virgule flottante", () => {
-    expect([...facts.keys()].sort()).toEqual(CATALOG.map((m) => m.modelId).sort());
+  it("les modèles du catalogue publiés par LiteLLM sont lus, en USD par million de jetons sans bruit de virgule flottante", () => {
+    // Agnes n'est pas dans le fichier LiteLLM : ses prix viennent du catalogue (prix officiels)
+    expect([...facts.keys()].sort()).toEqual(CATALOG.filter((m) => !m.officialPrice).map((m) => m.modelId).sort());
     expect(facts.get("claude-haiku-5-5")!.price).toMatchObject({ inputPerMtok: 0.1, outputPerMtok: 0.5 });
     expect(facts.get("gpt-6.1-terra")!.price).toMatchObject({ inputPerMtok: 1, outputPerMtok: 5 });
     expect(facts.get("claude-sonnet-5-5")!.price).toMatchObject({ inputPerMtok: 2, outputPerMtok: 10 });

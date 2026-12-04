@@ -62,11 +62,14 @@ const EXTRA: Record<string, string[]> = {
   // Théo : types et fonctions pures du rapport mensuel et des mesures (aucune base, aucun réseau ; leur pureté est vérifiée plus bas)
   "reporting.ts": ["../experiments/outcome", "../reports/monthly"],
   "owner-keys.ts": ["@/db", "drizzle-orm", "../llm-registry/catalog"],
-  "fake-llm-server.ts": ["node:http", "node:net"],
+  // Agnes AI : catalogue (identifiants des modèles à sonder) et adresse de l'API (AGNES_API_BASE), en lecture seule, purs
+  "agnes.ts": ["../llm-registry/catalog", "../llm-registry/config"],
+  "gateway.ts": ["../llm-registry/catalog", "../llm-registry/config"],
+  "fake-llm-server.ts": ["node:http", "node:net", "../llm-registry/catalog"],
 };
 /** Seuls ces fichiers contactent le réseau, et seulement ces hôtes. */
-const NETWORK = ["gateway.ts", "llm.ts", "owner-keys.ts"];
-const HOSTS = ["api.anthropic.com", "api.openai.com", "api.mistral.ai"];
+const NETWORK = ["gateway.ts", "llm.ts", "owner-keys.ts", "agnes.ts"];
+const HOSTS = ["api.anthropic.com", "api.openai.com", "api.mistral.ai", "apihub.agnes-ai.com"];
 
 describe("agents : aucune écriture externe (US-075)", () => {
   it("la liste des modules d'agents couvre les agents de l'épic, sans sous-dossier imprévu", () => {

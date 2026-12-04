@@ -2,7 +2,7 @@
  * Passerelle LLM multi-fournisseur à sorties JSON (US-070, blueprint ADR-004).
  *
  * Une seule porte d'entrée pour tout ce que les agents demandent à un modèle de langage :
- *  - un FOURNISSEUR est un adaptateur minimal (`LlmProvider`) : Anthropic, OpenAI, Mistral ou scripté (tests, golden cases) ;
+ *  - un FOURNISSEUR est un adaptateur minimal (`LlmProvider`) : Anthropic, OpenAI, Mistral, Agnes AI ou scripté (tests, golden cases) ;
  *  - une CIBLE (`GatewayTarget`) = un fournisseur + la clé DU PROPRIÉTAIRE chez ce fournisseur + un modèle ; la liste de cibles est ordonnée : en cas d'échec, la suivante prend le relais.
  *    Le serveur ne détient aucune clé de modèle : une donnée n'est jamais envoyée à un fournisseur pour lequel le propriétaire n'a pas saisi sa propre clé ;
  *  - la SORTIE est toujours un objet JSON validé par un schéma Zod. Une sortie invalide déclenche une seule demande de correction, puis un changement de cible ;
@@ -15,8 +15,11 @@
 import { z } from "zod";
 import { maskPii } from "../privacy/pii";
 import { callLlm, LlmError } from "./llm";
+import { AGNES_LABEL, agnesHttpError, errorCodeOf, parseRetryAfter, readErrorBody } from "./agnes";
+import { agnesBase } from "../llm-registry/config";
+import type { ProviderKey } from "../llm-registry/catalog";
 
-export type ProviderId = "anthropic" | "openai" | "mistral" | "scripted";
+export type ProviderId = ProviderKey | "scripted";
 export type ProviderRequest = { model: string; system: string; user: string; maxTokens: number; timeoutMs: number };
 export type ProviderReply = { text: string; inputTokens: number | null; outputTokens: number | null; truncated: boolean };
 export interface LlmProvider {
@@ -56,7 +59,7 @@ export const openaiProvider: LlmProvider = {
       clearTimeout(timer);
       throw new LlmError(e?.name === "AbortError" ? "OpenAI n'a pas répondu à temps." : "OpenAI est injoignable depuis le serveur.");
     }
-    if (!res.ok) { clearTimeout(timer); throw new LlmError(res.status === 401 ? "Clé API refusée par OpenAI." : res.status === 429 ? "Trop de requêtes vers OpenAI." : `OpenAI a répondu par une erreur (HTTP ${res.status}).`, res.status); }
+    if (!res.ok) { const quota = res.status === 429 && /insufficient_quota|exceeded your current quota|billing/i.test(await readErrorBody(res)); clearTimeout(timer); throw new LlmError(quota ? "Solde ou quota épuisé chez OpenAI : vérifiez votre offre sur leur plateforme." : res.status === 401 ? "Clé API refusée par OpenAI." : res.status === 429 ? "Trop de requêtes vers OpenAI." : `OpenAI a répondu par une erreur (HTTP ${res.status}).`, quota ? 402 : res.status); }
     let data: any;
     try { data = await res.json(); } catch { throw new LlmError("Réponse OpenAI illisible ou trop lente."); } finally { clearTimeout(timer); }
     const choice = data?.choices?.[0];
@@ -85,7 +88,7 @@ export const mistralProvider: LlmProvider = {
       clearTimeout(timer);
       throw new LlmError(e?.name === "AbortError" ? "Mistral n'a pas répondu à temps." : "Mistral est injoignable depuis le serveur.");
     }
-    if (!res.ok) { clearTimeout(timer); throw new LlmError(res.status === 401 ? "Clé API refusée par Mistral." : res.status === 429 ? "Trop de requêtes vers Mistral." : `Mistral a répondu par une erreur (HTTP ${res.status}).`, res.status); }
+    if (!res.ok) { const quota = res.status === 429 && /insufficient_quota|exceeded your current quota|billing/i.test(await readErrorBody(res)); clearTimeout(timer); throw new LlmError(quota ? "Solde ou quota épuisé chez Mistral : vérifiez votre offre sur leur plateforme." : res.status === 401 ? "Clé API refusée par Mistral." : res.status === 429 ? "Trop de requêtes vers Mistral." : `Mistral a répondu par une erreur (HTTP ${res.status}).`, quota ? 402 : res.status); }
     let data: any;
     try { data = await res.json(); } catch { throw new LlmError("Réponse Mistral illisible ou trop lente."); } finally { clearTimeout(timer); }
     const choice = data?.choices?.[0];
@@ -99,8 +102,60 @@ export const mistralProvider: LlmProvider = {
   },
 };
 
+/**
+ * Modèles Agnes qui ont refusé le mode JSON (`response_format`) : la passerelle ne le leur redemande plus jusqu'au redémarrage.
+ * Sans mode JSON, la consigne JSON du prompt et la validation par schéma de `generateJson` suffisent (une sortie invalide fait monter de niveau).
+ */
+const agnesNoJsonMode = new Set<string>();
+export const resetAgnesJsonMode = () => agnesNoJsonMode.clear();
+
+/** Agnes AI (API « chat completions » compatible OpenAI), avec la clé du propriétaire. Même masquage que les autres : tout passe par `generateJson`. */
+export const agnesProvider: LlmProvider = {
+  id: "agnes",
+  async complete(apiKey, req) {
+    // un seul délai pour tout l'appel, nouvel essai sans mode JSON et lecture de la réponse compris
+    const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), req.timeoutMs);
+    const send = async (jsonMode: boolean): Promise<Response> => {
+      try {
+        return await fetch(agnesBase() + "/v1/chat/completions", {
+          method: "POST", signal: ctrl.signal, cache: "no-store", redirect: "error",
+          headers: { authorization: "Bearer " + apiKey, "content-type": "application/json", accept: "application/json" },
+          body: JSON.stringify({ model: req.model, max_tokens: req.maxTokens, ...(jsonMode ? { response_format: { type: "json_object" } } : {}), messages: [{ role: "system", content: req.system }, { role: "user", content: req.user }] }),
+        });
+      } catch (e: any) {
+        clearTimeout(timer);
+        throw new LlmError(e?.name === "AbortError" ? `${AGNES_LABEL} n'a pas répondu à temps.` : `${AGNES_LABEL} est injoignable depuis le serveur.`);
+      }
+    };
+    const jsonMode = !agnesNoJsonMode.has(req.model);
+    let res = await send(jsonMode);
+    // mode JSON non documenté chez Agnes : une requête refusée (400 / 422) est renvoyée une fois sans lui
+    if (jsonMode && (res.status === 400 || res.status === 422)) {
+      const why = await readErrorBody(res);
+      // modèle non textuel (images, vidéo) appelé en chat : un nouvel essai ne servirait à rien
+      if (/image model|video model|not a chat model/i.test(why)) { clearTimeout(timer); throw new LlmError(`Ce modèle ${AGNES_LABEL} n'est pas un modèle de texte : choisissez-en un autre pour cet agent.`, res.status); }
+      res = await send(false);
+      // mémorisé seulement si le refus visait bien le mode JSON (un prompt trop long, par exemple, ne doit pas le couper pour tout le monde)
+      if (res.ok && /response_format|json_object|json mode/i.test(why)) agnesNoJsonMode.add(req.model);
+    }
+    if (!res.ok) {
+      // code d'erreur Agnes (lu sur 4 Kio au plus) : distingue un solde épuisé (403 « insufficient_user_quota ») d'un vrai refus d'accès
+      const code = errorCodeOf(await readErrorBody(res));
+      clearTimeout(timer);
+      throw res.status === 401 ? new LlmError(`Clé API refusée par ${AGNES_LABEL}.`, 401)
+        : res.status === 403 && code !== "insufficient_user_quota" ? new LlmError(`Accès refusé par ${AGNES_LABEL} pour ce modèle (offre ou droits de la clé).`, 403)
+        : agnesHttpError(res.status, code, parseRetryAfter(res.headers.get("retry-after")));
+    }
+    let data: any;
+    try { data = await res.json(); } catch { throw new LlmError(`Réponse ${AGNES_LABEL} illisible ou trop lente.`); } finally { clearTimeout(timer); }
+    const choice = data?.choices?.[0], content = choice?.message?.content;
+    const text = typeof content === "string" ? content : Array.isArray(content) ? content.map((c: any) => (typeof c?.text === "string" ? c.text : "")).join("") : "";
+    return { text: text.trim(), inputTokens: data?.usage?.prompt_tokens ?? null, outputTokens: data?.usage?.completion_tokens ?? null, truncated: choice?.finish_reason === "length" };
+  },
+};
+
 /** Adaptateur d'un fournisseur du catalogue. */
-export const providerByKey = (k: "anthropic" | "openai" | "mistral"): LlmProvider => (k === "anthropic" ? anthropicProvider : k === "openai" ? openaiProvider : mistralProvider);
+export const providerByKey = (k: ProviderKey): LlmProvider => (k === "anthropic" ? anthropicProvider : k === "openai" ? openaiProvider : k === "mistral" ? mistralProvider : agnesProvider);
 
 /**
  * Fournisseur scripté (tests, golden cases, démonstrations hors ligne) : aucune requête réseau, la réponse vient d'une fonction.

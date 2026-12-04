@@ -209,6 +209,10 @@ describe("banc d'évaluation et suspension (base réelle)", () => {
     const [row] = await db.select().from(schema.llmQualifications).where(eq(schema.llmQualifications.modelId, "claude-haiku-5-5"));
     expect(row.status).toBe("SUSPENDED");
     expect(row.reason).toContain("banc insuffisant");
+    // la cause des échecs est enregistrée avec le verdict (affichée sur la carte du modèle)
+    const d: any = row.details;
+    expect(d.failures).toEqual({ INVALID_JSON: row.benchCases });
+    expect(typeof d.sample).toBe("string");
   });
 
   it("panne du fournisseur pendant le banc (clé refusée, réseau) : interrompu, rien d'enregistré, pas de faux échec du modèle", async () => {
@@ -217,6 +221,31 @@ describe("banc d'évaluation et suspension (base réelle)", () => {
     const out = await runBench({ modelId: "claude-haiku-5-5", apiKey: "k", evaluatedBy: "usr_test", provider: down });
     expect(out).toMatchObject({ ok: false });
     expect(out.ok ? "" : out.error).toContain("Aucun résultat enregistré");
+    expect((await db.select().from(schema.llmQualifications)).length).toBe(0);
+  });
+
+  it("limite de débit du fournisseur (429) pendant le banc : il patiente, reprend le même appel et qualifie le modèle ; le coût n'inclut pas les appels refusés", async () => {
+    const { LlmError } = await import("../agents/llm");
+    const { e2eFakeReply } = await import("../agents/fake-llm-responder");
+    let n = 0;
+    const p = scriptedProvider((req, i) => { n++; if (i === 3 || i === 9) return new LlmError("Trop de requêtes vers Agnes AI.", 429, 5000); const r = e2eFakeReply({ system: req.system, user: req.user, body: {} } as never); return typeof r === "string" ? r : JSON.stringify(r); });
+    const slept: number[] = []; let t = 0;
+    const out = await runBench({ modelId: "claude-haiku-5-5", apiKey: "k", evaluatedBy: "usr_test", provider: p, pace: { sleep: async (ms) => { slept.push(ms); t += ms; }, now: () => t } });
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    expect(out.results.every((r) => r.status === "QUALIFIED" && r.ok === r.total)).toBe(true);
+    expect(slept.filter((x) => x === 5000).length).toBe(2);
+    // aucun faux échec du modèle : les 429 ne comptent pas comme des réponses invalides
+    expect(n).toBe(out.results.reduce((a, r) => a + r.total, 0) + 2);
+  });
+
+  it("limite de débit qui ne se libère pas : banc interrompu, rien d'enregistré, message explicite", async () => {
+    const { LlmError } = await import("../agents/llm");
+    const limited = scriptedProvider(() => new LlmError("Trop de requêtes vers Agnes AI (limite de votre offre). Réessayez dans quelques minutes.", 429, 2000));
+    let t = 0;
+    const out = await runBench({ modelId: "claude-haiku-5-5", apiKey: "k", evaluatedBy: "usr_test", provider: limited, pace: { sleep: async (ms) => { t += ms; }, now: () => t } });
+    expect(out).toMatchObject({ ok: false });
+    expect(out.ok ? "" : out.error).toMatch(/Banc interrompu : Trop de requêtes.*a patienté.*Aucun résultat enregistré/);
     expect((await db.select().from(schema.llmQualifications)).length).toBe(0);
   });
 

@@ -10,7 +10,7 @@ import { PROVIDER_LABEL } from "@/lib/agents/owner-keys";
 import { requireUser } from "@/lib/auth";
 import { fmtDateTime } from "@/lib/dates";
 import { isLlmAdmin } from "@/lib/llm-registry/admin";
-import { BENCH_HOURLY_LIMIT, BENCH_MODEL_COOLDOWN_MIN, QUALIFY_THRESHOLD } from "@/lib/llm-registry/bench";
+import { BENCH_HOURLY_LIMIT, BENCH_MODEL_COOLDOWN_MIN, QUALIFY_THRESHOLD, TASK_LABELS } from "@/lib/llm-registry/bench";
 import { fmtEur } from "@/lib/llm-registry/cap-message";
 import { getCapState, usdToEur } from "@/lib/llm-registry/cap-state";
 import { modelsOverview, MODEL_STATE_LABEL, type ModelRow, type ModelState } from "@/lib/llm-registry/overview";
@@ -41,6 +41,21 @@ function ModelCard({ r, admin }: { r: ModelRow; admin: boolean }) {
           ["Dernière évaluation", r.evaluatedAt ? fmtDateTime(r.evaluatedAt) : <Vq>jamais évalué</Vq>],
           ["Prix validé ($ par million de jetons)", r.price ? price(r.price) : <Vq>inconnu : le modèle n'est pas routé</Vq>],
         ]} />
+        {r.suspensions.length > 0 && (
+          <details data-testid="suspensions" style={{ margin: "10px 0 0" }}>
+            <summary style={{ cursor: "pointer", minHeight: 44, display: "flex", alignItems: "center", gap: 8, textDecoration: "underline" }}><span aria-hidden="true" className="suspension-arrow" />Pourquoi {r.suspensions.length > 1 ? `${r.suspensions.length} tâches sont suspendues` : "une tâche est suspendue"}</summary>
+            <ul className="muted" style={{ margin: "6px 0 0", paddingLeft: 18, overflowWrap: "anywhere" }}>
+              {r.suspensions.map((x) => (
+                <li key={x.task} style={{ margin: "0 0 8px" }}>
+                  <strong>{TASK_LABELS[x.task] ?? x.task}</strong>
+                  {x.ok !== null && x.total !== null ? ` : ${x.ok} cas réussi${x.ok > 1 ? "s" : ""} sur ${x.total}` : x.reason ? ` : ${x.reason}` : ""}
+                  {x.failures.length > 0 && <> ; échecs : {x.failures.map((f) => `${f.count} × ${f.label}`).join(", ")}</>}
+                  {x.sample && <><br />Exemple{x.failures[0] ? ` (${x.failures[0].label})` : ""} : {x.sample}</>}
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
         {r.pending && (
           <div data-testid="price-pending">
             <Banner role="attention" title="Nouveau prix détecté : à valider">
@@ -60,9 +75,9 @@ function ModelCard({ r, admin }: { r: ModelRow; admin: boolean }) {
           <ActionForm action={benchModelAction} hidden={{ modelId: m.modelId }}>
             <p className="muted" style={{ margin: "0 0 10px" }}>
               Le test appelle ce modèle avec <strong>votre clé</strong> sur des cas synthétiques (aucune donnée de logement n'est envoyée) : {r.benchCalls} appel{r.benchCalls > 1 ? "s" : ""}, seuil de qualification {Math.round(QUALIFY_THRESHOLD * 100)} %.{" "}
-              {bench === null ? <strong>Coût non chiffrable : le prix est inconnu, le test est refusé.</strong> : <>Coût estimé : <strong data-testid="bench-estimate">≈ {fmtEur(usdToEur(bench))}</strong> (au plus {fmtEur(usdToEur(r.benchMaxUsd ?? bench))} si des corrections sont nécessaires), compté dans votre plafond.</>}
+              {bench === null ? <strong>Coût non chiffrable : le prix est inconnu, le test est refusé.</strong> : <>Coût estimé : <strong data-testid="bench-estimate">≈ {fmtEur(usdToEur(bench))}</strong> (au plus {fmtEur(usdToEur(r.benchMaxUsd ?? bench))} si des corrections sont nécessaires), compté dans votre plafond.</>}{admin && <>{" "}Si le fournisseur limite le débit de votre offre, le test patiente puis reprend ; il s'arrête au bout de 10 minutes au plus.</>}
             </p>
-            {admin ? <Submit className="btn" icon="signal" pendingLabel="Test en cours (quelques minutes)…">Tester ce modèle</Submit> : <span className="muted">Le lancement d'un test est réservé à l'exploitant de la plateforme : son verdict est partagé par tous les comptes.</span>}
+            {admin ? <Submit className="btn" icon="signal" pendingLabel="Test en cours (de quelques minutes à dix minutes)…">Tester ce modèle</Submit> : <span className="muted">Le lancement d'un test est réservé à l'exploitant de la plateforme : son verdict est partagé par tous les comptes.</span>}
           </ActionForm>
         )}
       </div>

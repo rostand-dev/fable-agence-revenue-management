@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { anthropicProvider, describeIssues, generateJson, mistralProvider, openaiProvider, parseJsonObject, providerByKey, schemaHint, scriptedProvider, type GatewayTarget } from "./gateway";
+import { agnesProvider, anthropicProvider, describeIssues, generateJson, mistralProvider, openaiProvider, parseJsonObject, providerByKey, resetAgnesJsonMode, schemaHint, scriptedProvider, type GatewayTarget } from "./gateway";
 import { startFakeLlmServer, type FakeLlmServer } from "./fake-llm-server";
 
 const Out = z.object({ summary: z.string().min(3), score: z.number().int().min(0).max(10) });
@@ -181,15 +181,16 @@ describe("adaptateurs par fournisseur", () => {
     expect(providerByKey("anthropic")).toBe(anthropicProvider);
     expect(providerByKey("openai")).toBe(openaiProvider);
     expect(providerByKey("mistral")).toBe(mistralProvider);
-    expect(["anthropic", "openai", "mistral"].map((k) => providerByKey(k as never).id)).toEqual(["anthropic", "openai", "mistral"]);
+    expect(providerByKey("agnes")).toBe(agnesProvider);
+    expect(["anthropic", "openai", "mistral", "agnes"].map((k) => providerByKey(k as never).id)).toEqual(["anthropic", "openai", "mistral", "agnes"]);
   });
 });
 
 // Test fonctionnel : vraies requêtes HTTP vers un faux serveur local (aucun réseau externe, aucune clé réelle).
 describe("fournisseurs réels contre un faux serveur HTTP", () => {
   let srv: FakeLlmServer;
-  afterEach(async () => { await srv?.close(); delete process.env.ANTHROPIC_API_BASE; delete process.env.OPENAI_API_BASE; delete process.env.MISTRAL_API_BASE; });
-  beforeEach(() => { delete process.env.ANTHROPIC_API_BASE; delete process.env.OPENAI_API_BASE; delete process.env.MISTRAL_API_BASE; });
+  afterEach(async () => { await srv?.close(); delete process.env.ANTHROPIC_API_BASE; delete process.env.OPENAI_API_BASE; delete process.env.MISTRAL_API_BASE; delete process.env.AGNES_API_BASE; });
+  beforeEach(() => { delete process.env.ANTHROPIC_API_BASE; delete process.env.OPENAI_API_BASE; delete process.env.MISTRAL_API_BASE; delete process.env.AGNES_API_BASE; resetAgnesJsonMode(); });
 
   it("Anthropic : clé et modèle transmis, sortie JSON validée, jetons lus", async () => {
     srv = await startFakeLlmServer(() => "Voici : " + good);
@@ -226,6 +227,126 @@ describe("fournisseurs réels contre un faux serveur HTTP", () => {
     expect(r.ok).toBe(false);
     expect(JSON.stringify(r)).not.toContain("mistral-cle-refusee");
     expect(r.ok ? "" : r.message).toContain("refusée par Mistral");
+  });
+
+  it("Agnes AI : mode JSON demandé, clé en Bearer, préfixe /agnes, sortie validée et jetons lus", async () => {
+    srv = await startFakeLlmServer(() => good);
+    process.env.AGNES_API_BASE = srv.url + "/agnes/";
+    const r = await generateJson([{ provider: agnesProvider, apiKey: "agnes-cle-de-test-0123456789", model: "agnes-3.0-flash", source: "utilisateur" }], call);
+    expect(r.ok).toBe(true);
+    expect(srv.requests[0]).toMatchObject({ provider: "agnes", apiKey: "agnes-cle-de-test-0123456789", model: "agnes-3.0-flash" });
+    expect(srv.requests[0].body.response_format).toEqual({ type: "json_object" });
+    expect(srv.requests[0].body.max_tokens).toBeGreaterThan(0);
+    if (r.ok) expect(r.meta.outputTokens).toBeGreaterThan(0);
+  });
+
+  it("Agnes AI : un 400 sans rapport avec le mode JSON est réessayé sans lui, mais ne le coupe pas pour la suite", async () => {
+    srv = await startFakeLlmServer((req) => (req.body.response_format && srv.requests.length === 1 ? { status: 400 } : good));
+    process.env.AGNES_API_BASE = srv.url + "/agnes";
+    const t: GatewayTarget = { provider: agnesProvider, apiKey: "agnes-cle-de-test-0123456789", model: "agnes-3.0-flash", source: "utilisateur" };
+    expect((await generateJson([t], call)).ok).toBe(true);
+    expect((await generateJson([t], call)).ok).toBe(true);
+    expect(srv.requests.map((q) => !!q.body.response_format)).toEqual([true, false, true]);
+  });
+
+  it("Agnes AI : mode JSON refusé (400 qui cite response_format) = un seul nouvel essai sans lui, puis plus jamais redemandé pour ce modèle", async () => {
+    srv = await startFakeLlmServer((req) => (req.body.response_format ? { status: 400, body: { error: { message: "response_format is not supported" } } } : good));
+    process.env.AGNES_API_BASE = srv.url + "/agnes";
+    const t: GatewayTarget = { provider: agnesProvider, apiKey: "agnes-cle-de-test-0123456789", model: "agnes-3.0-pro", source: "utilisateur" };
+    const r1 = await generateJson([t], call);
+    expect(r1.ok).toBe(true);
+    expect(srv.requests.map((q) => !!q.body.response_format)).toEqual([true, false]);
+    const r2 = await generateJson([t], call);
+    expect(r2.ok).toBe(true);
+    expect(srv.requests.map((q) => !!q.body.response_format)).toEqual([true, false, false]);
+  });
+
+  it("Agnes AI : une erreur qui persiste sans mode JSON reste une erreur (pas de boucle)", async () => {
+    srv = await startFakeLlmServer(() => ({ status: 400 }));
+    process.env.AGNES_API_BASE = srv.url + "/agnes";
+    const r = await generateJson([{ provider: agnesProvider, apiKey: "agnes-cle-de-test-0123456789", model: "agnes-3.0-flash", source: "utilisateur" }], call);
+    expect(r).toMatchObject({ ok: false, kind: "PROVIDER_ERROR" });
+    expect(srv.requests).toHaveLength(2);
+  });
+
+  it("Agnes AI : 422 traité comme 400 ; solde épuisé (402) = message clair", async () => {
+    srv = await startFakeLlmServer((req) => (req.body.response_format ? { status: 422 } : { status: 402 }));
+    process.env.AGNES_API_BASE = srv.url + "/agnes";
+    const r = await generateJson([{ provider: agnesProvider, apiKey: "agnes-cle-de-test-0123456789", model: "agnes-3.0-flash", source: "utilisateur" }], call);
+    expect(r.ok ? "" : r.message).toContain("Solde ou quota épuisé");
+    expect(srv.requests.map((q) => !!q.body.response_format)).toEqual([true, false]);
+  });
+
+  const agnesCall = () => generateJson([{ provider: agnesProvider, apiKey: "agnes-cle-de-test-0123456789", model: "agnes-3.0-pro", source: "utilisateur" }], call);
+
+  it("OpenAI / Mistral : 429 « quota épuisé » = solde épuisé (402, jamais repris), 429 simple = trop de requêtes (429)", async () => {
+    for (const [prov, base, label] of [[openaiProvider, "OPENAI_API_BASE", "OpenAI"], [mistralProvider, "MISTRAL_API_BASE", "Mistral"]] as const) {
+      srv = await startFakeLlmServer(() => ({ status: 429, body: { error: { code: "insufficient_quota" } } }));
+      process.env[base] = srv.url + (label === "OpenAI" ? "/" : "/mistral/");
+      await expect(prov.complete("k", { model: "m", system: "s", user: "u", maxTokens: 50, timeoutMs: 5000 })).rejects.toMatchObject({ status: 402, message: expect.stringContaining("Solde ou quota épuisé") });
+      await srv.close();
+      srv = await startFakeLlmServer(() => ({ status: 429 }));
+      process.env[base] = srv.url + (label === "OpenAI" ? "/" : "/mistral/");
+      await expect(prov.complete("k", { model: "m", system: "s", user: "u", maxTokens: 50, timeoutMs: 5000 })).rejects.toMatchObject({ status: 429 });
+      await srv.close();
+    }
+  });
+
+  it("Agnes AI : limite de débit (429) = message clair et délai Retry-After conservé (secondes ou date, borné)", async () => {
+    srv = await startFakeLlmServer(() => ({ status: 429, headers: { "retry-after": "12" } }));
+    process.env.AGNES_API_BASE = srv.url + "/agnes";
+    await expect(agnesProvider.complete("k", { model: "agnes-3.0-flash", system: "s", user: "u", maxTokens: 50, timeoutMs: 5000 })).rejects.toMatchObject({ status: 429, retryAfterMs: 12000, message: expect.stringContaining("Trop de requêtes") });
+    await srv.close();
+    srv = await startFakeLlmServer(() => ({ status: 429, headers: { "retry-after": "99999" } }));
+    process.env.AGNES_API_BASE = srv.url + "/agnes";
+    await expect(agnesProvider.complete("k", { model: "agnes-3.0-flash", system: "s", user: "u", maxTokens: 50, timeoutMs: 5000 })).rejects.toMatchObject({ status: 429, retryAfterMs: 300000 });
+    await srv.close();
+    srv = await startFakeLlmServer(() => ({ status: 429 }));
+    process.env.AGNES_API_BASE = srv.url + "/agnes";
+    await expect(agnesProvider.complete("k", { model: "agnes-3.0-flash", system: "s", user: "u", maxTokens: 50, timeoutMs: 5000 })).rejects.toMatchObject({ status: 429, retryAfterMs: null });
+  });
+
+  it("Agnes AI : solde épuisé (403 « insufficient_user_quota », relevé réel, code à la racine) = message de solde", async () => {
+    srv = await startFakeLlmServer(() => ({ status: 403, body: { message: "Insufficient user quota", type: "AgnesAI_error", code: "insufficient_user_quota" } }));
+    process.env.AGNES_API_BASE = srv.url + "/agnes";
+    const r = await agnesCall();
+    expect(r.ok ? "" : r.message).toContain("Solde ou quota épuisé");
+  });
+
+  it("Agnes AI : solde épuisé au format OpenAI (code sous error) = message de solde", async () => {
+    srv = await startFakeLlmServer(() => ({ status: 403, body: { error: { code: "insufficient_user_quota" } } }));
+    process.env.AGNES_API_BASE = srv.url + "/agnes";
+    const r = await agnesCall();
+    expect(r.ok ? "" : r.message).toContain("Solde ou quota épuisé");
+  });
+
+  it("Agnes AI : 403 sans code (corps vide, non JSON ou énorme) = « accès refusé », sans planter", async () => {
+    for (const body of [{}, "<html>refus</html>", "x".repeat(50_000)]) {
+      srv = await startFakeLlmServer(() => ({ status: 403, body }));
+      process.env.AGNES_API_BASE = srv.url + "/agnes";
+      const r = await agnesCall();
+      expect(r.ok ? "" : r.message).toContain("Accès refusé par Agnes AI");
+      await srv.close();
+    }
+    srv = undefined as never;
+  });
+
+  it("Agnes AI : modèle d'images appelé en chat (400 « image model », relevé réel) = message clair, aucun nouvel essai", async () => {
+    srv = await startFakeLlmServer(() => ({ status: 400, body: { code: "invalid_request", message: "Model agnes-image-2.1-flash is an image model. Use /v1/images/generations." } }));
+    process.env.AGNES_API_BASE = srv.url + "/agnes";
+    const r = await generateJson([{ provider: agnesProvider, apiKey: "agnes-cle-de-test-0123456789", model: "agnes-image-2.1-flash", source: "utilisateur" }], call);
+    expect(r.ok ? "" : r.message).toContain("n'est pas un modèle de texte");
+    expect(srv.requests).toHaveLength(1);
+  });
+
+  it("Agnes AI : clé refusée (401) = erreur claire sans la clé, aucun nouvel essai", async () => {
+    srv = await startFakeLlmServer(() => ({ status: 401 }));
+    process.env.AGNES_API_BASE = srv.url + "/agnes";
+    const r = await generateJson([{ provider: agnesProvider, apiKey: "agnes-cle-refusee-0123456789", model: "agnes-3.0-flash", source: "utilisateur" }], call);
+    expect(r.ok).toBe(false);
+    expect(JSON.stringify(r)).not.toContain("agnes-cle-refusee");
+    expect(r.ok ? "" : r.message).toContain("refusée par Agnes AI");
+    expect(srv.requests).toHaveLength(1);
   });
 
   it("bascule d'Anthropic en panne (HTTP 529) vers OpenAI, et trace les deux tentatives", async () => {

@@ -1,5 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
+import { readdirSync } from "node:fs";
+import path from "node:path";
 import { httpCredentials } from "./e2e/helpers/env";
+import { SANS_360 } from "./e2e/couverture";
 
 /**
  * Tests de bout en bout (navigateur réel), bureau et mobile.
@@ -10,6 +13,7 @@ import { httpCredentials } from "./e2e/helpers/env";
  * - PLAYWRIGHT_WORKERS : nombre de tests lancés en même temps (entier positif). Absent : la moitié des cœurs de la machine (2 sur un runner GitHub).
  * - ANTHROPIC_API_BASE : adresse du faux serveur de modèle (ex. http://127.0.0.1:4011). Si elle pointe vers cette machine, le faux serveur (scripts/fake-llm-server.ts)
  *   est lancé avant l'application, qui le lit comme elle lirait Anthropic (avec la clé factice DEMO_ACCOUNT_LLM_KEY, enregistrée comme clé du propriétaire du compte de démo). Absente : les agents restent en repli déterministe.
+ *   Le même faux serveur sert OpenAI (OPENAI_API_BASE), Mistral (MISTRAL_API_BASE, sous /mistral) et Agnes AI (AGNES_API_BASE, sous /agnes).
  * - PRICELABS_API_BASE : adresse du faux serveur PriceLabs (ex. http://127.0.0.1:4010/v1). Si elle pointe vers cette machine, le faux serveur
  *   (scripts/fake-pricelabs-server.ts) est lancé avant l'application, qui le lit comme elle lirait PriceLabs. Absente : les tests PriceLabs sont ignorés.
  */
@@ -25,10 +29,22 @@ const fakeLlm = (() => { try { const u = new URL(process.env.ANTHROPIC_API_BASE 
 // Les largeurs mobiles couvrent les petits téléphones (360 px) et les courants (390 px). Elles se présentent comme un téléphone Android :
 // l'application y sert le mode poche (version allégée). Les tests d'un écran réservé à l'ordinateur choisissent la version complète (e2e/helpers/view.ts).
 const PHONE_UA = devices["Pixel 7"].userAgent;
-const chromium = (name: string, viewport: { width: number; height: number }, mobile: boolean) => ({
+// Largeurs ciblées (e2e/couverture.ts). Un nom inconnu (fichier renommé, casse différente) ou en double arrête la configuration :
+// un fichier ne doit jamais changer de largeurs sans qu'on le voie.
+const specs = (noms: string[]) => {
+  const fichiers = new Set(readdirSync(path.join(__dirname, "e2e")));
+  const vus = new Set<string>();
+  return noms.map((nom) => {
+    if (vus.has(nom)) throw new Error(`e2e/couverture.ts : « ${nom} » apparaît deux fois`);
+    vus.add(nom);
+    if (!fichiers.has(`${nom}.spec.ts`)) throw new Error(`e2e/couverture.ts : e2e/${nom}.spec.ts n'existe pas`);
+    return new RegExp(`[\\\\/]e2e[\\\\/]${nom.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\.spec\\.ts$`);
+  });
+};
+const chromium = (name: string, viewport: { width: number; height: number }, mobile: boolean, ignore: RegExp[] = []) => ({
   name,
   dependencies: ["setup"],
-  testIgnore: /auth\.setup\.ts/,
+  testIgnore: [/auth\.setup\.ts/, ...ignore],
   use: {
     ...devices["Desktop Chrome"],
     ...(mobile ? { userAgent: PHONE_UA } : {}),
@@ -61,7 +77,7 @@ export default defineConfig({
     { name: "setup", testMatch: /auth\.setup\.ts/, use: { ...devices["Desktop Chrome"], launchOptions } },
     chromium("bureau", { width: 1280, height: 800 }, false),
     chromium("mobile-390", { width: 390, height: 844 }, true),
-    chromium("mobile-360", { width: 360, height: 740 }, true),
+    chromium("mobile-360", { width: 360, height: 740 }, true, specs(SANS_360)),
   ],
   webServer: external
     ? undefined
