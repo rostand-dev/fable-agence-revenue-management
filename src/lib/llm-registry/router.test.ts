@@ -136,3 +136,32 @@ describe("routeur : le moins cher qui convient", () => {
     expect(profileFor("direction", "chat").task).toBe("chat");
   });
 });
+
+describe("routeur : Agnes AI", () => {
+  const AGNES = ["agnes-3.0-flash", "agnes-3.0-pro", "agnes-2.5-pro"];
+  const book: PriceBook = new Map([...BOOK, ["agnes-3.0-flash", price(0.05, 0.15)], ["agnes-3.0-pro", price(0.1, 0.3)], ["agnes-2.5-pro", price(0.45, 0.9)]]);
+  const withAgnes = new Set<ProviderKey>(["anthropic", "openai", "mistral", "agnes"]);
+
+  it("clé Agnes + prix + qualification : agnes-3.0-flash, le moins cher, ouvre la liste, puis montée de niveau ailleurs", () => {
+    const r = route(base({ ownerProviders: withAgnes, priceBook: book, qualifications: Q([...ALL, ...AGNES]) }));
+    expect(ids(r)[0]).toBe("agnes-3.0-flash");
+    expect(r.targets[0]).toMatchObject({ provider: "agnes", tier: "eco" });
+  });
+
+  it("jamais sans clé Agnes du propriétaire, même qualifié et moins cher", () => {
+    const r = route(base({ priceBook: book, qualifications: Q([...ALL, ...AGNES]) }));
+    expect(r.targets.some((t) => t.provider === "agnes")).toBe(false);
+  });
+
+  it("jamais non qualifié (aucun test lancé) : le démarrage reste celui d'aujourd'hui", () => {
+    const r = route(base({ ownerProviders: withAgnes, priceBook: book }));
+    expect(r.targets.some((t) => t.provider === "agnes")).toBe(false);
+  });
+
+  it("jamais sans prix ni retiré (verdict du registre), ni absent de la liste de la clé", () => {
+    const unroutable = MODELS.map((m) => (m.provider === "agnes" ? { ...m, routable: false } : m));
+    expect(route(base({ ownerProviders: withAgnes, models: unroutable, priceBook: book, qualifications: Q([...ALL, ...AGNES]) })).targets.some((t) => t.provider === "agnes")).toBe(false);
+    const r = route(base({ ownerProviders: withAgnes, priceBook: book, qualifications: Q([...ALL, ...AGNES]), ownerModels: { agnes: new Set(["agnes-2.5-pro"]) } }));
+    expect(ids(r)).not.toContain("agnes-3.0-flash");
+  });
+});

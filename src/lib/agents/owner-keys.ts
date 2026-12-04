@@ -1,15 +1,16 @@
 /**
- * Clés de modèles DU PROPRIÉTAIRE, une par fournisseur (Anthropic, OpenAI, Mistral). Le serveur n'en détient aucune :
+ * Clés de modèles DU PROPRIÉTAIRE, une par fournisseur (Anthropic, OpenAI, Mistral, Agnes AI). Le serveur n'en détient aucune :
  * c'est la seule source de clés pour l'application. Les clés sont chiffrées en base (APP_SECRET) et ne quittent jamais le serveur.
  */
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { decryptSecret } from "../secret";
 import { LlmError, listAnthropicModels, type LlmModelInfo } from "./llm";
-import type { ProviderKey } from "../llm-registry/catalog";
+import { PROVIDERS, type ProviderKey } from "../llm-registry/catalog";
+import { AGNES_LABEL, listAgnesModels } from "./agnes";
 
-export const PROVIDER_KEYS: readonly ProviderKey[] = ["anthropic", "openai", "mistral"];
-export const PROVIDER_LABEL: Record<ProviderKey, string> = { anthropic: "Anthropic", openai: "OpenAI", mistral: "Mistral" };
+export const PROVIDER_KEYS: readonly ProviderKey[] = PROVIDERS;
+export const PROVIDER_LABEL: Record<ProviderKey, string> = { anthropic: "Anthropic", openai: "OpenAI", mistral: "Mistral", agnes: AGNES_LABEL };
 export const isProviderKey = (v: unknown): v is ProviderKey => typeof v === "string" && (PROVIDER_KEYS as readonly string[]).includes(v);
 
 const compatBase = (p: "openai" | "mistral") => p === "openai" ? (process.env.OPENAI_API_BASE || "https://api.openai.com").replace(/\/$/, "") : (process.env.MISTRAL_API_BASE || "https://api.mistral.ai").replace(/\/$/, "");
@@ -17,6 +18,8 @@ const compatBase = (p: "openai" | "mistral") => p === "openai" ? (process.env.OP
 /** Modèles que cette clé peut réellement utiliser (GET /v1/models). Erreurs en français, sans jamais citer la clé. Appel serveur uniquement. */
 export async function listProviderModels(provider: ProviderKey, apiKey: string): Promise<LlmModelInfo[]> {
   if (provider === "anthropic") return listAnthropicModels(apiKey);
+  // Agnes : liste des modèles non documentée, sondage du catalogue si elle n'existe pas (voir agnes.ts)
+  if (provider === "agnes") return (await listAgnesModels(apiKey)).models.map((m) => ({ id: m.id, name: m.id, createdAt: m.createdAt }));
   const label = PROVIDER_LABEL[provider], ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 15000);
   let res: Response;
   try {

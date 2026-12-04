@@ -13,6 +13,7 @@ import { SANS_360 } from "./e2e/couverture";
  * - PLAYWRIGHT_WORKERS : nombre de tests lancés en même temps (entier positif). Absent : la moitié des cœurs de la machine (2 sur un runner GitHub).
  * - ANTHROPIC_API_BASE : adresse du faux serveur de modèle (ex. http://127.0.0.1:4011). Si elle pointe vers cette machine, le faux serveur (scripts/fake-llm-server.ts)
  *   est lancé avant l'application, qui le lit comme elle lirait Anthropic (avec la clé factice DEMO_ACCOUNT_LLM_KEY, enregistrée comme clé du propriétaire du compte de démo). Absente : les agents restent en repli déterministe.
+ *   Le même faux serveur sert OpenAI (OPENAI_API_BASE), Mistral (MISTRAL_API_BASE, sous /mistral) et Agnes AI (AGNES_API_BASE, sous /agnes).
  * - PRICELABS_API_BASE : adresse du faux serveur PriceLabs (ex. http://127.0.0.1:4010/v1). Si elle pointe vers cette machine, le faux serveur
  *   (scripts/fake-pricelabs-server.ts) est lancé avant l'application, qui le lit comme elle lirait PriceLabs. Absente : les tests PriceLabs sont ignorés.
  */

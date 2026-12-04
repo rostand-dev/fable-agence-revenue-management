@@ -23,7 +23,7 @@ function pricesState({ pending: n, canDecide }: IaHubFacts): NonNullable<HubCard
 export function iaHubCards(facts: IaHubFacts): HubCard[] {
   const { providers, providersTotal, cap } = facts;
   return [
-    { key: "cles", href: "/modeles/cles", title: "Clés fournisseurs", description: "Vos clés Anthropic, OpenAI et Mistral. Vos données ne partent que chez les fournisseurs dont vous avez saisi la clé.",
+    { key: "cles", href: "/modeles/cles", title: "Clés fournisseurs", description: "Vos clés Anthropic, OpenAI, Mistral et Agnes AI. Vos données ne partent que chez les fournisseurs dont vous avez saisi la clé.",
       state: { role: providers ? "sain" : "neutre", label: `${providers} / ${providersTotal} fournisseurs connectés` }, foot: "Vient de : Intégrations › Modèles de langage" },
     { key: "agents", href: "/modeles/agents", title: "Agents", description: "Prénom et modèle de chaque agent, ou mode Automatique (le modèle le moins cher qui convient).",
       state: { role: cap.level === "reached" && providers ? "attention" : "neutre", label: agentsLabel(facts) }, foot: "Vient de : Réglages › Prénoms de l'équipe, Modèles par agent" },

@@ -44,7 +44,7 @@ const audit = (tenantId: string, userId: string, type: AuditType, summary: strin
 
 const provider = (fd: FormData): ProviderKey => { const p = txt(fd, "provider") || "anthropic"; if (!isProviderKey(p)) throw new LlmError("Fournisseur inconnu."); return p; };
 const plural = (n: number, w: string) => `${n} ${w}${n > 1 ? "s" : ""}`;
-const CONSOLE: Record<ProviderKey, string> = { anthropic: "la console Anthropic", openai: "la plateforme OpenAI", mistral: "la console Mistral" };
+const CONSOLE: Record<ProviderKey, string> = { anthropic: "la console Anthropic", openai: "la plateforme OpenAI", mistral: "la console Mistral", agnes: "la plateforme Agnes AI" };
 
 /** Identifiants de modèles accessibles avec au moins une clé du propriétaire (un choix manuel doit toujours en faire partie). */
 const idsOf = (keys: Map<ProviderKey, OwnerKey>) => new Set([...keys.values()].flatMap((k) => k.models.map((m) => m.id)));
@@ -72,7 +72,7 @@ export async function saveLlmKeyAction(_: FormState, fd: FormData): Promise<Form
     await db.insert(schema.llmCredentials).values({ tenantId: u.tenantId, provider: prov, ...row }).onConflictDoUpdate({ target: [schema.llmCredentials.tenantId, schema.llmCredentials.provider], set: row });
     await pruneAgentModels(u.tenantId);
     // registre LLM : relecture de la disponibilité des modèles avec cette clé (sans attendre, sans jamais échouer)
-    void refreshAvailabilityForKey(prov, key);
+    void refreshAvailabilityForKey(prov, key, {}, models.map((m) => m.id));
     await audit(u.tenantId, u.id, "llm.key_saved", `${u.name} enregistre sa clé API ${label} (${secretHint(key)}), ${plural(models.length, "modèle")} disponible${models.length > 1 ? "s" : ""}.`, { provider: prov, keyHint: secretHint(key), models: models.length });
     revalidatePath("/", "layout");
     return { ok: `Clé ${label} vérifiée : ${plural(models.length, "modèle")} disponible${models.length > 1 ? "s" : ""}.` };
@@ -97,10 +97,15 @@ export async function removeLlmKeyAction(_: FormState, fd: FormData): Promise<Fo
   redirect("/modeles/cles?llm=supprimee");
 }
 
+/** Délai minimal entre deux vérifications d'une clé Agnes (sondage facturé) : bouton « Actualiser », choix d'un modèle manquant. */
+const AGNES_REFRESH_MIN_MS = 10 * 60_000;
+
 /** Relit la liste des modèles d'un fournisseur avec la clé du propriétaire. */
 async function refreshKeyModels(tenantId: string, prov: ProviderKey) {
   const k = (await loadOwnerKeys(tenantId)).get(prov);
   if (!k) throw new LlmError(`Aucune clé API ${PROVIDER_LABEL[prov]} enregistrée. Saisissez d'abord votre clé dans IA & modèles › Clés fournisseurs.`);
+  // Agnes : la vérification passe par des appels (quelques jetons facturés au propriétaire) ; pas plus d'une fois toutes les 10 minutes
+  if (prov === "agnes" && k.modelsFetchedAt && Date.now() - +k.modelsFetchedAt < AGNES_REFRESH_MIN_MS) return k.models;
   const models = await listProviderModels(prov, k.apiKey), now = new Date();
   await db.update(schema.llmCredentials).set({ models, modelsFetchedAt: now, verifiedAt: now, updatedAt: now }).where(and(eq(schema.llmCredentials.tenantId, tenantId), eq(schema.llmCredentials.provider, prov)));
   return models;

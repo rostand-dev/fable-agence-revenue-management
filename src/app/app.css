@@ -782,3 +782,7 @@ html[data-splash="on"] .splash { display: block; }
 .job-help { margin: 8px 0 0; font-size: 12px; color: var(--quiet); }
 @media (max-width: 767px) { .jobs-panel { padding: 8px 12px; } }
 .job-queued { margin-left: auto; font-size: 12px; color: var(--quiet); }
+
+/* Catalogue des modèles : indicateur ▸ / ▾ du bloc « Pourquoi … suspendue » (le marqueur natif disparaît avec display:flex) */
+.suspension-arrow::before { content: "▸"; display: inline-block; width: 1em; }
+details[open] > summary > .suspension-arrow::before { content: "▾"; }

@@ -7,9 +7,10 @@
 import { and, desc, eq, inArray, ne } from "drizzle-orm";
 import { db, newId, schema } from "@/db";
 import { decryptSecret } from "../secret";
-import { CATALOG, type ProviderKey } from "./catalog";
+import { CATALOG, PROVIDERS, type ProviderKey } from "./catalog";
+import { listAgnesModels } from "../agents/agnes";
 import { applyListing, PARSERS } from "./availability";
-import { mistralBase, pricesUrl } from "./config";
+import { agnesBase, mistralBase, pricesUrl } from "./config";
 import { decidePrice, parseLitellmPrices, parsePriceOverrides, samePrice, type PriceEntry } from "./prices";
 import { invalidatePriceBook, latestValidated, snapshotToPrice } from "./pricebook";
 
@@ -49,9 +50,9 @@ export async function seedCatalog(): Promise<void> {
   }
 }
 
-async function validatedPrices(): Promise<Map<string, PriceEntry>> {
-  const out = new Map<string, PriceEntry>();
-  for (const [id, r] of await latestValidated()) out.set(id, snapshotToPrice(r));
+async function validatedPrices(): Promise<Map<string, PriceEntry & { source: string }>> {
+  const out = new Map<string, PriceEntry & { source: string }>();
+  for (const [id, r] of await latestValidated()) out.set(id, { ...snapshotToPrice(r), source: r.source });
   return out;
 }
 
@@ -75,9 +76,11 @@ export async function syncPrices(deps: SyncDeps = {}): Promise<SyncStats["prices
   for (const m of CATALOG) {
    try {
     const override = overrides.get(m.modelId), fromFile = facts.get(m.modelId)?.price;
-    const observed = override ?? fromFile;
+    // prix officiel relevé dans le catalogue (fournisseur absent du fichier LiteLLM) : en dernier recours seulement
+    const official = m.officialPrice ? { inputPerMtok: m.officialPrice.input, outputPerMtok: m.officialPrice.output, long: null } : undefined;
+    const observed = override ?? fromFile ?? official;
     if (!observed) { stats.missing.push(m.modelId); continue; }
-    const source = override ? "OVERRIDE" : "LITELLM";
+    const source = override ? "OVERRIDE" : fromFile ? "LITELLM" : "OFFICIEL";
     const decision = decidePrice(current.get(m.modelId) ?? null, observed);
     if (decision === "KEEP") {
       stats.unchanged.push(m.modelId);
@@ -85,14 +88,17 @@ export async function syncPrices(deps: SyncDeps = {}): Promise<SyncStats["prices
       await db.update(schema.llmPriceSnapshots).set({ status: "REJECTED", validatedAt: now, validatedBy: "system" }).where(and(eq(schema.llmPriceSnapshots.modelId, m.modelId), eq(schema.llmPriceSnapshots.status, "PENDING")));
       continue;
     }
-    if (decision === "RECORD" || source === "OVERRIDE") {
-      // première observation, ou surcharge posée par l'exploitant : appliquée directement
+    // prix officiel du catalogue (revu en PR) : appliqué directement s'il remplace un prix officiel ; s'il remplacerait un prix venu d'ailleurs
+    // (fichier LiteLLM injoignable ou qui ne publie plus le modèle), il suit le circuit normal : signalé, appliqué après validation
+    const direct = decision === "RECORD" || source === "OVERRIDE" || (source === "OFFICIEL" && current.get(m.modelId)?.source === "OFFICIEL");
+    if (direct) {
+      // première observation, surcharge posée par l'exploitant ou prix officiel qui en remplace un autre : appliqué directement
       await db.update(schema.llmPriceSnapshots).set({ status: "REJECTED", validatedAt: now, validatedBy: "system" }).where(and(eq(schema.llmPriceSnapshots.modelId, m.modelId), eq(schema.llmPriceSnapshots.status, "PENDING")));
       await db.insert(schema.llmPriceSnapshots).values({ id: newId("llmp"), modelId: m.modelId, ...priceCols(observed), source, status: "VALIDATED", observedAt: now, validatedAt: now, validatedBy: "system" });
       (source === "OVERRIDE" ? stats.overridden : stats.recorded).push(m.modelId);
       continue;
     }
-    // prix modifié dans le fichier communautaire : signalé, appliqué seulement après validation
+    // prix modifié dans le fichier communautaire (ou prix officiel face à un prix venu du fichier) : signalé, appliqué seulement après validation
     const [pending] = await db.select().from(schema.llmPriceSnapshots).where(and(eq(schema.llmPriceSnapshots.modelId, m.modelId), eq(schema.llmPriceSnapshots.status, "PENDING")));
     if (pending && decidePrice(snapshotToPrice(pending), observed) === "KEEP") { stats.flagged.push(m.modelId); continue; }
     // un refus de l'exploitant tient : le même prix n'est pas signalé de nouveau à chaque synchronisation (les relevés remplacés par le système ne comptent pas)
@@ -121,11 +127,13 @@ export async function syncPrices(deps: SyncDeps = {}): Promise<SyncStats["prices
 
 const providerBase = (p: ProviderKey, env: Env): string =>
   p === "anthropic" ? (env.ANTHROPIC_API_BASE || "https://api.anthropic.com").replace(/\/$/, "")
-  : p === "openai" ? (env.OPENAI_API_BASE || "https://api.openai.com").replace(/\/$/, "") : mistralBase(env);
+  : p === "openai" ? (env.OPENAI_API_BASE || "https://api.openai.com").replace(/\/$/, "") : p === "mistral" ? mistralBase(env) : agnesBase(env);
 
 /** Liste officielle COMPLÈTE des modèles d'un fournisseur avec une clé. Lève une erreur si la lecture est incomplète : jamais de liste partielle. */
 export async function fetchProviderModels(provider: ProviderKey, apiKey: string, deps: SyncDeps = {}) {
   const f = deps.fetchImpl ?? fetch, base = providerBase(provider, deps.env ?? process.env);
+  // Agnes : voir fetchAgnesAvailability (liste officielle ou sondage) ; ici, seulement les modèles vus
+  if (provider === "agnes") return (await fetchAgnesAvailability(apiKey, deps)).listed;
   const headers: Record<string, string> = provider === "anthropic" ? { "x-api-key": apiKey, "anthropic-version": "2023-06-01", accept: "application/json" } : { authorization: "Bearer " + apiKey, accept: "application/json" };
   if (provider !== "anthropic") return PARSERS[provider](await getJson(f, base + "/v1/models", { headers }, 15_000));
   const all: ReturnType<typeof PARSERS.anthropic> = [];
@@ -140,13 +148,24 @@ export async function fetchProviderModels(provider: ProviderKey, apiKey: string,
   throw new Error("trop de pages");
 }
 
-/** Écrit l'état de disponibilité des modèles d'un fournisseur d'après une liste complète. */
-export async function recordAvailability(provider: ProviderKey, listed: Awaited<ReturnType<typeof fetchProviderModels>>, now: Date = new Date(), opts: { markAbsent?: boolean } = {}): Promise<{ seen: string[]; absent: string[] }> {
+const asListed = (id: string) => ({ modelId: id, aliases: [], lifecycle: "ACTIVE" as const, deprecatedAt: null, retiresAt: null, maxInputTokens: null, maxOutputTokens: null, supportsJson: null });
+
+/**
+ * Disponibilité Agnes avec une clé : modèles vus, et modèles qu'on peut déclarer absents pour tout le monde.
+ * Liste officielle : tout modèle du catalogue qui n'y est pas ; sondage : seulement ceux qu'Agnes a dits introuvables (jamais un 403 isolé).
+ */
+export async function fetchAgnesAvailability(apiKey: string, deps: SyncDeps = {}): Promise<{ listed: ReturnType<typeof asListed>[]; markAbsent: true | Set<string> }> {
+  const r = await listAgnesModels(apiKey, { fetchImpl: deps.fetchImpl, env: deps.env });
+  return { listed: r.models.map((m) => asListed(m.id)), markAbsent: r.source === "liste" ? true : new Set(r.absent) };
+}
+
+/** Écrit l'état de disponibilité des modèles d'un fournisseur d'après une liste complète. `markAbsent` : false = aucun, un ensemble = seulement ceux-là. */
+export async function recordAvailability(provider: ProviderKey, listed: Awaited<ReturnType<typeof fetchProviderModels>>, now: Date = new Date(), opts: { markAbsent?: boolean | Set<string> } = {}): Promise<{ seen: string[]; absent: string[] }> {
   const seen: string[] = [], absent: string[] = [];
   for (const u of applyListing(provider, listed)) {
-    (u.seen ? seen : absent).push(u.modelId);
     // une seule clé (accès restreint) ne suffit pas à déclarer un modèle absent pour tout le monde : voir syncAvailability
-    if (!u.seen && opts.markAbsent === false) continue;
+    if (!u.seen && (opts.markAbsent === false || (opts.markAbsent instanceof Set && !opts.markAbsent.has(u.modelId)))) continue;
+    (u.seen ? seen : absent).push(u.modelId);
     await db.update(schema.llmModels).set({
       lifecycle: u.lifecycle, deprecatedAt: u.deprecatedAt, retiresAt: u.retiresAt, updatedAt: now,
       ...(u.seen ? { lastSeenAt: now, maxInputTokens: u.maxInputTokens ?? undefined, maxOutputTokens: u.maxOutputTokens ?? undefined, supportsJson: u.supportsJson ?? undefined } : {}),
@@ -155,13 +174,16 @@ export async function recordAvailability(provider: ProviderKey, listed: Awaited<
   return { seen, absent };
 }
 
-/** Clés de propriétaires enregistrées, par fournisseur (au plus 3 par fournisseur : une clé révoquée ne bloque pas la lecture). */
+/**
+ * Clés de propriétaires enregistrées, par fournisseur (au plus 3 par fournisseur : une clé révoquée ne bloque pas la lecture).
+ * Agnes : une seule clé, car sa disponibilité se vérifie par des appels (facturés quelques jetons) et non par une liste gratuite.
+ */
 export async function storedKeys(): Promise<Partial<Record<ProviderKey, string[]>>> {
-  const rows = await db.select({ provider: schema.llmCredentials.provider, enc: schema.llmCredentials.apiKeyEnc }).from(schema.llmCredentials).where(inArray(schema.llmCredentials.provider, ["anthropic", "openai", "mistral"])).orderBy(desc(schema.llmCredentials.updatedAt)).limit(30);
+  const rows = await db.select({ provider: schema.llmCredentials.provider, enc: schema.llmCredentials.apiKeyEnc }).from(schema.llmCredentials).where(inArray(schema.llmCredentials.provider, [...PROVIDERS])).orderBy(desc(schema.llmCredentials.updatedAt)).limit(30);
   const out: Partial<Record<ProviderKey, string[]>> = {};
   for (const r of rows) {
     const p = r.provider as ProviderKey;
-    if ((out[p]?.length ?? 0) >= 3) continue;
+    if ((out[p]?.length ?? 0) >= (p === "agnes" ? 1 : 3)) continue;
     try { (out[p] ??= []).push(decryptSecret(r.enc)); } catch { /* clé illisible : ignorée */ }
   }
   return out;
@@ -174,9 +196,18 @@ export async function storedKeys(): Promise<Partial<Record<ProviderKey, string[]
 export async function syncAvailability(deps: SyncDeps = {}): Promise<SyncStats["availability"]> {
   const now = deps.now ?? new Date(), keys = await (deps.keys ?? storedKeys)();
   const out: SyncStats["availability"] = {};
-  for (const provider of ["anthropic", "openai", "mistral"] as ProviderKey[]) {
-    const list = keys[provider] ?? [];
+  for (const provider of PROVIDERS) {
+    const list = provider === "agnes" ? (keys[provider] ?? []).slice(0, 1) : keys[provider] ?? [];
     if (list.length === 0) continue;
+    if (provider === "agnes") {
+      try {
+        const a = await fetchAgnesAvailability(list[0], deps);
+        out.agnes = { ok: true, ...(await recordAvailability("agnes", a.listed, now, { markAbsent: a.markAbsent })) };
+      } catch (e: any) {
+        out.agnes = { ok: false, error: e?.status === 401 || e?.status === 403 ? "clé refusée par le fournisseur" : `lecture impossible (${String(e?.message ?? "erreur").slice(0, 60)})`, seen: [], absent: [] };
+      }
+      continue;
+    }
     const lists: Awaited<ReturnType<typeof fetchProviderModels>>[] = [];
     let lastError = "";
     for (const key of list) {
@@ -196,11 +227,15 @@ export async function syncAvailability(deps: SyncDeps = {}): Promise<SyncStats["
   return out;
 }
 
-/** À l'enregistrement d'une clé : relit la disponibilité du fournisseur concerné avec cette clé. Ne lève jamais d'erreur. */
-export async function refreshAvailabilityForKey(provider: ProviderKey, apiKey: string, deps: SyncDeps = {}): Promise<void> {
+/**
+ * À l'enregistrement d'une clé : relit la disponibilité du fournisseur concerné avec cette clé. Ne lève jamais d'erreur.
+ * `knownIds` : modèles que la vérification de la clé vient de trouver ; pour Agnes, on les réutilise plutôt que de sonder une seconde fois (appels facturés).
+ */
+export async function refreshAvailabilityForKey(provider: ProviderKey, apiKey: string, deps: SyncDeps = {}, knownIds?: readonly string[]): Promise<void> {
   try {
     await seedCatalog();
-    await recordAvailability(provider, await fetchProviderModels(provider, apiKey, deps), deps.now ?? new Date(), { markAbsent: false });
+    const listed = provider === "agnes" && knownIds ? knownIds.map(asListed) : await fetchProviderModels(provider, apiKey, deps);
+    await recordAvailability(provider, listed, deps.now ?? new Date(), { markAbsent: false });
   } catch (e) { console.error("[registre LLM] lecture de la disponibilité impossible", (e as any)?.message ?? e); }
 }
 
