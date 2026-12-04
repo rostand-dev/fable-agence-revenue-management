@@ -7,12 +7,14 @@ import { httpCredentials } from "./e2e/helpers/env";
  * - E2E_EMAIL / E2E_PASSWORD : compte de démo utilisé pour se connecter.
  * - E2E_HTTP_USER / E2E_HTTP_PASSWORD : identifiants HTTP Basic si l'environnement testé est protégé (Preview Coolify). Absents : aucune authentification HTTP.
  * - E2E_CHROME_PATH : chemin d'un Chrome déjà installé (poste local sans téléchargement de navigateur). Absent : Chromium de Playwright.
+ * - PLAYWRIGHT_WORKERS : nombre de tests lancés en même temps (entier positif). Absent : la moitié des cœurs de la machine (2 sur un runner GitHub).
  * - ANTHROPIC_API_BASE : adresse du faux serveur de modèle (ex. http://127.0.0.1:4011). Si elle pointe vers cette machine, le faux serveur (scripts/fake-llm-server.ts)
  *   est lancé avant l'application, qui le lit comme elle lirait Anthropic (avec la clé factice DEMO_ACCOUNT_LLM_KEY, enregistrée comme clé du propriétaire du compte de démo). Absente : les agents restent en repli déterministe.
  * - PRICELABS_API_BASE : adresse du faux serveur PriceLabs (ex. http://127.0.0.1:4010/v1). Si elle pointe vers cette machine, le faux serveur
  *   (scripts/fake-pricelabs-server.ts) est lancé avant l'application, qui le lit comme elle lirait PriceLabs. Absente : les tests PriceLabs sont ignorés.
  */
 const external = process.env.E2E_BASE_URL?.trim();
+const workerCount = () => { const n = Number(process.env.PLAYWRIGHT_WORKERS); return Number.isInteger(n) && n > 0 ? n : undefined; };
 const baseURL = external || "http://127.0.0.1:3000";
 const executablePath = process.env.E2E_CHROME_PATH?.trim() || undefined;
 const launchOptions = executablePath ? { executablePath } : {};
@@ -46,6 +48,8 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
+  // PLAYWRIGHT_WORKERS : nombre de navigateurs lancés en parallèle sur la machine. Absent : réglage par défaut de Playwright (la moitié des cœurs).
+  workers: workerCount(),
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : [["list"]],
   use: { baseURL, httpCredentials,
   // Service worker bloqué par défaut : ses requêtes échappent aux réglages d'un test (en-têtes ajoutés, identifiants HTTP de la Preview).
