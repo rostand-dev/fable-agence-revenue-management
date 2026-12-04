@@ -1,4 +1,4 @@
-import { floorBreakdown, type MinPriceCheck } from "@/lib/engine/economics";
+import { floorBreakdown, priceLabsEquivalentCents, type MinPriceCheck } from "@/lib/engine/economics";
 import { CHANNEL_LABEL, type Channel, type EconomicModel } from "@/lib/engine/types";
 import { euro } from "@/lib/format";
 import { Term } from "./Term";
@@ -52,4 +52,10 @@ export function MinPriceCard({ check, minPriceCents }: { check: MinPriceCheck; m
       {unknown.length > 0 && <p className="muted" role="note" style={{ margin: "8px 0 0" }}>Majoration inconnue sur {unknown.map((r) => CHANNEL_LABEL[r.channel]).join(", ")} : comparaison impossible. Renseignez-la dans la fiche du logement{check.advisedCents !== null ? `. Minimum conseillé sur les autres canaux : ${euro(check.advisedCents)}` : ""}.</p>}
     </div>
   );
+}
+
+/** « soit X € dans PriceLabs, sans remise » sous un plancher exprimé en prix vendu ; majoration inconnue = rien d'inventé. */
+export function PlEq({ cents, markupPct }: { cents: number; markupPct: number | null | undefined }) {
+  const r = priceLabsEquivalentCents(cents, markupPct);
+  return <span className="kpi-note" data-testid="pl-eq" style={{ display: "block", fontFamily: "var(--font)", fontSize: 12, textAlign: "inherit" }}>{r === null ? "majoration inconnue : équivalent PriceLabs non calculable" : `soit ${euro(r)} dans PriceLabs, sans remise`}</span>;
 }

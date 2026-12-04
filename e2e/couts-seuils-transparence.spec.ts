@@ -3,6 +3,7 @@ import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { expectNoHorizontalOverflow } from "./helpers/layout";
 import { useCreated } from "./helpers/properties";
 import { VERSION_COMPLETE } from "./helpers/view";
+import { modelFromAnswers } from "../src/lib/engine/costs";
 
 // « Coûts et seuils » : prix affiché / PriceLabs, « Voir le calcul », seuil de dérangement vs charges fixes, minimum PriceLabs majoré. Bureau, 390 et 360 px.
 const toRemove = useCreated();
@@ -19,7 +20,7 @@ async function property(page: Page, info: TestInfo, o: { markups: { key: string;
   try {
     await c.query("update properties set status = 'SHADOW', onboarding = $2::jsonb, channel_markups = $3::jsonb, strategy = $4::jsonb, economics = $5::jsonb where id = $1", [id,
       JSON.stringify({ step: "verification", completedAt: new Date(Date.now() - 20 * 86_400_000).toISOString() }),
-      JSON.stringify(o.markups), JSON.stringify(o.minPriceCents === null ? {} : { minPriceCents: o.minPriceCents }), JSON.stringify({ answers: o.answers ?? ANSWERS })]);
+      JSON.stringify(o.markups), JSON.stringify(o.minPriceCents === null ? {} : { minPriceCents: o.minPriceCents }), JSON.stringify(modelFromAnswers((o.answers ?? ANSWERS) as any))]);
   } finally { await c.end(); }
   return id;
 }
@@ -83,5 +84,21 @@ test.describe("version complète", () => {
     await page.goto(`/logements/${id}/couts?etape=6`);
     await expect(page.getByText(/Votre seuil de dérangement \(117 €\) est plus élevé/)).toBeVisible();
     await expectNoHorizontalOverflow(page, "/couts étape 6");
+  });
+});
+
+test.describe("onglet Économie", () => {
+  test.use(VERSION_COMPLETE);
+  test("Planchers affichés, seuil vs charges fixes et minimum PriceLabs majoré, même vocabulaire que le parcours", async ({ page }, info) => {
+    test.skip(!process.env.DATABASE_URL, "Logement posé en base : DATABASE_URL requis.");
+    const errors: string[] = []; page.on("pageerror", (e) => errors.push(e.message));
+    const id = await property(page, info, { markups: M, minPriceCents: 11000 });
+    await page.goto(`/logements/${id}?tab=economie`);
+    await expect(page.getByTestId("amount-legend")).toContainText("Affiché");
+    await expect(page.getByTestId("eco-basis-note")).toContainText("suit votre seuil de dérangement");
+    await expect(page.getByTestId("minprice-card")).toHaveAttribute("data-state", "low");
+    await expect(page.getByTestId("minprice-card")).toContainText(/118\s*€/);
+    await expectNoHorizontalOverflow(page, "fiche Économie");
+    expect(errors).toEqual([]);
   });
 });
