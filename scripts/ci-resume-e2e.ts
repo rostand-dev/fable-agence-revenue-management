@@ -11,26 +11,28 @@ import { appendFileSync, existsSync, readFileSync } from "node:fs";
 type Result = { duration: number; status: string; retry: number };
 type Test = { projectName: string; status: string; results: Result[] };
 type Spec = { title: string; file: string; line: number; tests: Test[] };
-type Suite = { specs?: Spec[]; suites?: Suite[] };
-type Report = { suites?: Suite[]; stats?: { duration?: number; expected?: number; unexpected?: number; flaky?: number; skipped?: number } };
+type Suite = { title?: string; specs?: Spec[]; suites?: Suite[] };
+type Report = { suites?: Suite[] };
 
 export type Ligne = { titre: string; lieu: string; projet: string; duree: number; statut: string; essais: number };
 
 export function lignes(report: Report): Ligne[] {
   const out: Ligne[] = [];
-  const visit = (s: Suite) => {
+  // `parents` : titres des describe englobants (« Version complète », « Sur téléphone »), pour distinguer deux tests de même titre.
+  const visit = (s: Suite, parents: string[]) => {
     for (const spec of s.specs ?? []) for (const t of spec.tests) {
       if (t.status === "skipped" || t.results.length === 0) continue;
-      out.push({ titre: spec.title, lieu: `${spec.file}:${spec.line}`, projet: t.projectName, duree: t.results.reduce((n, r) => n + r.duration, 0), statut: t.status, essais: t.results.length });
+      out.push({ titre: [...parents, spec.title].join(" › "), lieu: `${spec.file}:${spec.line}`, projet: t.projectName, duree: t.results.reduce((n, r) => n + r.duration, 0), statut: t.status, essais: t.results.length });
     }
-    (s.suites ?? []).forEach(visit);
+    (s.suites ?? []).forEach((sub) => visit(sub, sub.title ? [...parents, sub.title] : parents));
   };
-  (report.suites ?? []).forEach(visit);
+  // premier niveau : un fichier (son titre est le nom du fichier, déjà dans la colonne « Fichier »)
+  (report.suites ?? []).forEach((f) => visit(f, []));
   return out;
 }
 
 const sec = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
-const cellule = (t: string) => t.replace(/\|/g, "\\|").slice(0, 110);
+const cellule = (t: string) => t.slice(0, 110).replace(/\s+/g, " ").replace(/\|/g, "\\|");
 
 export function resume(report: Report, top = 20): string {
   const all = lignes(report);

@@ -44,9 +44,9 @@ test.describe("Version complète", () => {
   test.use(VERSION_COMPLETE);
 
   /** Formulaire « Nom de l'espace » : envoyer la valeur affichée la réécrit à l'identique. */
-  async function nomEspace(page: Page) {
-    // Horloge pilotable : les délais des notifications (5 s) s'avancent avec `clock.runFor` au lieu d'être attendus (le temps s'écoule normalement sinon).
-    await page.clock.install();
+  /** `horloge` : horloge pilotable, pour avancer les délais des notifications (5 s) avec `clock.runFor` au lieu de les attendre (le temps s'écoule normalement sinon). */
+  async function nomEspace(page: Page, { horloge = false } = {}) {
+    if (horloge) await page.clock.install();
     await page.goto("/parametres/compte");
     const champ = page.locator("#tenantName"), formulaire = page.locator("form").filter({ has: champ });
     const bouton = formulaire.getByRole("button", { name: "Enregistrer le nom" });
@@ -56,7 +56,7 @@ test.describe("Version complète", () => {
   const trop_court = async (champ: Locator) => { await champ.evaluate((e: HTMLInputElement) => e.removeAttribute("minlength")); await champ.fill("x"); };
 
   test("Réussite : notification annoncée sans prendre le focus, puis effacée ; aucun bandeau", async ({ page }) => {
-    const { champ, formulaire } = await nomEspace(page);
+    const { champ, formulaire } = await nomEspace(page, { horloge: true });
     await expect(page.locator(".toaster"), "zone présente avant la première annonce").toBeAttached();
     await champ.press("Enter");
     const toast = annonce(page, "Nom de l'espace enregistré.");
@@ -74,7 +74,7 @@ test.describe("Version complète", () => {
   });
 
   test("La notification reste tant qu'on s'y arrête, et se ferme à la demande", async ({ page }) => {
-    const { champ } = await nomEspace(page);
+    const { champ } = await nomEspace(page, { horloge: true });
     await champ.press("Enter");
     // le champ est rendu : fermer la notification y ramènera
     await expect(champ).toBeFocused();
@@ -88,7 +88,7 @@ test.describe("Version complète", () => {
   });
 
   test("Au doigt, toucher la notification ne la retient pas ; à la souris, la survoler la retient", async ({ page, isMobile }) => {
-    const { champ } = await nomEspace(page);
+    const { champ } = await nomEspace(page, { horloge: true });
     await champ.press("Enter");
     const toast = annonce(page, "Nom de l'espace enregistré.");
     await toast.locator("p").hover();
@@ -101,7 +101,7 @@ test.describe("Version complète", () => {
   });
 
   test("Refus : le message reste sous le champ en cause, puis disparaît dès la saisie", async ({ page }) => {
-    const { champ, formulaire, bouton } = await nomEspace(page);
+    const { champ, formulaire, bouton } = await nomEspace(page, { horloge: true });
     const initial = await champ.inputValue();
     await trop_court(champ);
     await bouton.click();
@@ -210,8 +210,7 @@ test.describe("Version complète", () => {
   });
 
   test("Après 20 s sans réponse, le bouton dit que c'est plus long que prévu", async ({ page }) => {
-    await page.clock.install();
-    const { bouton } = await nomEspace(page);
+    const { bouton } = await nomEspace(page, { horloge: true });
     const actions = await retenirActions(page);
     await bouton.click();
     await expect.poll(() => actions.nombre()).toBe(1);
