@@ -99,8 +99,13 @@ describe("contributionBasis : lequel des deux montants fixe les planchers", () =
   it("égaux à l'euro près : « equal »", () => {
     expect(contributionBasis({ ...EVRY, hard: "102,74" }).binding).toBe("equal");
   });
-  it("« couvrir les coûts me suffit » : seuil de 0 déclaré, les charges fixes fixent", () => {
-    expect(contributionBasis({ ...EVRY, hardMode: "none", hard: "" })).toMatchObject({ hardCents: 0, binding: "fixed" });
+  it("« couvrir les coûts me suffit » : sans seuil, le plancher absolu reprend les charges fixes par nuit (égalité)", () => {
+    expect(contributionBasis({ ...EVRY, hardMode: "none", hard: "" })).toMatchObject({ hardCents: 10274, fixedPerNightCents: 10274, binding: "equal" });
+  });
+  it("« couvrir les coûts me suffit » : plancher absolu = plancher stratégique, plus 1 € (régression signalée sur Évry)", () => {
+    const m = modelFromAnswers({ ...EVRY, hardMode: "none", hard: "" });
+    expect(m.hardContributionPerNightCents).toBe(m.strategyContributionPerNightCents);
+    for (const c of ["AIRBNB", "BOOKING"] as const) { expect(hardFloorCents(m, c, 2)).toBe(strategyFloorCents(m, c, 2)); expect(hardFloorCents(m, c, 2)).toBeGreaterThan(12000); }
   });
   it("inconnu tant qu'une des deux valeurs manque", () => {
     expect(contributionBasis({ ...EVRY, hard: "" }).binding).toBeNull();
