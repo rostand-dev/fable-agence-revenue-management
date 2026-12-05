@@ -6,7 +6,7 @@ import { makeTenant } from "@/test/db";
 import { setOwnerKey } from "@/test/llm-keys";
 import { startFakeLlmServer, type FakeLlmServer } from "../agents/fake-llm-server";
 import { scriptedProvider } from "../agents/gateway";
-import { resolveRouting } from "../agents/llm-config";
+import { loadTestedModels, resolveRouting } from "../agents/llm-config";
 import { openBudget, runAgentTask } from "../agents/runner";
 import { benchCases, benchVerdict, estimateBenchCostUsd, runBench, suspendFromObserved, tasksFor, BENCH_TASKS, MAX_CASES_PER_TASK } from "./bench";
 import { capState, getCapState, setMonthlyCapEur } from "./cap";
@@ -71,6 +71,61 @@ describe("routage avec les clés du propriétaire (base réelle)", () => {
     await db.update(schema.tenants).set({ settings: { agentModels: { direction: "claude-sonnet-5-5" } } }).where(eq(schema.tenants.id, t.tenantId));
     expect(await resolveRouting(t.tenantId, "direction")).toMatchObject({ reason: "choix_manuel", chosen: [{ modelId: "claude-sonnet-5-5" }] });
     expect((await resolveRouting(t.tenantId, "marche")).reason).toBe("auto_moins_cher");
+  });
+
+  it("un choix manuel sur un modèle non testé repasse l'agent en automatique (sans écriture en base) ; un modèle testé est honoré", async () => {
+    const t = await makeTenant("manuel-non-teste"); await setOwnerKey(t.tenantId);
+    // Haiku est testé, Sonnet ne l'est pas ; l'agent Lina est réglé sur Sonnet
+    await qualify(["claude-haiku-5-5"], "direction.explain_action");
+    await db.update(schema.tenants).set({ settings: { agentModels: { direction: "claude-sonnet-5-5", marche: "claude-haiku-5-5" }, llmMonthlyCapEur: 9 } }).where(eq(schema.tenants.id, t.tenantId));
+    const r = await resolveRouting(t.tenantId, "direction");
+    expect(r.reason).not.toBe("choix_manuel");
+    expect(r.chosen.map((c) => c.modelId)).toEqual(["claude-haiku-5-5"]);
+    // aucune écriture : le choix ignoré reste dans les réglages jusqu'à la prochaine sauvegarde des modèles
+    const [row] = await db.select({ s: schema.tenants.settings }).from(schema.tenants).where(eq(schema.tenants.id, t.tenantId));
+    expect(row.s).toMatchObject({ agentModels: { direction: "claude-sonnet-5-5", marche: "claude-haiku-5-5" }, llmMonthlyCapEur: 9 });
+    // Noor : Haiku n'est testé que pour la tâche de Lina, pas pour la sienne : repli automatique aussi
+    expect((await resolveRouting(t.tenantId, "marche")).reason).not.toBe("choix_manuel");
+    // choix testé : honoré
+    await qualify(["claude-haiku-5-5"], "marche.market_analysis");
+    await db.update(schema.tenants).set({ settings: { agentModels: { marche: "claude-haiku-5-5" } } }).where(eq(schema.tenants.id, t.tenantId));
+    expect(await resolveRouting(t.tenantId, "marche")).toMatchObject({ reason: "choix_manuel", chosen: [{ modelId: "claude-haiku-5-5" }] });
+  });
+
+  it("un choix manuel qualifié mais retiré, sans prix ou absent de la liste de la clé n'est plus honoré (même règle que les listes)", async () => {
+    const t = await makeTenant("manuel-retire"); await setOwnerKey(t.tenantId); await qualify(["claude-sonnet-5-5"], "direction.explain_action");
+    await db.update(schema.tenants).set({ settings: { agentModels: { direction: "claude-sonnet-5-5" } } }).where(eq(schema.tenants.id, t.tenantId));
+    expect((await resolveRouting(t.tenantId, "direction")).reason).toBe("choix_manuel");
+    await db.update(schema.llmModels).set({ lifecycle: "RETIRED" }).where(eq(schema.llmModels.modelId, "claude-sonnet-5-5"));
+    expect((await resolveRouting(t.tenantId, "direction")).reason).not.toBe("choix_manuel");
+    await db.update(schema.llmModels).set({ lifecycle: "ACTIVE" }).where(eq(schema.llmModels.modelId, "claude-sonnet-5-5"));
+    expect((await resolveRouting(t.tenantId, "direction")).reason).toBe("choix_manuel");
+    // la clé du propriétaire ne liste plus le modèle
+    await setOwnerKey(t.tenantId, "sk-ant-proprietaire-de-test-0123456789", "anthropic", ["claude-haiku-5-5"]);
+    expect((await resolveRouting(t.tenantId, "direction")).reason).not.toBe("choix_manuel");
+  });
+
+  it("un modèle hors catalogue choisi à la main n'est jamais honoré", async () => {
+    const t = await makeTenant("manuel-hors-catalogue"); await setOwnerKey(t.tenantId);
+    await db.update(schema.tenants).set({ settings: { agentModels: { direction: "claude-opus-5-5" } } }).where(eq(schema.tenants.id, t.tenantId));
+    expect((await resolveRouting(t.tenantId, "direction")).reason).not.toBe("choix_manuel");
+  });
+
+  it("listes de choix : seuls les modèles testés pour toutes les tâches de l'agent, avec une clé du propriétaire", async () => {
+    const t = await makeTenant("listes"); await setOwnerKey(t.tenantId); await setOwnerKey(t.tenantId, "sk-openai-proprietaire-0123456789", "openai", ["gpt-6-luna"]);
+    expect((await loadTestedModels(t.tenantId))("direction")).toEqual([]);
+    await qualify(["claude-haiku-5-5", "gpt-6-luna", "mistral-small-2603"], "direction.explain_action");
+    await qualify(["claude-haiku-5-5"], "reporting.monthly_report");
+    const tested = await loadTestedModels(t.tenantId);
+    // Mistral : testé mais sans clé du propriétaire ; Théo : une seule de ses deux tâches
+    expect(tested("direction").map((m) => m.id)).toEqual(["claude-haiku-5-5", "gpt-6-luna"]);
+    expect(tested("onboarding").map((m) => m.id)).toEqual(["claude-haiku-5-5", "gpt-6-luna"]);
+    expect(tested("reporting")).toEqual([]);
+    await qualify(["claude-haiku-5-5"], "reporting.measure_reading");
+    expect((await loadTestedModels(t.tenantId))("reporting").map((m) => m.id)).toEqual(["claude-haiku-5-5"]);
+    // suspension en production : le modèle disparaît des listes
+    await db.update(schema.llmQualifications).set({ status: "SUSPENDED" }).where(and(eq(schema.llmQualifications.modelId, "claude-haiku-5-5"), eq(schema.llmQualifications.task, "direction.explain_action")));
+    expect((await loadTestedModels(t.tenantId))("direction").map((m) => m.id)).toEqual(["gpt-6-luna"]);
   });
 
   it("Victor (audit) n'est jamais rétrogradé en automatique : modèle premium seulement", async () => {

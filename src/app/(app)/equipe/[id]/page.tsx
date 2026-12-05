@@ -12,7 +12,7 @@ import { saveAgentModelAction } from "@/app/actions/llm";
 import { AgentModelSelect } from "@/components/AgentModelSelect";
 import { CapBanner } from "@/components/CapBanner";
 import { getCapState } from "@/lib/llm-registry/cap-state";
-import { AUTO_LABEL, effectiveModel, getLlmStatus, selectableModels } from "@/lib/agents/llm-config";
+import { AUTO_LABEL, effectiveModel, getLlmStatus, loadTestedModels } from "@/lib/agents/llm-config";
 import { budgetLimits } from "@/lib/agents/budget";
 import { FALLBACK_LABEL, tokensUsedToday } from "@/lib/agents/runner";
 import { AGENT_BY_ID, agentName, WORKFLOWS, type AgentId } from "@/lib/agents/registry";
@@ -31,8 +31,10 @@ export default async function Fiche({ params, searchParams }: { params: Promise<
   const tab = sp.tab ?? "poste";
   const onlyLlm = sp.mode === "llm"; // filtre de l'onglet Activité : les interventions avec modèle ne sont pas noyées par les lignes de règles
   const names = user.settings.agentNames ?? null, name = agentName(a.id, names);
-  const [llm, cap] = await Promise.all([getLlmStatus(user.tenantId), getCapState(user.tenantId)]);
-  const chosen: string | undefined = (user.settings.agentModels ?? {})[a.id];
+  const [llm, cap, tested] = await Promise.all([getLlmStatus(user.tenantId), getCapState(user.tenantId), loadTestedModels(user.tenantId)]);
+  const testedList = tested(a.id), saved: string | undefined = (user.settings.agentModels ?? {})[a.id];
+  // un choix enregistré mais plus testé n'est pas honoré : l'agent est en automatique
+  const chosen = saved && testedList.some((m) => m.id === saved) ? saved : undefined, stale = saved && !chosen ? saved : null;
   const effective = effectiveModel(llm.source, chosen);
   const [usedToday, runs, talk] = await Promise.all([
     tokensUsedToday(user.tenantId),
@@ -78,8 +80,7 @@ export default async function Fiche({ params, searchParams }: { params: Promise<
                 <><RightsNotice need="workspace.manage" /><ActionForm need="workspace.manage" action={saveAgentModelAction} hidden={{ agentId: a.id }}>
                   <div className="field" style={{ maxWidth: 560 }}>
                     <label htmlFor="agent-model">Modèle</label>
-                    <AgentModelSelect id="agent-model" name="model" models={selectableModels(llm)} current={chosen} defaultLabel={AUTO_LABEL} />
-                    <span className="help">Liste des modèles disponibles avec votre clé API.</span>
+                    <AgentModelSelect id="agent-model" name="model" models={testedList} current={chosen} staleChoice={stale} defaultLabel={AUTO_LABEL} />
                   </div>
                   <div style={{ marginTop: 12 }}><Submit icon="check" pendingLabel="Enregistrement…">Enregistrer le modèle</Submit></div>
                 </ActionForm></>

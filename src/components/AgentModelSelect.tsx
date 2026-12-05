@@ -1,16 +1,25 @@
-import type { LlmModelInfo } from "@/lib/agents/llm";
+import Link from "next/link";
+import { State } from "@/components/ui";
+import type { TestedModel } from "@/lib/agents/llm-config";
 
 /**
- * Liste déroulante des modèles que la clé du propriétaire peut utiliser. Jamais de saisie libre.
- * Un modèle déjà choisi mais retiré de la liste reste affiché (marqué) pour que le choix ne disparaisse pas en silence.
+ * Liste déroulante des modèles TESTÉS pour un agent (qualifiés par le banc d'évaluation). Jamais de saisie libre.
+ * « Automatique » est toujours proposé. Un choix enregistré qui n'est plus testé n'est pas proposé : l'agent repasse en automatique et on le dit.
  */
-export function AgentModelSelect({ id, name, models, current, defaultLabel, disabled }: { id: string; name: string; models: LlmModelInfo[]; current?: string | null; defaultLabel: string; disabled?: boolean }) {
-  const known = models.some((m) => m.id === current);
+export function AgentModelSelect({ id, name, models, current, defaultLabel, disabled, staleChoice }: { id: string; name: string; models: TestedModel[]; current?: string | null; defaultLabel: string; disabled?: boolean; staleChoice?: string | null }) {
   return (
-    <select id={id} name={name} defaultValue={current ?? ""} disabled={disabled}>
-      <option value="">{defaultLabel}</option>
-      {current && !known && <option value={current}>{current} (plus disponible avec votre clé)</option>}
-      {models.map((m) => <option key={m.id} value={m.id}>{m.name === m.id ? m.id : `${m.name} (${m.id})`}</option>)}
-    </select>
+    <>
+      <select id={id} name={name} defaultValue={current ?? ""} disabled={disabled} aria-describedby={models.length === 0 ? id + "-aide" : undefined}>
+        <option value="">{defaultLabel}</option>
+        {models.map((m) => <option key={m.id} value={m.id}>✓ {m.name}</option>)}
+      </select>
+      <span className="help" id={id + "-aide"} data-testid={id + "-aide"} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+        {current && <State role="sain">Qualifié</State>}
+        {models.length === 0
+          ? <span>Aucun modèle testé pour l'instant : cet agent reste en mode automatique. Les tests se lancent dans le <Link href="/modeles/catalogue">Catalogue</Link>.</span>
+          : <span>{models.length} modèle{models.length > 1 ? "s" : ""} testé{models.length > 1 ? "s" : ""} proposé{models.length > 1 ? "s" : ""}. Les autres se testent dans le <Link href="/modeles/catalogue">Catalogue</Link>.</span>}
+      </span>
+      {staleChoice && <span className="help" data-testid={id + "-repli"}>Le modèle « {staleChoice} » n'est plus testé pour cet agent : il utilise le mode automatique.</span>}
+    </>
   );
 }
