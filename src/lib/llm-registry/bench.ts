@@ -23,10 +23,10 @@ import { opinionContext, opinionPrompt, opinionSchema, ownedOptions, type Strate
 import { reviewable, reviewContext, reviewPrompt, reviewSchema } from "../agents/independent-review";
 import { narrativeFacts, OutSchema } from "../services/narrative";
 import { reportingCases } from "./bench-reporting";
-import { catalogById, TIER_RANK } from "./catalog";
+import { catalogById } from "./catalog";
 import { computeCostUsd } from "./prices";
 import { getPriceBook } from "./pricebook";
-import { PROFILES } from "./profiles";
+import { PROFILES, profileAccepts } from "./profiles";
 
 /** Au plus un test par modèle toutes les 15 minutes, et 6 par heure pour l'espace : un test appelle de vrais modèles avec la clé du propriétaire, donc il coûte. */
 export const BENCH_MODEL_COOLDOWN_MIN = 15;
@@ -92,7 +92,7 @@ function buildBenchCases(task: PromptId, max: number): BenchCase[] {
 export function tasksFor(modelId: string): PromptId[] {
   const tier = catalogById(modelId)?.tier;
   if (!tier) return [];
-  return BENCH_TASKS.filter((t) => { const p = PROFILES[t]; return TIER_RANK[tier] >= TIER_RANK[p.minTier] && TIER_RANK[tier] <= TIER_RANK[p.maxTier] && (!p.neverDowngrade || tier === p.minTier); });
+  return BENCH_TASKS.filter((t) => profileAccepts(t, tier));
 }
 
 /** Coût estimé du banc d'un modèle (USD), montré avant le clic ; null si le prix du modèle est inconnu (jamais inventé). */

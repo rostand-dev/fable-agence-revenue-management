@@ -58,7 +58,7 @@ const SHARED = ["zod", "node:crypto", "../dates", "../format", "../privacy/pii",
 const EXTRA: Record<string, string[]> = {
   "runner.ts": ["@/db", "drizzle-orm", "../llm-registry/pricebook", "../llm-registry/cap-state"], // pricebook, cap-state : lecture seule (prix validés, dépense du mois)
   // routeur : registre, prix, plafond, profils et aptitudes en LECTURE seule ; les clés du propriétaire viennent de owner-keys
-  "llm-config.ts": ["@/db", "drizzle-orm", "../llm-registry/catalog", "../llm-registry/availability", "../llm-registry/cap-state", "../llm-registry/pricebook", "../llm-registry/profiles", "../llm-registry/router"],
+  "llm-config.ts": ["@/db", "drizzle-orm", "../llm-registry/catalog", "../llm-registry/availability", "../llm-registry/cap-state", "../llm-registry/pricebook", "../llm-registry/profiles", "../llm-registry/router", "../llm-registry/selectable"], // selectable : fonction pure (liste des modèles testés)
   // Théo : types et fonctions pures du rapport mensuel et des mesures (aucune base, aucun réseau ; leur pureté est vérifiée plus bas)
   "reporting.ts": ["../experiments/outcome", "../reports/monthly"],
   "owner-keys.ts": ["@/db", "drizzle-orm", "../llm-registry/catalog"],

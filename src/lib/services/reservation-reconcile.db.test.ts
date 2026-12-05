@@ -67,7 +67,8 @@ describe("réconciliation d'une lecture complète SuperHote (US-032)", () => {
   });
   it("lecture vide alors que des réservations existent : suspecte, rien n'est annulé", async () => {
     const p = await makeProperty(a.tenantId, "Suspecte");
-    await run(p, [sh("1")]);
+    // séjour futur à date lointaine : une lecture vide n'est suspecte que si des séjours à venir existent (un séjour daté de 2026 devient passé avec le temps)
+    await run(p, [sh("1", { checkIn: "2099-12-01", checkOut: "2099-12-04" })]);
     await age(p);
     const r = await run(p, []);
     expect(r).toMatchObject({ suspicious: true, vanished: 0 });

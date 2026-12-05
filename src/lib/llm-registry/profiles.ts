@@ -5,7 +5,7 @@
  */
 import { AGENT_BY_ID } from "../agents/registry";
 import type { PromptId } from "../agents/prompts";
-import type { ProviderKey, Tier } from "./catalog";
+import { TIER_RANK, type ProviderKey, type Tier } from "./catalog";
 
 export type TaskId = PromptId | "chat";
 
@@ -49,6 +49,28 @@ export const PROFILES: Record<TaskId, TaskProfile> = {
 export const TASK_OF_AGENT: Record<string, TaskId> = {
   direction: "direction.explain_action", marche: "marche.market_analysis", pricing: "pricing.option_opinion", distribution: "distribution.option_opinion", audit: "audit.independent_review", reporting: "reporting.monthly_report",
 };
+
+/**
+ * Tâches à base de modèle de chaque agent (une seule par défaut ; Théo en a deux). Les autres agents n'ont pas de tâche propre :
+ * leur modèle ne sert qu'à leur conversation.
+ */
+export const TASKS_OF_AGENT: Record<string, readonly PromptId[]> = {
+  direction: ["direction.explain_action"], marche: ["marche.market_analysis"], pricing: ["pricing.option_opinion"], distribution: ["distribution.option_opinion"],
+  audit: ["audit.independent_review"], reporting: ["reporting.monthly_report", "reporting.measure_reading"],
+};
+/** Tâche dont la qualification fait foi pour la conversation (chat) de n'importe quel agent. */
+export const CHAT_QUALIFIED_BY: PromptId = PROFILES.chat.qualifiedBy;
+
+/** Tâches qu'un modèle doit avoir réussies pour être proposé à un agent : ses tâches propres, plus la conversation. */
+export function requiredTasks(agentId: string): PromptId[] {
+  return [...new Set<PromptId>([...(TASKS_OF_AGENT[agentId] ?? []), CHAT_QUALIFIED_BY])];
+}
+
+/** Le niveau d'un modèle est accepté par le profil d'une tâche (un modèle économique n'est jamais testé pour l'audit premium). Pur. */
+export function profileAccepts(task: PromptId, tier: Tier): boolean {
+  const p = PROFILES[task];
+  return TIER_RANK[tier] >= TIER_RANK[p.minTier] && TIER_RANK[tier] <= TIER_RANK[p.maxTier] && (!p.neverDowngrade || tier === p.minTier);
+}
 
 export function profileFor(agentId: string, task?: TaskId): TaskProfile {
   if (task) return PROFILES[task];

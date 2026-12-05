@@ -8,6 +8,7 @@ import { userActor, type AuditType } from "@/lib/audit/types";
 import type { FormState } from "@/components/forms";
 import { AGENTS } from "@/lib/agents/registry";
 import { LlmError } from "@/lib/agents/llm";
+import { loadTestedModels } from "@/lib/agents/llm-config";
 import { isProviderKey, listProviderModels, loadOwnerKeys, PROVIDER_LABEL, type OwnerKey } from "@/lib/agents/owner-keys";
 import { catalogById, type ProviderKey } from "@/lib/llm-registry/catalog";
 import { runBench } from "@/lib/llm-registry/bench";
@@ -147,6 +148,9 @@ export async function saveAgentModelsAction(_: FormState, fd: FormData): Promise
     const ids = await accessibleIds(u.tenantId, Object.values(asked));
     const bad = AGENTS.filter((a) => asked[a.id] && !ids.has(asked[a.id]));
     if (bad.length) return { error: `Modèle indisponible avec vos clés pour : ${bad.map((a) => a.title).join(", ")}. Choisissez-en un dans la liste.` };
+    const tested = await loadTestedModels(u.tenantId);
+    const untested = AGENTS.filter((a) => asked[a.id] && !tested(a.id).some((m) => m.id === asked[a.id]));
+    if (untested.length) return { error: `Modèle non testé pour : ${untested.map((a) => a.title).join(", ")}. Choisissez un modèle qualifié (voir le Catalogue) ou « Automatique ».` };
     await patchSettings(u.tenantId, (s) => ({ ...s, agentModels: asked }));
     await audit(u.tenantId, u.id, "llm.models_saved", `${u.name} choisit le modèle de ${plural(Object.keys(asked).length, "agent")}.`, { models: asked });
     revalidatePath("/", "layout");
@@ -165,6 +169,7 @@ export async function saveAgentModelAction(_: FormState, fd: FormData): Promise<
     if (model) {
       if ((await loadOwnerKeys(u.tenantId)).size === 0) return { error: "Saisissez d'abord une clé API dans IA & modèles › Clés fournisseurs : la liste des modèles dépend d'elle." };
       if (!(await accessibleIds(u.tenantId, [model])).has(model)) return { error: "Ce modèle n'est pas disponible avec vos clés. Choisissez-en un dans la liste." };
+      if (!(await loadTestedModels(u.tenantId))(agentId).some((m) => m.id === model)) return { error: "Ce modèle n'est pas testé pour cet agent. Choisissez un modèle qualifié (voir le Catalogue) ou « Automatique »." };
     }
     await patchSettings(u.tenantId, (s) => {
       const cur = { ...((s.agentModels ?? {}) as Record<string, string>) };
