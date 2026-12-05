@@ -31,9 +31,13 @@ test("Chat : l'agent répond avec le modèle OpenAI choisi, sans repli « Sans c
     if (createdModel) await db.query("insert into llm_models (model_id, provider, label, tier, lifecycle) values ($1,'openai','GPT-6 Luna','eco','ACTIVE')", [MODEL]);
     else await db.query("update llm_models set lifecycle = 'ACTIVE' where model_id = $1", [MODEL]);
     await db.query("delete from llm_price_snapshots where id = $1", [priceId]);
-    await db.query("insert into llm_price_snapshots (id, model_id, input_usd_per_mtok, output_usd_per_mtok, source, status) values ($1,$2,0.2,1.6,'e2e','VALIDATED')", [priceId, MODEL]);
-    await db.query("insert into llm_qualifications (model_id, task, status, bench_score, bench_cases, evaluated_by) values ($1,'direction.explain_action','QUALIFIED',0.97,8,$2) on conflict (model_id, task) do nothing", [MODEL, MARK]);
+    // prix « à valider » posé en base, puis validé par l'exploitant dans le Catalogue (la validation vide le cache des prix de l'application)
+    await db.query("insert into llm_price_snapshots (id, model_id, input_usd_per_mtok, output_usd_per_mtok, source, status) values ($1,$2,0.2,1.6,'e2e','PENDING')", [priceId, MODEL]);
     seeded = true;
+    await page.goto("/modeles/catalogue");
+    await page.getByTestId(`model-${MODEL}`).getByRole("button", { name: "Valider le nouveau prix" }).click();
+    await expect(page.getByTestId("prix-decide")).toContainText("validé");
+    await db.query("insert into llm_qualifications (model_id, task, status, bench_score, bench_cases, evaluated_by) values ($1,'direction.explain_action','QUALIFIED',0.97,8,$2) on conflict (model_id, task) do nothing", [MODEL, MARK]);
     previousChoice = (await db.query<{ c: string | null }>("select settings->'agentModels'->>'direction' as c from tenants where id = $1", [tenantId])).rows[0]?.c ?? null;
 
     // clé OpenAI du propriétaire saisie dans l'application (vérifiée auprès du faux serveur)
