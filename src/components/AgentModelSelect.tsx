@@ -16,8 +16,8 @@ export function AgentModelSelect({ id, name, models, current, defaultLabel, disa
       <span className="help" id={id + "-aide"} data-testid={id + "-aide"} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
         {current && <State role="sain">Qualifié</State>}
         {models.length === 0
-          ? <span>Aucun modèle testé pour l'instant : cet agent reste en mode automatique. Les tests se lancent dans le <Link href="/modeles/catalogue">Catalogue</Link>.</span>
-          : <span>{models.length} modèle{models.length > 1 ? "s" : ""} testé{models.length > 1 ? "s" : ""} proposé{models.length > 1 ? "s" : ""}. Les autres se testent dans le <Link href="/modeles/catalogue">Catalogue</Link>.</span>}
+          ? <span>Aucun modèle testé pour l'instant : cet agent reste en mode automatique. Les tests se lancent dans le <Link href="/modeles/catalogue?etat=disponible">Catalogue</Link>.</span>
+          : <span>{models.length} modèle{models.length > 1 ? "s" : ""} testé{models.length > 1 ? "s" : ""} proposé{models.length > 1 ? "s" : ""}. Les autres se testent dans le <Link href="/modeles/catalogue?etat=disponible">Catalogue</Link>.</span>}
       </span>
       {staleChoice && <span className="help" data-testid={id + "-repli"}>Le modèle « {staleChoice} » n'est plus testé pour cet agent : il utilise le mode automatique.</span>}
     </>
