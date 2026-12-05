@@ -17,6 +17,7 @@ import { BENCH_AGENT_ID, benchPreflight } from "@/lib/llm-registry/bench-guard";
 import { parseMonthlyCapEur, setMonthlyCapEur, usdToEur } from "@/lib/llm-registry/cap";
 import { rejectPendingPrice, validatePendingPrice } from "@/lib/llm-registry/price-validation";
 import { refreshAvailabilityForKey } from "@/lib/llm-registry/sync";
+import { returnHref } from "@/lib/llm-registry/catalogue-view";
 import { requireUser } from "@/lib/auth";
 import { refused } from "@/lib/rights";
 import { confirmPasswordIfNeeded } from "@/lib/reauth";
@@ -205,7 +206,7 @@ export async function saveMonthlyCapAction(_: FormState, fd: FormData): Promise<
 export async function decidePriceAction(_: FormState, fd: FormData): Promise<FormState> {
   const u = await requireUser();
   if (!isLlmAdmin(u.email)) return { error: ADMIN_ONLY_MESSAGE };
-  let outcome = "";
+  let outcome = "", target = "";
   const res = await run(async () => {
     const modelId = txt(fd, "modelId"), snapshotId = txt(fd, "snapshotId") || undefined, accept = txt(fd, "decision") === "valider";
     const m = catalogById(modelId);
@@ -214,12 +215,13 @@ export async function decidePriceAction(_: FormState, fd: FormData): Promise<For
     if (!done) return { error: "Le prix en attente a changé ou a déjà été traité. Rechargez la page pour voir le prix actuel." };
     await audit(u.tenantId, u.id, accept ? "llm.price_validated" : "llm.price_rejected", `${u.name} ${accept ? "valide" : "refuse"} le changement de prix de ${m.label}.`, { modelId, snapshotId: snapshotId ?? null });
     outcome = accept ? "valide" : "refuse";
+    target = returnHref(txt(fd, "retour"), accept ? "valide" : "refuse", modelId);
     revalidatePath("/", "layout");
     return null;
   });
   if (res?.error) return res;
   // le bloc « à valider » disparaît avec le prix en attente : la confirmation s'affiche donc sur la page, après redirection
-  redirect(`/modeles/catalogue?prix=${outcome}`);
+  redirect(target || `/modeles/catalogue?prix=${outcome}`);
 }
 
 /**

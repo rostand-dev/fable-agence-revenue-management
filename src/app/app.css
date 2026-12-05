@@ -98,8 +98,8 @@ details.fold > .fold-body { padding: 0 14px 14px; }
 .demo-pill { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--violet); border: 1px dashed rgb(167 139 250 / 50%); border-radius: 999px; padding: 1px 9px; }
 textarea.note { width: 100%; min-height: 76px; padding: 10px 12px; border-radius: var(--r-sm); border: 1px solid var(--line-strong); background: rgb(4 5 10 / 60%); color: var(--ink); font: inherit; font-size: 14px; }
 a.chip { text-decoration: none; }
-a.chip[aria-current="true"] { color: var(--ink); border-color: rgb(96 165 250 / 50%); background: rgb(37 99 235 / 20%); }
-a.chip[aria-current="true"]::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--blue); flex: none; }
+a.chip[aria-current="true"], a.chip[aria-current="page"] { color: var(--ink); border-color: rgb(96 165 250 / 50%); background: rgb(37 99 235 / 20%); }
+a.chip[aria-current="true"]::before, a.chip[aria-current="page"]::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--blue); flex: none; }
 a.btn { text-decoration: none; }
 .runbook { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 14px; }
 .runbook li::marker { font-family: var(--mono); color: var(--faint); font-size: 12px; }

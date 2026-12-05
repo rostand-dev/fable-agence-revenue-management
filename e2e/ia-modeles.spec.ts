@@ -182,7 +182,7 @@ test("Prix à valider : pastille dans le menu (trois largeurs, tous les comptes)
     // la décision ramène au Catalogue avec sa confirmation
     await page.goto("/modeles/catalogue");
     await page.getByTestId("model-gpt-6-luna").getByRole("button", { name: "Refuser" }).click();
-    await expect(page).toHaveURL(/\/modeles\/catalogue\?prix=refuse$/);
+    await expect(page).toHaveURL(/\/modeles\/catalogue\?prix=refuse(#.*)?$/);
     await expect(page.getByTestId("prix-decide")).toContainText("refusé");
   } finally { await db.query("delete from llm_price_snapshots where id = $1", [id]); await db.end(); }
 });

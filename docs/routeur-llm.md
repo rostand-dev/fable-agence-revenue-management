@@ -99,3 +99,14 @@ Plan de référence : `plan-provider-agnes.md` (document du projet Claude). Agne
 - **Variable** : `AGNES_API_BASE` (défaut `https://apihub.agnes-ai.com`), pour les tests avec le faux serveur (sous `/agnes`, sans liste des modèles pour exercer le sondage). Aucune clé Agnes côté serveur. Aucune migration : la colonne `provider` est du texte.
 - **Limites** : le chat reste Anthropic seulement. Un modèle Agnes n'est routé qu'avec la clé Agnes du propriétaire, un prix connu et une qualification (« Tester ce modèle »).
 
+## Catalogue des modèles : recherche, filtres, tri et pagination
+
+La page `/modeles/catalogue` est rendue côté serveur ; tout est piloté par l'adresse (`src/lib/llm-registry/catalogue-view.ts`, fonctions pures testées), donc partageable, sans JavaScript requis :
+
+- `q` : recherche (nom, identifiant, fournisseur ; sans tenir compte de la casse ni des accents) ;
+- `fournisseur`, `etat`, `niveau` : pastilles filtrantes avec compteurs (chaque compteur applique les autres filtres, pas le sien) ; cliquer la pastille active retire le filtre ; sur téléphone, chaque rangée défile dans sa zone ;
+- `tri` : `etat` (défaut : ce qui demande une action d'abord), `fournisseur`, `prix`, `evaluation` ;
+- `taille` (6, 12 par défaut, 24) et `page` (une page hors limites est ramenée à la dernière) ;
+- un paramètre inconnu retombe sur sa valeur par défaut, jamais d'erreur.
+
+La recherche exige tous les mots saisis, dans n'importe quel ordre. Les liens de pagination ramènent au début de la liste (compteur de résultats). Les cartes sont compactes (qualification et prix visibles, détails repliés) ; un modèle qualifié affiche « ✓ Qualifié ». Après « Valider le prix » ou « Refuser », la page revient sur les mêmes filtres et sur la bonne carte (`retour` est relu et revalidé par `returnHref`, jamais une adresse arbitraire). Limite connue : si le nouvel état fait sortir la carte de la liste filtrée (ex. filtre « Prix à vérifier » après une validation), la page reste en haut et la bannière de confirmation s'affiche seule. Le message « Aucun modèle testé » des listes d'agents renvoie vers `?etat=disponible` (modèles utilisables avec vos clés et à tester).
