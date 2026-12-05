@@ -7,7 +7,7 @@ import { annonce } from "./helpers/toasts";
 import { VERSION_COMPLETE } from "./helpers/view";
 
 // fiche agent (écran complet) testée aux trois largeurs : bureau, 390 et 360 px
-test.use(VERSION_COMPLETE);
+test.use({ ...VERSION_COMPLETE, actionTimeout: 20_000 }); // un élément absent échoue vite avec son nom : le nettoyage en `finally` s'exécute et le verrou est relâché
 
 // Chat d'un agent avec un modèle d'un autre fournisseur qu'Anthropic : la réponse vient du modèle choisi, plus de repli « Sans clé API ».
 // Le test écrit dans l'état partagé du modèle gpt-6-luna (prix, qualification) : un verrou de base de données sérialise les trois formats d'écran.
