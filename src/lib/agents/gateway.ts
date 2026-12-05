@@ -20,11 +20,14 @@ import { agnesBase } from "../llm-registry/config";
 import type { ProviderKey } from "../llm-registry/catalog";
 
 export type ProviderId = ProviderKey | "scripted";
-export type ProviderRequest = { model: string; system: string; user: string; maxTokens: number; timeoutMs: number };
+/** `json: false` = réponse en texte libre (conversation) : aucun mode JSON n'est demandé au fournisseur. Défaut : mode JSON (tâches structurées). */
+export type ProviderRequest = { model: string; system: string; user: string; maxTokens: number; timeoutMs: number; json?: boolean };
 export type ProviderReply = { text: string; inputTokens: number | null; outputTokens: number | null; truncated: boolean };
 export interface LlmProvider {
   id: ProviderId;
   complete(apiKey: string, req: ProviderRequest): Promise<ProviderReply>;
+  /** Réponse en flux (texte libre, utilisée par le chat) : `onText` reçoit chaque morceau dès qu'il arrive. Absent = le fournisseur répond d'un bloc. */
+  stream?(apiKey: string, req: ProviderRequest, onText: (chunk: string) => void): Promise<ProviderReply>;
 }
 
 /** Un fournisseur, la clé du propriétaire et le modèle demandé. */
@@ -41,11 +44,84 @@ export const anthropicProvider: LlmProvider = {
   },
 };
 
+/** Texte d'un `content` « chat completions » : chaîne, ou morceaux typés (Mistral, Agnes). */
+const contentText = (content: unknown): string => (typeof content === "string" ? content : Array.isArray(content) ? content.map((c: any) => (typeof c?.text === "string" ? c.text : "")).join("") : "");
+
+/**
+ * Réponse en flux d'une API « chat completions » compatible OpenAI (OpenAI, Mistral, Agnes AI) : lit les événements SSE `data: {...}` jusqu'à `[DONE]`.
+ * Le délai est un délai d'inactivité (renouvelé à chaque morceau reçu), pas une durée totale. Les erreurs HTTP sont traduites par `httpError` du fournisseur.
+ */
+async function streamChatCompletions(o: { label: string; url: string; apiKey: string; req: ProviderRequest; extraBody?: Record<string, unknown>; httpError: (res: Response) => Promise<LlmError> }, onText: (chunk: string) => void): Promise<ProviderReply> {
+  const { label, req } = o, ctrl = new AbortController();
+  let timer = setTimeout(() => ctrl.abort(), req.timeoutMs);
+  let res: Response;
+  try {
+    res = await fetch(o.url, {
+      method: "POST", signal: ctrl.signal, cache: "no-store", redirect: "error",
+      headers: { authorization: "Bearer " + o.apiKey, "content-type": "application/json", accept: "text/event-stream" },
+      body: JSON.stringify({ model: req.model, stream: true, ...o.extraBody, messages: [{ role: "system", content: req.system }, { role: "user", content: req.user }] }),
+    });
+  } catch (e: any) {
+    clearTimeout(timer);
+    throw new LlmError(e?.name === "AbortError" ? `${label} n'a pas répondu à temps.` : `${label} est injoignable depuis le serveur.`);
+  }
+  if (!res.ok) { const err = await o.httpError(res); clearTimeout(timer); throw err; }
+  if (!res.body) { clearTimeout(timer); throw new LlmError(`Réponse ${label} illisible ou trop lente.`); }
+  let text = "", inputTokens: number | null = null, outputTokens: number | null = null, finish: string | null = null, buf = "", done = false;
+  const handle = (block: string) => {
+    for (const line of block.split("\n")) {
+      if (!line.startsWith("data:")) continue;
+      const data = line.slice(5).trim();
+      if (!data) continue;
+      if (data === "[DONE]") { done = true; return; }
+      let ev: any;
+      try { ev = JSON.parse(data); } catch { continue; }
+      if (ev?.error) throw new LlmError(`${label} a interrompu la réponse.`); // message du fournisseur jamais relayé : il peut citer un fragment de la clé
+      const choice = ev?.choices?.[0], piece = contentText(choice?.delta?.content);
+      if (piece) { text += piece; onText(piece); }
+      if (choice?.finish_reason) finish = choice.finish_reason;
+      if (ev?.usage) { inputTokens = ev.usage.prompt_tokens ?? inputTokens; outputTokens = ev.usage.completion_tokens ?? outputTokens; }
+    }
+  };
+  const reader = res.body.getReader(), dec = new TextDecoder();
+  try {
+    while (!done) {
+      const { done: end, value } = await reader.read();
+      if (end) break;
+      clearTimeout(timer); timer = setTimeout(() => ctrl.abort(), req.timeoutMs);
+      buf += dec.decode(value, { stream: true }).replace(/\r\n/g, "\n");
+      let i: number;
+      while ((i = buf.indexOf("\n\n")) >= 0 && !done) { handle(buf.slice(0, i)); buf = buf.slice(i + 2); }
+    }
+    buf += dec.decode(); // vide le décodeur : un dernier caractère multi-octets n'est pas perdu
+    if (!done && buf.trim()) handle(buf);
+  } catch (e: any) {
+    if (e instanceof LlmError) { (e as any).partial = text; throw e; }
+    // coupure en cours de route : le texte déjà reçu est joint à l'erreur (`partial`) pour que l'appelant le garde
+    const err = new LlmError(e?.name === "AbortError" ? `${label} a cessé de répondre.` : `La connexion à ${label} a été interrompue.`);
+    (err as any).partial = text;
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    // sortie anticipée ([DONE], erreur) : la connexion est coupée, le fournisseur ne génère plus (ni ne facture) la suite
+    ctrl.abort(); reader.cancel().catch(() => {});
+  }
+  // certains fournisseurs n'envoient pas l'usage dans le flux : estimation (≈ 4 caractères par jeton), jamais un coût nul
+  if (outputTokens === null) outputTokens = Math.ceil(text.length / 4);
+  if (inputTokens === null) inputTokens = Math.ceil((req.system.length + req.user.length) / 4);
+  return { text: text.trim(), inputTokens, outputTokens, truncated: finish === "length" || finish === "model_length" };
+}
+
 const openaiBase = () => (process.env.OPENAI_API_BASE || "https://api.openai.com").replace(/\/$/, "");
 
-/** OpenAI (API « chat completions », mode JSON), avec la clé du propriétaire. Réservé à `generateJson`, qui masque les données personnelles avant l'appel. */
+const openaiHttpError = async (res: Response): Promise<LlmError> => {
+  const quota = res.status === 429 && /insufficient_quota|exceeded your current quota|billing/i.test(await readErrorBody(res));
+  return new LlmError(quota ? "Solde ou quota épuisé chez OpenAI : vérifiez votre offre sur leur plateforme." : res.status === 401 ? "Clé API refusée par OpenAI." : res.status === 429 ? "Trop de requêtes vers OpenAI." : `OpenAI a répondu par une erreur (HTTP ${res.status}).`, quota ? 402 : res.status);
+};
+/** OpenAI (API « chat completions »), avec la clé du propriétaire : mode JSON par défaut (`generateJson`), texte libre et flux pour le chat. Les données personnelles sont masquées avant l'appel par l'appelant. */
 export const openaiProvider: LlmProvider = {
   id: "openai",
+  stream: (apiKey, req, onText) => streamChatCompletions({ label: "OpenAI", url: openaiBase() + "/v1/chat/completions", apiKey, req, extraBody: { max_completion_tokens: req.maxTokens, stream_options: { include_usage: true } }, httpError: openaiHttpError }, onText),
   async complete(apiKey, req) {
     const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), req.timeoutMs);
     let res: Response;
@@ -53,13 +129,13 @@ export const openaiProvider: LlmProvider = {
       res = await fetch(openaiBase() + "/v1/chat/completions", {
         method: "POST", signal: ctrl.signal, cache: "no-store", redirect: "error",
         headers: { authorization: "Bearer " + apiKey, "content-type": "application/json", accept: "application/json" },
-        body: JSON.stringify({ model: req.model, max_completion_tokens: req.maxTokens, response_format: { type: "json_object" }, messages: [{ role: "system", content: req.system }, { role: "user", content: req.user }] }),
+        body: JSON.stringify({ model: req.model, max_completion_tokens: req.maxTokens, ...(req.json === false ? {} : { response_format: { type: "json_object" } }), messages: [{ role: "system", content: req.system }, { role: "user", content: req.user }] }),
       });
     } catch (e: any) {
       clearTimeout(timer);
       throw new LlmError(e?.name === "AbortError" ? "OpenAI n'a pas répondu à temps." : "OpenAI est injoignable depuis le serveur.");
     }
-    if (!res.ok) { const quota = res.status === 429 && /insufficient_quota|exceeded your current quota|billing/i.test(await readErrorBody(res)); clearTimeout(timer); throw new LlmError(quota ? "Solde ou quota épuisé chez OpenAI : vérifiez votre offre sur leur plateforme." : res.status === 401 ? "Clé API refusée par OpenAI." : res.status === 429 ? "Trop de requêtes vers OpenAI." : `OpenAI a répondu par une erreur (HTTP ${res.status}).`, quota ? 402 : res.status); }
+    if (!res.ok) { const err = await openaiHttpError(res); clearTimeout(timer); throw err; }
     let data: any;
     try { data = await res.json(); } catch { throw new LlmError("Réponse OpenAI illisible ou trop lente."); } finally { clearTimeout(timer); }
     const choice = data?.choices?.[0];
@@ -73,8 +149,13 @@ export const openaiProvider: LlmProvider = {
 const mistralBase = () => (process.env.MISTRAL_API_BASE || "https://api.mistral.ai").replace(/\/$/, "");
 
 /** Mistral (API « chat completions » compatible, mode JSON), avec la clé du propriétaire. Même masquage que les autres : tout passe par `generateJson`. */
+const mistralHttpError = async (res: Response): Promise<LlmError> => {
+  const quota = res.status === 429 && /insufficient_quota|exceeded your current quota|billing/i.test(await readErrorBody(res));
+  return new LlmError(quota ? "Solde ou quota épuisé chez Mistral : vérifiez votre offre sur leur plateforme." : res.status === 401 ? "Clé API refusée par Mistral." : res.status === 429 ? "Trop de requêtes vers Mistral." : `Mistral a répondu par une erreur (HTTP ${res.status}).`, quota ? 402 : res.status);
+};
 export const mistralProvider: LlmProvider = {
   id: "mistral",
+  stream: (apiKey, req, onText) => streamChatCompletions({ label: "Mistral", url: mistralBase() + "/v1/chat/completions", apiKey, req, extraBody: { max_tokens: req.maxTokens }, httpError: mistralHttpError }, onText),
   async complete(apiKey, req) {
     const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), req.timeoutMs);
     let res: Response;
@@ -82,13 +163,13 @@ export const mistralProvider: LlmProvider = {
       res = await fetch(mistralBase() + "/v1/chat/completions", {
         method: "POST", signal: ctrl.signal, cache: "no-store", redirect: "error",
         headers: { authorization: "Bearer " + apiKey, "content-type": "application/json", accept: "application/json" },
-        body: JSON.stringify({ model: req.model, max_tokens: req.maxTokens, response_format: { type: "json_object" }, messages: [{ role: "system", content: req.system }, { role: "user", content: req.user }] }),
+        body: JSON.stringify({ model: req.model, max_tokens: req.maxTokens, ...(req.json === false ? {} : { response_format: { type: "json_object" } }), messages: [{ role: "system", content: req.system }, { role: "user", content: req.user }] }),
       });
     } catch (e: any) {
       clearTimeout(timer);
       throw new LlmError(e?.name === "AbortError" ? "Mistral n'a pas répondu à temps." : "Mistral est injoignable depuis le serveur.");
     }
-    if (!res.ok) { const quota = res.status === 429 && /insufficient_quota|exceeded your current quota|billing/i.test(await readErrorBody(res)); clearTimeout(timer); throw new LlmError(quota ? "Solde ou quota épuisé chez Mistral : vérifiez votre offre sur leur plateforme." : res.status === 401 ? "Clé API refusée par Mistral." : res.status === 429 ? "Trop de requêtes vers Mistral." : `Mistral a répondu par une erreur (HTTP ${res.status}).`, quota ? 402 : res.status); }
+    if (!res.ok) { const err = await mistralHttpError(res); clearTimeout(timer); throw err; }
     let data: any;
     try { data = await res.json(); } catch { throw new LlmError("Réponse Mistral illisible ou trop lente."); } finally { clearTimeout(timer); }
     const choice = data?.choices?.[0];
@@ -110,8 +191,15 @@ const agnesNoJsonMode = new Set<string>();
 export const resetAgnesJsonMode = () => agnesNoJsonMode.clear();
 
 /** Agnes AI (API « chat completions » compatible OpenAI), avec la clé du propriétaire. Même masquage que les autres : tout passe par `generateJson`. */
+const agnesStreamError = async (res: Response): Promise<LlmError> => {
+  const code = errorCodeOf(await readErrorBody(res));
+  return res.status === 401 ? new LlmError(`Clé API refusée par ${AGNES_LABEL}.`, 401)
+    : res.status === 403 && code !== "insufficient_user_quota" ? new LlmError(`Accès refusé par ${AGNES_LABEL} pour ce modèle (offre ou droits de la clé).`, 403)
+    : agnesHttpError(res.status, code, parseRetryAfter(res.headers.get("retry-after")));
+};
 export const agnesProvider: LlmProvider = {
   id: "agnes",
+  stream: (apiKey, req, onText) => streamChatCompletions({ label: AGNES_LABEL, url: agnesBase() + "/v1/chat/completions", apiKey, req, extraBody: { max_tokens: req.maxTokens }, httpError: agnesStreamError }, onText),
   async complete(apiKey, req) {
     // un seul délai pour tout l'appel, nouvel essai sans mode JSON et lecture de la réponse compris
     const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), req.timeoutMs);
@@ -127,7 +215,7 @@ export const agnesProvider: LlmProvider = {
         throw new LlmError(e?.name === "AbortError" ? `${AGNES_LABEL} n'a pas répondu à temps.` : `${AGNES_LABEL} est injoignable depuis le serveur.`);
       }
     };
-    const jsonMode = !agnesNoJsonMode.has(req.model);
+    const jsonMode = req.json !== false && !agnesNoJsonMode.has(req.model);
     let res = await send(jsonMode);
     // mode JSON non documenté chez Agnes : une requête refusée (400 / 422) est renvoyée une fois sans lui
     if (jsonMode && (res.status === 400 || res.status === 422)) {

@@ -58,7 +58,7 @@ Décrites une à une dans `.env.example` et `docker-compose.yml` : `MISTRAL_API_
 Saisir sa propre clé Anthropic sur chaque compte (staging, production), sinon ses agents passent en mode déterministe ; retirer les variables supprimées dans Coolify.
 
 ### Limites
-- Le chat n'utilise que la clé Anthropic (flux non implémenté pour les autres). Sans clé Anthropic, le chat répond par règles.
+- Le chat répond avec tous les fournisseurs : Anthropic d'abord (clé du propriétaire), repli sur les autres fournisseurs s'il n'a pas de modèle Anthropic qualifié ; un choix manuel (modèle testé) est honoré quel que soit le fournisseur. Les réponses arrivent en flux pour Anthropic, OpenAI, Mistral et Agnes AI (texte libre, jamais de mode JSON) ; un fournisseur sans flux répond d'un bloc. Une coupure en cours de flux garde le texte déjà reçu. Sans aucune clé, le chat répond par règles.
 - L'alerte à 80 %, l'écran des modèles, le bouton « Tester ce modèle » et le réglage du plafond arrivent en PR 3.
 - Plafond : un modèle sans prix connu compte pour 0 (jamais une valeur inventée) et n'est donc pas plafonné ; deux revues ou chats simultanés peuvent dépasser le plafond d'un appel (dépassement borné, pas de verrou). La remise à zéro se fait le 1er du mois à 00h00 UTC (01h ou 02h à Paris).
 - Une clé refusée (401) chez un fournisseur laisse la passerelle essayer les autres clés du même propriétaire : ses données ne vont jamais qu'à ses propres fournisseurs.
@@ -97,7 +97,7 @@ Plan de référence : `plan-provider-agnes.md` (document du projet Claude). Agne
 - **Solde épuisé** : Agnes répond 403 avec le code `insufficient_user_quota` (cas des modèles payants avec une clé gratuite) ; la passerelle l'affiche comme un solde épuisé, pas comme un refus d'accès.
 - **Confidentialité** : avertissement affiché avant la saisie de la clé (offre gratuite : échanges pouvant servir à l'entraînement ; données traitées hors UE, notamment Singapour et États-Unis). Le masquage des données personnelles s'applique comme pour les autres fournisseurs.
 - **Variable** : `AGNES_API_BASE` (défaut `https://apihub.agnes-ai.com`), pour les tests avec le faux serveur (sous `/agnes`, sans liste des modèles pour exercer le sondage). Aucune clé Agnes côté serveur. Aucune migration : la colonne `provider` est du texte.
-- **Limites** : le chat reste Anthropic seulement. Un modèle Agnes n'est routé qu'avec la clé Agnes du propriétaire, un prix connu et une qualification (« Tester ce modèle »).
+- **Limites** : le chat fonctionne avec Agnes (en flux). Un modèle Agnes n'est routé qu'avec la clé Agnes du propriétaire, un prix connu et une qualification (« Tester ce modèle »).
 
 ## Catalogue des modèles : recherche, filtres, tri et pagination
 

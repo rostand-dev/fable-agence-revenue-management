@@ -151,11 +151,18 @@ describe("routage avec les clés du propriétaire (base réelle)", () => {
     expect((await resolveRouting(t.tenantId, "direction")).chosen.map((c) => c.modelId)).toEqual(["claude-sonnet-5-5"]);
   });
 
-  it("le chat : modèle économique, une seule cible, Anthropic seulement", async () => {
+  it("le chat : Anthropic d'abord ; choix manuel chez un autre fournisseur honoré ; sans clé Anthropic, repli chez les autres fournisseurs", async () => {
     const t = await makeTenant("chat"); await setOwnerKey(t.tenantId); await setOwnerKey(t.tenantId, "sk-openai-proprietaire-0123456789", "openai", ["gpt-6-luna"]);
     await qualify(ALL, "direction.explain_action");
     const r = await resolveRouting(t.tenantId, "direction", { task: "chat" });
     expect(r.targets.map((x) => [x.provider.id, x.model])).toEqual([["anthropic", "claude-haiku-5-5"]]);
+    await db.update(schema.tenants).set({ settings: { agentModels: { direction: "gpt-6-luna" } } }).where(eq(schema.tenants.id, t.tenantId));
+    const manuel = await resolveRouting(t.tenantId, "direction", { task: "chat" });
+    expect(manuel.reason).toBe("choix_manuel");
+    expect(manuel.targets.map((x) => [x.provider.id, x.model, x.apiKey])).toEqual([["openai", "gpt-6-luna", "sk-openai-proprietaire-0123456789"]]);
+    const t2 = await makeTenant("chat-sans-anthropic"); await setOwnerKey(t2.tenantId, "sk-openai-proprietaire-0123456789", "openai", ["gpt-6-luna"]);
+    const repli = await resolveRouting(t2.tenantId, "direction", { task: "chat" });
+    expect(repli.targets.map((x) => [x.provider.id, x.model])).toEqual([["openai", "gpt-6-luna"]]);
   });
 });
 

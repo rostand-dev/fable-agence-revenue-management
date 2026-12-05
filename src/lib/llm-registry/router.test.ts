@@ -61,10 +61,29 @@ describe("routeur : le moins cher qui convient", () => {
     expect(ids(onlyCheap)).toEqual(["claude-sonnet-5-5"]);
   });
 
-  it("le chat : économique, une seule cible, Anthropic seulement", () => {
+  it("le chat : économique, une seule cible, Anthropic d'abord (réponse en flux)", () => {
     const r = route(base({ profile: PROFILES.chat }));
     expect(ids(r)).toEqual(["claude-haiku-5-5"]);
-    expect(route(base({ profile: PROFILES.chat, ownerProviders: new Set<ProviderKey>(["openai", "mistral"]), qualifications: Q(ALL) })).targets).toEqual([]);
+  });
+
+  it("le chat sans clé Anthropic : le moins cher qualifié chez les autres fournisseurs du propriétaire (réponse d'un bloc)", () => {
+    const r = route(base({ profile: PROFILES.chat, ownerProviders: new Set<ProviderKey>(["openai", "mistral"]), qualifications: Q(ALL) }));
+    expect(r.reason).toBe("auto_moins_cher");
+    expect(ids(r)).toEqual(["mistral-small-2603"]);
+    expect(route(base({ profile: PROFILES.chat, ownerProviders: new Set<ProviderKey>() })).targets).toEqual([]);
+  });
+
+  it("le chat : le choix manuel d'un modèle d'un autre fournisseur est honoré, même avec une clé Anthropic", () => {
+    const r = route(base({ profile: PROFILES.chat, manualModel: "gpt-6-luna", manualProvider: "openai" }));
+    expect(r.reason).toBe("choix_manuel");
+    expect(ids(r)).toEqual(["gpt-6-luna"]);
+    // sans la clé de ce fournisseur : retombe sur l'automatique (Anthropic), jamais d'appel sans clé
+    expect(ids(route(base({ profile: PROFILES.chat, manualModel: "gpt-6-luna", manualProvider: "openai", ownerProviders: new Set<ProviderKey>(["anthropic"]) })))).toEqual(["claude-haiku-5-5"]);
+  });
+
+  it("le chat : le repli vers les autres fournisseurs ne contourne pas le plafond mensuel", () => {
+    const r = route(base({ profile: PROFILES.chat, ownerProviders: new Set<ProviderKey>(["openai"]), capRemainingUsd: 0 }));
+    expect(r.targets).toEqual([]);
   });
 
   it("un modèle sans prix, retiré ou alias (non routable) n'est jamais retenu", () => {
