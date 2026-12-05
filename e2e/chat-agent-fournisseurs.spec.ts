@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import pg from "pg";
 import { expectNoHorizontalOverflow } from "./helpers/layout";
 import { hasDatabase } from "./helpers/roles";
+import { LOCK_MODELES } from "./helpers/verrou-modeles";
 import { annonce } from "./helpers/toasts";
 import { VERSION_COMPLETE } from "./helpers/view";
 
@@ -10,7 +11,7 @@ test.use(VERSION_COMPLETE);
 
 // Chat d'un agent avec un modèle d'un autre fournisseur qu'Anthropic : la réponse vient du modèle choisi, plus de repli « Sans clé API ».
 // Le test écrit dans l'état partagé du modèle gpt-6-luna (prix, qualification) : un verrou de base de données sérialise les trois formats d'écran.
-const LOCK = 7420017; // même verrou que agents-modeles-testes : les deux tests écrivent les qualifications des modèles
+const LOCK = LOCK_MODELES; // verrou partagé : les tests qui écrivent les qualifications ou les clés du compte de démo s'exécutent un à la fois
 const MODEL = "gpt-6-luna";
 const MARK = "e2e-chat-fournisseurs";
 

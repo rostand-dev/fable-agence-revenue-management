@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { expectNoHorizontalOverflow } from "./helpers/layout";
 import { VERSION_COMPLETE } from "./helpers/view";
+import { serialiserEtatModeles } from "./helpers/verrou-modeles";
 
 // écrans réservés à l'ordinateur : testés en version complète à toutes les largeurs
 test.use(VERSION_COMPLETE);
@@ -8,6 +9,9 @@ test.use(VERSION_COMPLETE);
 // Routeur LLM : la carte « Modèles de langage » de « IA & modèles › Clés fournisseurs » propose une clé par fournisseur (Anthropic, OpenAI, Mistral, Agnes AI), saisie par le propriétaire.
 // Le serveur ne détient aucune clé : sur le compte de démo de la CI, seule la clé Anthropic factice est enregistrée (DEMO_ACCOUNT_LLM_KEY, faux serveur de modèle).
 // Bureau, mobile 390 et 360 px.
+// état global des modèles et clés du compte de démo : un test à la fois (voir helpers/verrou-modeles.ts)
+serialiserEtatModeles(test);
+
 test("Clés fournisseurs : la carte des modèles de langage propose une clé par fournisseur, sans débordement", async ({ page }) => {
   await page.goto("/modeles/cles");
   const carte = page.locator("article.stratum", { has: page.getByRole("heading", { name: "Modèles de langage" }) });
