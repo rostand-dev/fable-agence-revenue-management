@@ -6,6 +6,8 @@ import type { FakeLlmReply, FakeLlmRequest } from "./fake-llm-server";
 
 export function e2eFakeReply(req: FakeLlmRequest): FakeLlmReply {
   if (req.body?.stream) return "Réponse de test de l'agent, fondée sur les faits du dossier.";
+  // chat d'un agent servi en un seul bloc (fournisseurs autres qu'Anthropic)
+  if (req.system.includes("Tu réponds au propriétaire en 2 à 5 phrases")) return "Réponse de test de l'agent, fondée sur les faits du dossier.";
   if (req.system.includes("analyste marché")) {
     const ids = Array.from(req.user.matchAll(/^(E\d{1,2}) \[/gm)).map((m) => m[1]);
     if (ids.length === 0) return "{}";

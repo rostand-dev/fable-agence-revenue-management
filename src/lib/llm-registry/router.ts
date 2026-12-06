@@ -55,11 +55,18 @@ function withinCap(targets: RouteTarget[], remaining: number | null): RouteTarge
 }
 
 export function route(i: RouteInput): RouteResult {
+  const r = routeCore(i);
+  // chat : aucun modèle utilisable chez les fournisseurs autorisés (ex. aucune clé Anthropic) = on cherche chez les autres fournisseurs du propriétaire
+  if (r.targets.length === 0 && r.reason !== "plafond_mensuel" && i.profile.providers && i.profile.openToOthers && i.ownerProviders.size > 0) return routeCore({ ...i, profile: { ...i.profile, providers: null, openToOthers: false } });
+  return r;
+}
+
+function routeCore(i: RouteInput): RouteResult {
   const p = i.profile;
   const target = (modelId: string, provider: ProviderKey): RouteTarget => ({ modelId, provider, tier: tierOf(modelId), estimatedCostUsd: estimate(i.priceBook, modelId, p) });
 
   // 1. choix manuel : toujours prioritaire (tant que le propriétaire a la clé de ce fournisseur)
-  if (i.manualModel && i.manualProvider && i.ownerProviders.has(i.manualProvider) && (!p.providers || p.providers.includes(i.manualProvider))) {
+  if (i.manualModel && i.manualProvider && i.ownerProviders.has(i.manualProvider) && (!p.providers || p.openToOthers || p.providers.includes(i.manualProvider))) {
     const t = withinCap([target(i.manualModel, i.manualProvider)], i.capRemainingUsd);
     return t.length ? { targets: t, reason: "choix_manuel" } : { targets: [], reason: "plafond_mensuel" };
   }

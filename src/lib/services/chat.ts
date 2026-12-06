@@ -4,6 +4,8 @@ import { AGENT_BY_ID, agentName, type AgentId } from "../agents/registry";
 import { callLlm, HOUSE_RULES, PROMPT_VERSION, type LlmConfig, type LlmResult } from "../agents/llm";
 import { trimToLastSentence } from "../agents/text";
 import { resolveRouting } from "../agents/llm-config";
+import type { GatewayTarget } from "../agents/gateway";
+import { maskPii } from "../privacy/pii";
 import { costOfTried, getPriceBook } from "../llm-registry/pricebook";
 import { fmtPeriod } from "../dates";
 import { signedEuro } from "../format";
@@ -29,7 +31,7 @@ function deterministicAnswer(agentId: AgentId, q: string, o: typeof opportunitie
   if (/fais|rôle|mission|sers/.test(t)) return `${a.mission} Mes droits : ${a.rights}`;
   if (/limite|jamais|interdit/.test(t)) return "Mes limites : " + a.limits.join(" ; ") + ".";
   if (/quand|cadence|fréquence/.test(t)) return `Cadence : ${a.cadence}.`;
-  return `Sans clé API, je réponds seulement sur mon rôle, mes limites et ma cadence. Mission : ${a.mission}`;
+  return `Je réponds ici seulement sur mon rôle, mes limites et ma cadence (les réponses libres demandent un modèle de langage : voir Paramètres › IA & modèles). Mission : ${a.mission}`;
 }
 
 /** Longueur maximale d'une réponse de chat : assez large pour finir ses phrases, la consigne garde les réponses courtes. */
@@ -37,7 +39,8 @@ export const CHAT_MAX_TOKENS = 1000;
 
 export type ChatContext = {
   tenantId: string; agentId: AgentId; opportunityId: string | null; question: string;
-  llm: LlmConfig | null; system: string; messages: { role: "user" | "assistant"; content: string }[]; fallback: string;
+  /** Anthropic : réponse en flux */ llm: LlmConfig | null;
+  /** Autre fournisseur : réponse d'un seul bloc */ other: GatewayTarget | null; system: string; messages: { role: "user" | "assistant"; content: string }[]; fallback: string;
 };
 export type ChatAnswer = { id: string; content: string; mode: "LLM" | "DETERMINISTIC"; createdAt: Date };
 
@@ -50,12 +53,13 @@ export async function prepareChat(tenantId: string, agentIdRaw: string, opportun
   const history = (await db.select().from(chatMessages).where(and(eq(chatMessages.tenantId, tenantId), eq(chatMessages.agentId, agentId), opportunityId ? eq(chatMessages.opportunityId, opportunityId) : isNull(chatMessages.opportunityId))).orderBy(desc(chatMessages.createdAt)).limit(8)).reverse();
   await db.insert(chatMessages).values({ id: newId("msg"), tenantId, agentId, opportunityId: o ? opportunityId : null, role: "user", content: question });
   const fallback = deterministicAnswer(agentId, question, o);
-  // routeur : modèle économique de la clé Anthropic du propriétaire (le chat est en flux, Anthropic seulement), ou son choix manuel ; plafond mensuel atteint = mode règles
+  // routeur : modèle économique qualifié d'une clé du propriétaire, ou son choix manuel (Anthropic en flux, les autres fournisseurs d'un seul bloc) ; plafond mensuel atteint = mode règles
   const routing = await resolveRouting(tenantId, agentId, { task: "chat" });
   const first = routing.targets[0];
   const llm: LlmConfig | null = first && first.provider.id === "anthropic" ? { apiKey: first.apiKey, model: first.model, source: "utilisateur" } : null;
+  const other: GatewayTarget | null = first && first.provider.id !== "anthropic" && first.provider.id !== "scripted" ? first : null;
   let system = "";
-  if (llm) {
+  if (llm || other) {
     let context = `Ton poste : ${a.title}. Mission : ${a.mission}\nResponsabilités : ${a.responsibilities.join(" ; ")}\nDroits : ${a.rights}\nLimites : ${a.limits.join(" ; ")}`;
     if (o) {
       const [p] = await db.select().from(properties).where(eq(properties.id, o.propertyId));
@@ -67,22 +71,38 @@ export async function prepareChat(tenantId: string, agentIdRaw: string, opportun
     }
     system = `Tu es ${agentName(agentId, t?.settings?.agentNames)}, ${a.title.toLowerCase()} dans une agence de revenue management pour locations de courte durée. Tu réponds au propriétaire en 2 à 5 phrases, 120 mots au maximum, et tu termines toujours tes phrases.\n${HOUSE_RULES}\nSi la question sort de ton poste, dis quel collègue de l'agence est compétent. Si une donnée manque pour répondre, dis-le.\n\n${context}`;
   }
-  return { tenantId, agentId, opportunityId: o ? opportunityId : null, question, llm, system, fallback,
+  return { tenantId, agentId, opportunityId: o ? opportunityId : null, question, llm, other, system, fallback,
     messages: [...history.map((m) => ({ role: m.role === "user" ? "user" as const : "assistant" as const, content: m.content })), { role: "user" as const, content: question }] };
+}
+
+/** Message unique d'un échange pour un fournisseur sans historique de messages : échanges précédents puis nouvelle question. */
+export const flattenChat = (messages: ChatContext["messages"]): string => {
+  const last = messages[messages.length - 1], before = messages.slice(0, -1);
+  return (before.length ? "Échanges précédents :\n" + before.map((m) => (m.role === "user" ? "Propriétaire : " : "Vous : ") + m.content).join("\n") + "\n\nNouvelle question du propriétaire : " : "") + last.content;
+};
+
+/** Réponse d'un fournisseur autre qu'Anthropic, en texte libre (jamais de mode JSON), texte masqué comme partout (US-034). En flux si `onText` est fourni et que le fournisseur le permet, sinon d'un bloc. */
+export async function completeOther(c: ChatContext, onText?: (chunk: string) => void): Promise<LlmResult> {
+  const t = c.other!, started = Date.now();
+  const req = { model: t.model, system: maskPii(c.system), user: maskPii(flattenChat(c.messages)), maxTokens: CHAT_MAX_TOKENS, timeoutMs: 45000, json: false };
+  const r = onText && t.provider.stream ? await t.provider.stream(t.apiKey, req, onText) : await t.provider.complete(t.apiKey, req);
+  return { text: r.text, inputTokens: r.inputTokens, outputTokens: r.outputTokens, durationMs: Date.now() - started, model: t.model, stopReason: r.truncated ? "max_tokens" : null, truncated: r.truncated };
 }
 
 /** Enregistre la réponse (et la trace d'activité). `r` = résultat du modèle, `err` = échec du fournisseur, aucun des deux = mode règles. */
 export async function finishChat(c: ChatContext, r: LlmResult | null, err?: unknown): Promise<ChatAnswer> {
   let answer = c.fallback, mode: "LLM" | "DETERMINISTIC" = "DETERMINISTIC";
-  if (c.llm && r) {
+  const used = c.llm ?? c.other;
+  if (used && r) {
     // coût réel au prix validé du jour (null si prix inconnu) : il compte dans le plafond mensuel
     const cost = costOfTried([{ model: r.model, outcome: "OK", inputTokens: r.inputTokens ?? undefined, outputTokens: r.outputTokens ?? undefined }], await getPriceBook());
     if (r.text) { answer = r.truncated ? trimToLastSentence(r.text) : r.text; mode = "LLM"; }
     await db.insert(agentRuns).values({ id: newId("run"), tenantId: c.tenantId, agentId: c.agentId, opportunityId: c.opportunityId, operation: "chat", mode: "LLM", model: r.model, promptVersion: PROMPT_VERSION,
       summary: r.truncated ? "Réponse à une question du propriétaire, raccourcie à la dernière phrase complète (limite de longueur atteinte)." : "Réponse à une question du propriétaire.", inputTokens: r.inputTokens, outputTokens: r.outputTokens, durationMs: r.durationMs,
-      provider: "anthropic", costUsd: cost.costUsd === null ? null : String(cost.costUsd), priceSnapshotId: cost.snapshotId });
-  } else if (c.llm && err) {
-    await db.insert(agentRuns).values({ id: newId("run"), tenantId: c.tenantId, agentId: c.agentId, opportunityId: c.opportunityId, operation: "chat", mode: "DETERMINISTIC", model: c.llm.model, summary: "Réponse en repli déterministe : fournisseur LLM indisponible.", error: String((err as any)?.message ?? err).slice(0, 200) });
+      provider: c.llm ? "anthropic" : c.other!.provider.id, costUsd: cost.costUsd === null ? null : String(cost.costUsd), priceSnapshotId: cost.snapshotId });
+  } else if (used && err) {
+    answer = "Le modèle de langage n'a pas répondu pour le moment : voici ce que je peux dire sans lui. " + c.fallback;
+    await db.insert(agentRuns).values({ id: newId("run"), tenantId: c.tenantId, agentId: c.agentId, opportunityId: c.opportunityId, operation: "chat", mode: "DETERMINISTIC", model: used.model, provider: c.llm ? "anthropic" : c.other!.provider.id, summary: "Réponse en repli déterministe : fournisseur LLM indisponible.", error: String((err as any)?.message ?? err).slice(0, 200) });
   }
   const id = newId("msg"), createdAt = new Date();
   await db.insert(chatMessages).values({ id, tenantId: c.tenantId, agentId: c.agentId, opportunityId: c.opportunityId, role: "agent", content: answer, mode, createdAt });
@@ -94,5 +114,6 @@ export async function askAgent(tenantId: string, agentIdRaw: string, opportunity
   const c = await prepareChat(tenantId, agentIdRaw, opportunityId, question);
   let r: LlmResult | null = null, err: unknown;
   if (c.llm) { try { r = await callLlm(c.llm, { system: c.system, messages: c.messages, maxTokens: CHAT_MAX_TOKENS }); } catch (e) { err = e; } }
+  else if (c.other) { try { r = await completeOther(c); } catch (e) { err = e; } }
   await finishChat(c, r, err);
 }

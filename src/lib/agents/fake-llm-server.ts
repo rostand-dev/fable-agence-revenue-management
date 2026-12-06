@@ -1,6 +1,6 @@
 /**
  * Faux serveur de modèles de langage (tests uniquement) : imite les API Anthropic (`POST /v1/messages`), OpenAI (`POST /v1/chat/completions`), Mistral (même forme, sous le préfixe `/mistral`, car MISTRAL_API_BASE y pointe)
- * et Agnes AI (même forme, sous `/agnes`), ainsi que `GET /v1/models` de chacune sauf Agnes (404 : la liste réelle existe mais n'est pas documentée ; le faux serveur exerce le sondage de repli des modèles du catalogue)
+ * et Agnes AI (même forme, sous `/agnes`) ; les trois API « chat completions » savent aussi répondre en flux SSE (`stream: true`), ainsi que `GET /v1/models` de chacune sauf Agnes (404 : la liste réelle existe mais n'est pas documentée ; le faux serveur exerce le sondage de repli des modèles du catalogue)
  * pour que la passerelle soit testée de bout en bout, requêtes HTTP réelles comprises, sans clé ni réseau externe.
  * La réponse est fournie par une fonction : elle reçoit le fournisseur appelé, le système et le message utilisateur.
  * Une réponse de type `{ status }` simule une panne HTTP.
@@ -58,6 +58,16 @@ export async function startFakeLlmServer(respond: (req: FakeLlmRequest, index: n
         res.write(ev("message_start", { type: "message_start", message: { usage: { input_tokens: Math.ceil((system.length + user.length) / 4) } } }));
         for (const chunk of text.match(/.{1,40}/gs) ?? [text]) res.write(ev("content_block_delta", { type: "content_block_delta", delta: { type: "text_delta", text: chunk } }));
         res.end(ev("message_delta", { type: "message_delta", delta: { stop_reason: stop ?? "end_turn" }, usage: { output_tokens: Math.ceil(text.length / 4) } }));
+        return;
+      }
+      if (!anthropic && body.stream) {
+        // flux SSE « chat completions » (OpenAI, Mistral, Agnes) : morceaux de texte, raison d'arrêt, usage, puis [DONE]
+        const sse = (data: unknown) => `data: ${typeof data === "string" ? data : JSON.stringify(data)}\n\n`;
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        for (const chunk of text.match(/.{1,40}/gs) ?? [text]) res.write(sse({ choices: [{ delta: { content: chunk }, finish_reason: null }] }));
+        res.write(sse({ choices: [{ delta: {}, finish_reason: stop === "max_tokens" ? "length" : "stop" }] }));
+        res.write(sse({ choices: [], usage: { prompt_tokens: Math.ceil((system.length + user.length) / 4), completion_tokens: Math.ceil(text.length / 4) } }));
+        res.end(sse("[DONE]"));
         return;
       }
       const payload = anthropic

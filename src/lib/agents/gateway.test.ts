@@ -1,3 +1,4 @@
+import http from "node:http";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { agnesProvider, anthropicProvider, describeIssues, generateJson, mistralProvider, openaiProvider, parseJsonObject, providerByKey, resetAgnesJsonMode, schemaHint, scriptedProvider, type GatewayTarget } from "./gateway";
@@ -373,5 +374,75 @@ describe("fournisseurs réels contre un faux serveur HTTP", () => {
     const r = await generateJson([{ provider: anthropicProvider, apiKey: "sk-ant-cle-de-test-0123456789", model: "claude-test", source: "utilisateur" }], call);
     expect(r.meta.tried[0].outcome).toBe("TRUNCATED");
     expect(srv.requests).toHaveLength(1); // une réponse coupée n'est pas corrigée : même limite, même résultat
+  });
+});
+
+// Réponse en flux (chat) et texte libre : OpenAI, Mistral et Agnes AI, contre le faux serveur de modèle (requêtes HTTP réelles).
+describe("fournisseurs « chat completions » : flux et texte libre", () => {
+  let srv: FakeLlmServer;
+  const BASES = { openai: ["OPENAI_API_BASE", ""], mistral: ["MISTRAL_API_BASE", "/mistral"], agnes: ["AGNES_API_BASE", "/agnes"] } as const;
+  const PROVIDERS = { openai: openaiProvider, mistral: mistralProvider, agnes: agnesProvider };
+  const saved: Record<string, string | undefined> = {};
+  beforeEach(() => { for (const [k] of Object.values(BASES)) saved[k] = process.env[k]; });
+  afterEach(async () => { await srv?.close(); for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } });
+  const req = { model: "m", system: "s", user: "u", maxTokens: 50, timeoutMs: 5000, json: false } as const;
+  const text = "Voici une réponse assez longue pour être envoyée en plusieurs morceaux par le faux serveur de modèle.";
+
+  for (const id of ["openai", "mistral", "agnes"] as const) {
+    it(`${id} : la réponse arrive en plusieurs morceaux, dans l'ordre, avec les jetons, sans mode JSON`, async () => {
+      srv = await startFakeLlmServer(() => text);
+      process.env[BASES[id][0]] = srv.url + BASES[id][1];
+      const chunks: string[] = [];
+      const r = await PROVIDERS[id].stream!("cle", req, (c) => chunks.push(c));
+      expect(chunks.length).toBeGreaterThan(1);
+      expect(chunks.join("")).toBe(text);
+      expect(r.text).toBe(text);
+      expect(r.inputTokens).toBeGreaterThan(0);
+      expect(r.outputTokens).toBeGreaterThan(0);
+      expect(r.truncated).toBe(false);
+      expect(srv.requests[0].body.stream).toBe(true);
+      expect(srv.requests[0].body.response_format).toBeUndefined();
+      expect(srv.requests[0].apiKey).toBe("cle");
+    });
+    it(`${id} : réponse coupée par la limite de longueur = signalée tronquée ; texte libre sans mode JSON en mode bloc`, async () => {
+      srv = await startFakeLlmServer(() => ({ text: "Réponse coupée", stopReason: "max_tokens" }));
+      process.env[BASES[id][0]] = srv.url + BASES[id][1];
+      expect((await PROVIDERS[id].stream!("cle", req, () => {})).truncated).toBe(true);
+      await PROVIDERS[id].complete("cle", req);
+      expect(srv.requests[1].body.response_format).toBeUndefined();
+      await PROVIDERS[id].complete("cle", { ...req, json: undefined });
+      expect(srv.requests[2].body.response_format).toEqual({ type: "json_object" }); // les tâches structurées gardent le mode JSON
+    });
+    it(`${id} : erreur HTTP avant le flux = message clair, sans la clé`, async () => {
+      srv = await startFakeLlmServer(() => ({ status: 401 }));
+      process.env[BASES[id][0]] = srv.url + BASES[id][1];
+      const e = await PROVIDERS[id].stream!("sk-secrete-0123456789", req, () => {}).catch((x) => x);
+      expect(e.status).toBe(401);
+      expect(e.message).not.toContain("sk-secrete");
+    });
+  }
+
+  it("flux sans usage (Mistral) : jetons estimés, jamais nuls ; coupure en cours de route : le texte reçu est joint à l'erreur ; erreur du fournisseur sans fragment de clé", async () => {
+    const sse = (o: unknown) => `data: ${typeof o === "string" ? o : JSON.stringify(o)}\n\n`;
+    const serve = async (handler: (res: http.ServerResponse) => void) => {
+      const server = http.createServer((_q, res) => handler(res));
+      await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
+      const base = `http://127.0.0.1:${(server.address() as any).port}`;
+      return { base, close: () => new Promise<void>((ok) => { server.closeAllConnections(); server.close(() => ok()); }) };
+    };
+    let s = await serve((res) => { res.writeHead(200, { "content-type": "text/event-stream" }); res.write(sse({ choices: [{ delta: { content: "Bonjour é" }, finish_reason: null }] })); res.end(sse({ choices: [{ delta: {}, finish_reason: "model_length" }] })); });
+    process.env.MISTRAL_API_BASE = s.base;
+    const ok = await mistralProvider.stream!("cle", req, () => {});
+    expect(ok.text).toBe("Bonjour é"); expect(ok.outputTokens).toBeGreaterThan(0); expect(ok.inputTokens).toBeGreaterThan(0); expect(ok.truncated).toBe(true);
+    await s.close();
+    s = await serve((res) => { res.writeHead(200, { "content-type": "text/event-stream" }); res.write(sse({ choices: [{ delta: { content: "Début de réponse." }, finish_reason: null }] })); setTimeout(() => res.destroy(), 30); });
+    process.env.MISTRAL_API_BASE = s.base;
+    const cut = await mistralProvider.stream!("cle", req, () => {}).catch((e) => e);
+    expect(cut).toBeInstanceOf(Error); expect(cut.partial).toBe("Début de réponse.");
+    await s.close();
+    s = await serve((res) => { res.writeHead(200, { "content-type": "text/event-stream" }); res.end(sse({ error: { message: "Incorrect API key provided: sk-abcdef0123456789" } })); });
+    process.env.MISTRAL_API_BASE = s.base;
+    const bad = await mistralProvider.stream!("cle", req, () => {}).catch((e) => e);
+    expect(bad.message).not.toContain("sk-"); await s.close();
   });
 });

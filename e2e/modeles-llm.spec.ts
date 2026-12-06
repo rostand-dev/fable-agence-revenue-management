@@ -3,9 +3,12 @@ import pg from "pg";
 import { expectNoHorizontalOverflow } from "./helpers/layout";
 import { VERSION_COMPLETE } from "./helpers/view";
 import { annonce } from "./helpers/toasts";
+import { serialiserEtatModeles } from "./helpers/verrou-modeles";
 
 // écrans réservés à l'ordinateur : testés en version complète à toutes les largeurs
 test.use(VERSION_COMPLETE);
+// état global des modèles et clés du compte de démo : un test à la fois (voir helpers/verrou-modeles.ts)
+serialiserEtatModeles(test);
 
 // « IA & modèles » : budget (plafond mensuel en euros, coût par agent avec tendance) et catalogue (état, prix, qualification, test).
 // Bureau, mobile 390 et 360 px. Les trois formats partagent le compte de démo : le plafond posé (large, sans effet sur les agents) est retiré à la fin de chaque test.

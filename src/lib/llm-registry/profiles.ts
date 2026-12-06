@@ -23,6 +23,11 @@ export type TaskProfile = {
   qualifiedBy: PromptId;
   /** Fournisseurs autorisés pour cette tâche (le chat en flux n'existe que chez Anthropic) */
   providers: readonly ProviderKey[] | null;
+  /**
+   * Quand `providers` limite le mode automatique (chat : Anthropic, réponse en flux), les autres fournisseurs restent permis dans deux cas :
+   * le propriétaire a CHOISI un de leurs modèles pour l'agent, ou il n'a aucun modèle utilisable chez les fournisseurs autorisés.
+   */
+  openToOthers?: boolean;
   /** Taille d'appel typique, pour estimer le coût avant l'appel */
   estInputTokens: number;
   estOutputTokens: number;
@@ -41,8 +46,8 @@ export const PROFILES: Record<TaskId, TaskProfile> = {
   "reporting.measure_reading": { task: "reporting.measure_reading", qualifiedBy: "reporting.measure_reading", ...TEXT_TASK, estInputTokens: 700, estOutputTokens: 150 },
   // Victor, l'auditeur indépendant : toujours le niveau premium, jamais rétrogradé
   "audit.independent_review": { task: "audit.independent_review", minTier: "premium", maxTier: "premium", escalate: false, neverDowngrade: true, qualifiedBy: "audit.independent_review", providers: null, estInputTokens: 3000, estOutputTokens: 450 },
-  // Conversation avec un agent : économique, sans montée de niveau, en flux (Anthropic seulement)
-  chat: { task: "chat", minTier: "eco", maxTier: "eco", escalate: false, neverDowngrade: false, qualifiedBy: "direction.explain_action", providers: ["anthropic"], estInputTokens: 1800, estOutputTokens: 500 },
+  // Conversation avec un agent : économique, sans montée de niveau. Automatique : Anthropic d'abord (réponse en flux) ; un choix manuel ou l'absence de clé Anthropic ouvrent les autres fournisseurs (réponse d'un seul bloc)
+  chat: { task: "chat", minTier: "eco", maxTier: "eco", escalate: false, neverDowngrade: false, qualifiedBy: "direction.explain_action", providers: ["anthropic"], openToOthers: true, estInputTokens: 1800, estOutputTokens: 500 },
 };
 
 /** Tâche d'un agent quand elle n'est pas donnée explicitement (une seule tâche à base de modèle par agent). */
