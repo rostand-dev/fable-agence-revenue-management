@@ -1,7 +1,7 @@
 import { getUser } from "@/lib/auth";
 import { streamLlm } from "@/lib/agents/llm";
 import { sameOrigin } from "@/lib/api/v1";
-import { CHAT_MAX_TOKENS, finishChat, prepareChat } from "@/lib/services/chat";
+import { CHAT_MAX_TOKENS, completeOther, finishChat, prepareChat } from "@/lib/services/chat";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -11,7 +11,7 @@ export const runtime = "nodejs";
  *   {"t":"delta","text":"…"}  morceau de texte (modèle de langage)
  *   {"t":"done","message":{…}} réponse enregistrée, texte final (éventuellement raccourci)
  *   {"t":"error","error":"…"}  échec avant toute réponse
- * Sans clé API, la réponse par règles arrive d'un coup, après une courte pause.
+ * Autre fournisseur qu'Anthropic : la réponse arrive d'un seul morceau. Sans modèle, la réponse par règles arrive d'un coup, après une courte pause.
  */
 export async function POST(req: Request) {
   const user = await getUser();
@@ -33,6 +33,18 @@ export async function POST(req: Request) {
         if (c.llm) {
           try { r = await streamLlm(c.llm, { system: c.system, messages: c.messages, maxTokens: CHAT_MAX_TOKENS }, (text) => send({ t: "delta", text })); }
           catch (e) { err = e; }
+        } else if (c.other) {
+          // autre fournisseur : flux si son adaptateur le permet (OpenAI, Mistral, Agnes), sinon la réponse arrive d'un bloc
+          try {
+            let streamed = false;
+            r = await completeOther(c, (text) => { streamed = true; send({ t: "delta", text }); });
+            if (!streamed && r.text) send({ t: "delta", text: r.text });
+          } catch (e) {
+            // coupure en cours de flux : le texte déjà reçu est gardé (raccourci à la dernière phrase complète), les jetons estimés sont tracés
+            const partial = String((e as any)?.partial ?? "");
+            if (partial.trim().length > 0) r = { text: partial.trim(), inputTokens: Math.ceil(c.system.length / 4), outputTokens: Math.ceil(partial.length / 4), durationMs: 0, model: c.other.model, stopReason: "max_tokens", truncated: true };
+            else err = e;
+          }
         } else await new Promise((res) => setTimeout(res, 500));
         const m = await finishChat(c, r, err);
         send({ t: "done", message: { id: m.id, content: m.content, mode: m.mode, createdAt: m.createdAt.toISOString() }, fallbackError: err ? String((err as any)?.message ?? err) : undefined });

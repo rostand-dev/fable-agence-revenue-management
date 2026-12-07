@@ -58,14 +58,18 @@ const SHARED = ["zod", "node:crypto", "../dates", "../format", "../privacy/pii",
 const EXTRA: Record<string, string[]> = {
   "runner.ts": ["@/db", "drizzle-orm", "../llm-registry/pricebook", "../llm-registry/cap-state"], // pricebook, cap-state : lecture seule (prix validés, dépense du mois)
   // routeur : registre, prix, plafond, profils et aptitudes en LECTURE seule ; les clés du propriétaire viennent de owner-keys
-  "llm-config.ts": ["@/db", "drizzle-orm", "../llm-registry/catalog", "../llm-registry/availability", "../llm-registry/cap-state", "../llm-registry/pricebook", "../llm-registry/profiles", "../llm-registry/router"],
+  "llm-config.ts": ["@/db", "drizzle-orm", "../llm-registry/catalog", "../llm-registry/availability", "../llm-registry/cap-state", "../llm-registry/pricebook", "../llm-registry/profiles", "../llm-registry/router", "../llm-registry/selectable"], // selectable : fonction pure (liste des modèles testés)
+  // Théo : types et fonctions pures du rapport mensuel et des mesures (aucune base, aucun réseau ; leur pureté est vérifiée plus bas)
+  "reporting.ts": ["../experiments/outcome", "../reports/monthly"],
   "owner-keys.ts": ["@/db", "drizzle-orm", "../llm-registry/catalog", "../llm-registry/config"], // config : lecture pure des adresses d'API (variables d'environnement)
-  "gateway.ts": ["../llm-registry/catalog", "../llm-registry/config"], // catalog : préfixe des modèles 1min.AI ; config : adresse de l'API 1min.AI (deux modules purs, sans base ni réseau)
-  "fake-llm-server.ts": ["node:http", "node:net"],
+  // Agnes AI : catalogue (identifiants des modèles à sonder) et adresse de l'API (AGNES_API_BASE), en lecture seule, purs
+  "agnes.ts": ["../llm-registry/catalog", "../llm-registry/config"],
+  "gateway.ts": ["../llm-registry/catalog", "../llm-registry/config"], // catalog : préfixe des modèles 1min.AI ; config : adresses des API (modules purs, sans base ni réseau)
+  "fake-llm-server.ts": ["node:http", "node:net", "../llm-registry/catalog"],
 };
 /** Seuls ces fichiers contactent le réseau, et seulement ces hôtes. */
-const NETWORK = ["gateway.ts", "llm.ts", "owner-keys.ts"];
-const HOSTS = ["api.anthropic.com", "api.openai.com", "api.mistral.ai", "api.1min.ai"];
+const NETWORK = ["gateway.ts", "llm.ts", "owner-keys.ts", "agnes.ts"];
+const HOSTS = ["api.anthropic.com", "api.openai.com", "api.mistral.ai", "apihub.agnes-ai.com", "api.1min.ai"];
 
 describe("agents : aucune écriture externe (US-075)", () => {
   it("la liste des modules d'agents couvre les agents de l'épic, sans sous-dossier imprévu", () => {
@@ -85,7 +89,7 @@ describe("agents : aucune écriture externe (US-075)", () => {
   });
 
   it("les dépendances partagées autorisées n'importent elles-mêmes aucune intégration, aucun service ni la base", () => {
-    for (const rel of ["engine/policy.ts", "engine/types.ts", "privacy/pii.ts", "secret.ts", "dates.ts", "format.ts"]) {
+    for (const rel of ["engine/policy.ts", "engine/types.ts", "privacy/pii.ts", "secret.ts", "dates.ts", "format.ts", "reports/monthly.ts", "experiments/outcome.ts"]) {
       for (const s of specifiers(read(join(LIB, rel)))) {
         expect(s, `${rel} importe « ${s} »`).not.toMatch(/integrations|services|@\/db|node:(fs|child_process|http|https|net|module)|drizzle/);
       }

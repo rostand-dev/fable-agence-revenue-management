@@ -27,7 +27,7 @@ export function ReportEditor({ reportId, propertyId, month, narrative, edited, m
       </ActionForm>
       <div className="btn-row report-actions">
         <ActionForm action={draftReportAction} hidden={{ propertyId, month, replaceEdits: edited ? "1" : "0" }}>
-          <Submit className="btn btn-ghost" pendingLabel="Mise à jour…">{edited ? "Régénérer (efface mes retouches)" : "Actualiser les chiffres"}</Submit>
+          <Submit className="btn btn-ghost" pendingLabel="Mise à jour…">{edited ? "Nouveau brouillon (efface mes retouches)" : "Actualiser les chiffres"}</Submit>
         </ActionForm>
       </div>
       <p className="muted report-note">Certifier fige le texte et les chiffres : aucune modification ensuite, une correction ouvre une nouvelle version.</p>

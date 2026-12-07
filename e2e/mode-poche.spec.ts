@@ -52,7 +52,7 @@ test.describe("Détection de l'appareil", () => {
   });
 });
 
-test("Écran réservé à l'ordinateur : remplacé par l'encart sur téléphone seulement", async ({ page, isMobile }) => {
+test("Écran réservé à l'ordinateur : remplacé par l'encart sur téléphone seulement", { tag: "@smoke" }, async ({ page, isMobile }) => {
   await page.goto("/modeles/cles");
   if (!isMobile) {
     await expect(encart(page)).toHaveCount(0);

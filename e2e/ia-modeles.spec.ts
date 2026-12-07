@@ -22,7 +22,7 @@ test("Hub : quatre cartes avec état et origine, chacune ouvre sa page et permet
   const hub = page.getByRole("list", { name: "Rubriques IA et modèles" });
   await expect(hub.getByRole("link")).toHaveCount(4);
   await expect(hub.locator(".hub-card-foot", { hasText: "Vient de :" })).toHaveCount(4);
-  await expect(page.getByTestId("hub-card-cles")).toContainText(/[0-4] \/ 4 fournisseurs connectés/);
+  await expect(page.getByTestId("hub-card-cles")).toContainText(/[0-5] \/ 5 fournisseurs connectés/);
   await expect(page.getByTestId("hub-card-agents")).toContainText(/Automatique|Mode déterministe/);
   await expect(page.getByTestId("hub-card-budget")).toContainText(/consommés ce mois · (aucun plafond|plafond)/);
   await expect(page.getByTestId("hub-card-catalogue")).toContainText(/prix à valider/);
@@ -182,7 +182,7 @@ test("Prix à valider : pastille dans le menu (trois largeurs, tous les comptes)
     // la décision ramène au Catalogue avec sa confirmation
     await page.goto("/modeles/catalogue");
     await page.getByTestId("model-gpt-6-luna").getByRole("button", { name: "Refuser" }).click();
-    await expect(page).toHaveURL(/\/modeles\/catalogue\?prix=refuse$/);
+    await expect(page).toHaveURL(/\/modeles\/catalogue\?prix=refuse(#.*)?$/);
     await expect(page.getByTestId("prix-decide")).toContainText("refusé");
   } finally { await db.query("delete from llm_price_snapshots where id = $1", [id]); await db.end(); }
 });

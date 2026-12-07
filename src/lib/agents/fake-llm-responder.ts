@@ -6,6 +6,8 @@ import type { FakeLlmReply, FakeLlmRequest } from "./fake-llm-server";
 
 export function e2eFakeReply(req: FakeLlmRequest): FakeLlmReply {
   if (req.body?.stream) return "Réponse de test de l'agent, fondée sur les faits du dossier.";
+  // chat d'un agent servi en un seul bloc (fournisseurs autres qu'Anthropic)
+  if (req.system.includes("Tu réponds au propriétaire en 2 à 5 phrases")) return "Réponse de test de l'agent, fondée sur les faits du dossier.";
   if (req.system.includes("analyste marché")) {
     const ids = Array.from(req.user.matchAll(/^(E\d{1,2}) \[/gm)).map((m) => m[1]);
     if (ids.length === 0) return "{}";
@@ -22,6 +24,22 @@ export function e2eFakeReply(req: FakeLlmRequest): FakeLlmReply {
       option: id, stance: verdictOf(id) === "APPROVE" ? "FAVORABLE" : verdictOf(id) === "REJECT" ? "DEFAVORABLE" : "RESERVES",
       rationale: "Cette option a été simulée puis auditée par le moteur, son avis suit le verdict de l'auditeur.", watchpoints: ["Mesurer l'effet sur la fenêtre d'observation prévue."],
     })) });
+  }
+  // Théo : bilan mensuel (reprend les mentions demandées et nomme la première tendance des faits, sans aucun chiffre)
+  if (req.system.includes("brouillon du bilan mensuel")) {
+    const mentions = Array.from(req.user.matchAll(/^MENTION À CONSERVER : (.+)$/gm)).map((m) => m[1]);
+    const unknown = /^Texte d'inconnue à reprendre : (.+)$/m.exec(req.user)?.[1] ?? "";
+    const trend = /tendance[^:\n]*: (croissante|décroissante|stable)/i.exec(req.user)?.[1]?.toLowerCase();
+    return JSON.stringify({ paragraphs: [
+      `Ce bilan décrit le mois à partir des chiffres certifiés du rapport${trend ? `, avec une tendance ${trend} pour le revenu` : ""}.`,
+      "Les canaux, le marché et les décisions du mois sont repris tels qu'ils figurent dans les faits.",
+      `${unknown} ${mentions.join(" ")}`.trim() + " Les actions mesurées sont décrites sans leur attribuer d'effet.",
+    ] });
+  }
+  // Théo : lecture d'une mesure (nomme le résultat du moteur, rappelle l'absence de période témoin)
+  if (req.system.includes("lecture d'une mesure d'action")) {
+    const outcome = /Résultat classé par le moteur : (.+)$/m.exec(req.user)?.[1]?.toLowerCase() ?? "non concluant";
+    return JSON.stringify({ reading: `Le résultat classé est « ${outcome} » : il décrit ce qui s'est passé après l'action, sans période témoin, et ne prouve pas que l'action en soit la cause.` });
   }
   if (req.system.includes("auditeur indépendant")) return JSON.stringify({ concern: false, reason: "", evidence: [] });
   if (req.system.includes("directrice du revenue management")) {

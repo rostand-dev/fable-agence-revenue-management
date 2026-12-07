@@ -1,6 +1,6 @@
 # NuitSignal : test de fumée de la Preview Coolify d'une pull request.
-# Coolify déploie la Preview (protégée par mot de passe) ; ce workflow attend qu'elle affiche le commit de la PR, lance les tests E2E dessus
-# (bureau et mobile) puis commente le résultat sur la PR. Il ne déploie rien et ne modifie rien dans Coolify.
+# Coolify déploie la Preview (protégée par mot de passe) ; ce workflow attend qu'elle affiche le commit de la PR, lance dessus les tests E2E
+# étiquetés @smoke (bureau et mobile 390 px ; la suite complète tourne déjà dans la CI) puis commente le résultat sur la PR. Il ne déploie rien et ne modifie rien dans Coolify.
 #
 # Réglages à poser dans GitHub (Settings > Secrets and variables > Actions) :
 #   Variable : PREVIEW_URL_TEMPLATE        adresse d'une preview, avec {pr} à la place du numéro de PR (ex. https://{pr}.nuit-signal.rosyops.io)
@@ -68,8 +68,21 @@ jobs:
           cache: npm
       - if: steps.config.outputs.run == 'true'
         run: npm ci
-      - if: steps.config.outputs.run == 'true'
+      # Clé liée à la version de Playwright : Chromium n'est retéléchargé que si Playwright change.
+      - id: pw
+        if: steps.config.outputs.run == 'true'
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - id: navigateurs
+        if: steps.config.outputs.run == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+      - if: steps.config.outputs.run == 'true' && steps.navigateurs.outputs.cache-hit != 'true'
         run: npx playwright install --with-deps chromium
+      # Navigateur repris du cache : seules les bibliothèques système manquent sur un runner neuf.
+      - if: steps.config.outputs.run == 'true' && steps.navigateurs.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
       - name: Attendre que la Preview soit à jour
         if: steps.config.outputs.run == 'true'
         env:
@@ -97,11 +110,12 @@ jobs:
           done
           echo "::error title=Preview non à jour::Après 20 min, la Preview n'est pas confirmée à jour pour le commit $PR_SHA. Dernière réponse de /api/health : ${last:-aucune}. Vérifier le déploiement dans Coolify."
           exit 1
+      # Parcours essentiels seulement (étiquette @smoke : connexion, pages principales, mode poche, dossier, application installable).
       - name: Tests E2E sur la Preview
         if: steps.config.outputs.run == 'true'
         env:
           E2E_BASE_URL: ${{ env.PREVIEW_URL }}
-        run: npm run e2e
+        run: npx playwright test --grep @smoke --project=bureau --project=mobile-390
       # Dépôt public : un artefact est téléchargeable par tout le monde. On ne joint donc que les captures d'écran (données de démonstration),
       # jamais les traces ni le rapport HTML, qui peuvent contenir l'en-tête Authorization et le mot de passe saisi.
       - uses: actions/upload-artifact@v4
@@ -118,7 +132,7 @@ jobs:
           RESULT: ${{ job.status }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          if [ "$RESULT" = "success" ]; then icon="✅"; text="Test de fumée réussi sur la Preview (bureau, mobile 390 px et 360 px)."; else icon="❌"; text="Test de fumée en échec sur la Preview."; fi
+          if [ "$RESULT" = "success" ]; then icon="✅"; text="Test de fumée réussi sur la Preview (parcours @smoke, bureau et mobile 390 px)."; else icon="❌"; text="Test de fumée en échec sur la Preview."; fi
           marker='<!-- nuitsignal-preview-smoke -->'
           printf '%s\n%s **Preview** : %s\n\nCommit testé : `%s`\nDétail des tests : %s (captures d'"'"'écran dans l'"'"'artefact « preview-smoke-captures »)\n' "$marker" "$icon" "$text" "${PR_SHA:0:7}" "$RUN_URL" > comment.md
           # Met à jour notre propre commentaire (repéré par son marqueur, jamais celui d'un autre workflow) ou en crée un.

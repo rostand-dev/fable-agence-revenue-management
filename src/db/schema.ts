@@ -499,7 +499,7 @@ export const featureFlags = pgTable("feature_flags", {
 /** Clé API LLM propre à chaque propriétaire (chiffrée) + cache de la liste des modèles que cette clé peut utiliser */
 export const llmCredentials = pgTable("llm_credentials", {
   tenantId: text("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
-  /** anthropic | openai | mistral | oneminai : une clé par propriétaire ET par fournisseur */
+  /** anthropic | openai | mistral | agnes | oneminai : une clé par propriétaire ET par fournisseur */
   provider: text("provider").notNull().default("anthropic"),
   apiKeyEnc: text("api_key_enc").notNull(),
   keyHint: text("key_hint").notNull(),
@@ -935,7 +935,7 @@ export const monthlyReports = pgTable("monthly_reports", {
 export const llmModels = pgTable("llm_models", {
   /** Identifiant API figé du modèle (jamais un alias mouvant « -latest ») */
   modelId: text("model_id").primaryKey(),
-  /** anthropic | openai | mistral (oneminai n'a aucune ligne : ses modèles ne sont pas au registre) */
+  /** anthropic | openai | mistral | agnes (oneminai n'a aucune ligne : ses modèles ne sont pas au registre) */
   provider: text("provider").notNull(),
   label: text("label").notNull(),
   /** eco | intermediaire | premium */
@@ -969,7 +969,7 @@ export const llmPriceSnapshots = pgTable("llm_price_snapshots", {
   longThresholdTokens: integer("long_threshold_tokens"),
   longInputUsdPerMtok: numeric("long_input_usd_per_mtok", { precision: 14, scale: 6 }),
   longOutputUsdPerMtok: numeric("long_output_usd_per_mtok", { precision: 14, scale: 6 }),
-  /** LITELLM | OVERRIDE (variable LLM_PRICE_OVERRIDES) */
+  /** LITELLM | OVERRIDE (variable LLM_PRICE_OVERRIDES) | OFFICIEL (prix publié par le fournisseur, relevé dans le catalogue) */
   source: text("source").notNull(),
   /** VALIDATED | PENDING | REJECTED */
   status: text("status").notNull(),

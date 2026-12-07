@@ -72,7 +72,7 @@ test("Rapport mensuel : préparer, refuser un nombre inventé, certifier, figé,
   await page.getByLabel("Texte du rapport").fill(`${before}\n\nRelu et validé.`);
   await page.getByRole("button", { name: "Enregistrer le texte" }).click();
   await expect(page.getByText("Texte enregistré.")).toBeVisible();
-  await expect(page.getByRole("button", { name: /Régénérer \(efface mes retouches\)/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Nouveau brouillon \(efface mes retouches\)/ })).toBeVisible();
 
   // certifier sans cocher la case de relecture est refusé
   await page.getByRole("button", { name: "Certifier le rapport" }).click();
@@ -91,8 +91,9 @@ test("Rapport mensuel : préparer, refuser un nombre inventé, certifier, figé,
 
   // corriger : nouvelle version, la certifiée reste lisible et intacte
   await page.getByRole("button", { name: "Ouvrir une nouvelle version" }).click();
-  await expect(page.getByText("Rapport préparé")).toBeVisible({ timeout: 30_000 });
-  await page.goto("/rapports");
+  // le nouveau brouillon est attendu en base, pas par l'annonce « Rapport préparé » : annoncée une seule fois par compte, elle peut être lue
+  // par un autre test qui tourne en même temps sur le même compte (waitReportDraft recharge ensuite la liste des rapports)
+  await waitReportDraft(page, monthValue(slot()));
   const lignes = page.getByTestId("rapport-ligne");
   await expect(myRow(page, "CERTIFIED")).toHaveCount(1);
   await expect(myRow(page, "DRAFT")).toHaveCount(1);

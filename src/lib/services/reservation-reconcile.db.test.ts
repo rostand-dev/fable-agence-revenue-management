@@ -67,7 +67,8 @@ describe("réconciliation d'une lecture complète SuperHote (US-032)", () => {
   });
   it("lecture vide alors que des réservations existent : suspecte, rien n'est annulé", async () => {
     const p = await makeProperty(a.tenantId, "Suspecte");
-    await run(p, [sh("1")]);
+    // séjour futur à date lointaine : une lecture vide n'est suspecte que si des séjours à venir existent (un séjour daté de 2026 devient passé avec le temps)
+    await run(p, [sh("1", { checkIn: "2099-12-01", checkOut: "2099-12-04" })]);
     await age(p);
     const r = await run(p, []);
     expect(r).toMatchObject({ suspicious: true, vanished: 0 });
@@ -89,16 +90,17 @@ describe("réconciliation d'une lecture complète SuperHote (US-032)", () => {
     const rows = await resas(p);
     expect(rows.map((x) => x.externalId).sort()).toEqual(["1", "DEMO-1"]);
   });
+  // dates dans le futur : une réservation dont le séjour est passé n'est plus annulée par disparition (le test ne doit pas vieillir avec la date du jour)
   it("un doublon dont le jumeau disparaît redevient confirmé", async () => {
     const p = await makeProperty(a.tenantId, "Jumeaux");
-    await run(p, [sh("1", { bookedAt: "2026-10-01" }), sh("2", { bookedAt: "2026-10-15", checkIn: "2026-12-02", checkOut: "2026-12-05", nights: 3 })]);
+    await run(p, [sh("1", { bookedAt: "2026-10-01", checkIn: "2027-12-01", checkOut: "2027-12-04" }), sh("2", { bookedAt: "2026-10-15", checkIn: "2027-12-02", checkOut: "2027-12-05", nights: 3 })]);
     expect((await resas(p)).find((x) => x.externalId === "1")!.status).toBe("DUPLICATE");
     await age(p);
-    await run(p, [sh("1", { bookedAt: "2026-10-01" })]);
+    await run(p, [sh("1", { bookedAt: "2026-10-01", checkIn: "2027-12-01", checkOut: "2027-12-04" })]);
     const rows = await resas(p);
     expect(rows.find((x) => x.externalId === "2")!.status).toBe("CANCELLED");
     expect(rows.find((x) => x.externalId === "1")!.status).toBe("CONFIRMED");
-    expect((await nights(p)).map((n) => n.night)).toEqual(["2026-12-01", "2026-12-02", "2026-12-03"]);
+    expect((await nights(p)).map((n) => n.night)).toEqual(["2027-12-01", "2027-12-02", "2027-12-03"]);
   });
   it("un séjour terminé absent de la lecture n'est pas annulé (SuperHote peut ne plus renvoyer l'ancien historique)", async () => {
     const p = await makeProperty(a.tenantId, "Historique");

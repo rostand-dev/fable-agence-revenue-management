@@ -536,7 +536,8 @@ export default async function Dossier({ params, searchParams }: { params: Promis
                   {Array.isArray(meas.reasons) && meas.reasons.length > 0 && !meas.reasons.includes("LEGACY") && <ul className="muted" style={{ margin: "0 0 12px", paddingLeft: 18 }} data-testid="motifs-mesure">{meas.reasons.map((r: string) => <li key={r}>{OUTCOME_REASON_LABEL[r as OutcomeReason] ?? r}</li>)}</ul>}
                   <div className="result3">
                     <div className="r-obs"><h4>Observation</h4><p>{meas.observed}</p></div>
-                    <div className="r-int"><h4>Interprétation</h4><p>{meas.interpretation} <span className="talk-mark">Lecture de {agentName("reporting", names)} · confiance {meas.confidence}</span></p></div>
+                    <div className="r-int"><h4>Interprétation</h4><p>{meas.interpretation} <span className="talk-mark">Lecture de {agentName("reporting", names)} · confiance {meas.confidence}</span></p>
+                      {meas.reading?.text && <p data-testid="lecture-theo" style={{ marginTop: 10 }}>{meas.reading.text} <span className="talk-mark">Commentaire rédigé par {agentName("reporting", names)} à partir de cette mesure, sans modifier le résultat</span></p>}</div>
                     <div className="r-eff"><h4><Term id="effet-incremental">Effet incrémental</Term></h4><p><span className="r-val">{meas.incrementalCents === null || meas.incrementalCents === undefined ? <Vq>Inconnu</Vq> : signedEuro(meas.incrementalCents)}</span> Aucune période témoin comparable : aucun gain n'est attribué à l'action.</p></div>
                   </div>
                   </>

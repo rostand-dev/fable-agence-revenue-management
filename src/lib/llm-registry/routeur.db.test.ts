@@ -6,7 +6,7 @@ import { makeTenant } from "@/test/db";
 import { setOwnerKey } from "@/test/llm-keys";
 import { startFakeLlmServer, type FakeLlmServer } from "../agents/fake-llm-server";
 import { scriptedProvider } from "../agents/gateway";
-import { resolveRouting } from "../agents/llm-config";
+import { loadTestedModels, resolveRouting } from "../agents/llm-config";
 import { openBudget, runAgentTask } from "../agents/runner";
 import { benchCases, benchVerdict, estimateBenchCostUsd, runBench, suspendFromObserved, tasksFor, BENCH_TASKS, MAX_CASES_PER_TASK } from "./bench";
 import { capState, getCapState, setMonthlyCapEur } from "./cap";
@@ -77,6 +77,7 @@ describe("routage avec les clés du propriétaire (base réelle)", () => {
     const t = await makeTenant("manuel-1min");
     await setOwnerKey(t.tenantId, "sk-openai-proprietaire-0123456789", "openai", ["gpt-6.1-terra"]);
     await setOwnerKey(t.tenantId, "1min-proprietaire-0123456789", "oneminai", ["1min:gpt-6.1-terra", "1min:qwen3.8-flash"]);
+    await qualify(ALL, "marche.market_analysis"); // le même identifiant sans préfixe est un modèle OpenAI du catalogue : un choix manuel exige qu'il soit testé
     await db.update(schema.tenants).set({ settings: { agentModels: { direction: "1min:gpt-6.1-terra", marche: "gpt-6.1-terra" } } }).where(eq(schema.tenants.id, t.tenantId));
     const viaOneMin = await resolveRouting(t.tenantId, "direction");
     expect(viaOneMin.reason).toBe("choix_manuel");
@@ -102,6 +103,61 @@ describe("routage avec les clés du propriétaire (base réelle)", () => {
     expect(r.targets.every((x) => !x.model.startsWith("1min:"))).toBe(true);
   });
 
+  it("un choix manuel sur un modèle non testé repasse l'agent en automatique (sans écriture en base) ; un modèle testé est honoré", async () => {
+    const t = await makeTenant("manuel-non-teste"); await setOwnerKey(t.tenantId);
+    // Haiku est testé, Sonnet ne l'est pas ; l'agent Lina est réglé sur Sonnet
+    await qualify(["claude-haiku-5-5"], "direction.explain_action");
+    await db.update(schema.tenants).set({ settings: { agentModels: { direction: "claude-sonnet-5-5", marche: "claude-haiku-5-5" }, llmMonthlyCapEur: 9 } }).where(eq(schema.tenants.id, t.tenantId));
+    const r = await resolveRouting(t.tenantId, "direction");
+    expect(r.reason).not.toBe("choix_manuel");
+    expect(r.chosen.map((c) => c.modelId)).toEqual(["claude-haiku-5-5"]);
+    // aucune écriture : le choix ignoré reste dans les réglages jusqu'à la prochaine sauvegarde des modèles
+    const [row] = await db.select({ s: schema.tenants.settings }).from(schema.tenants).where(eq(schema.tenants.id, t.tenantId));
+    expect(row.s).toMatchObject({ agentModels: { direction: "claude-sonnet-5-5", marche: "claude-haiku-5-5" }, llmMonthlyCapEur: 9 });
+    // Noor : Haiku n'est testé que pour la tâche de Lina, pas pour la sienne : repli automatique aussi
+    expect((await resolveRouting(t.tenantId, "marche")).reason).not.toBe("choix_manuel");
+    // choix testé : honoré
+    await qualify(["claude-haiku-5-5"], "marche.market_analysis");
+    await db.update(schema.tenants).set({ settings: { agentModels: { marche: "claude-haiku-5-5" } } }).where(eq(schema.tenants.id, t.tenantId));
+    expect(await resolveRouting(t.tenantId, "marche")).toMatchObject({ reason: "choix_manuel", chosen: [{ modelId: "claude-haiku-5-5" }] });
+  });
+
+  it("un choix manuel qualifié mais retiré, sans prix ou absent de la liste de la clé n'est plus honoré (même règle que les listes)", async () => {
+    const t = await makeTenant("manuel-retire"); await setOwnerKey(t.tenantId); await qualify(["claude-sonnet-5-5"], "direction.explain_action");
+    await db.update(schema.tenants).set({ settings: { agentModels: { direction: "claude-sonnet-5-5" } } }).where(eq(schema.tenants.id, t.tenantId));
+    expect((await resolveRouting(t.tenantId, "direction")).reason).toBe("choix_manuel");
+    await db.update(schema.llmModels).set({ lifecycle: "RETIRED" }).where(eq(schema.llmModels.modelId, "claude-sonnet-5-5"));
+    expect((await resolveRouting(t.tenantId, "direction")).reason).not.toBe("choix_manuel");
+    await db.update(schema.llmModels).set({ lifecycle: "ACTIVE" }).where(eq(schema.llmModels.modelId, "claude-sonnet-5-5"));
+    expect((await resolveRouting(t.tenantId, "direction")).reason).toBe("choix_manuel");
+    // la clé du propriétaire ne liste plus le modèle
+    await setOwnerKey(t.tenantId, "sk-ant-proprietaire-de-test-0123456789", "anthropic", ["claude-haiku-5-5"]);
+    expect((await resolveRouting(t.tenantId, "direction")).reason).not.toBe("choix_manuel");
+  });
+
+  it("un modèle hors catalogue choisi à la main n'est jamais honoré", async () => {
+    const t = await makeTenant("manuel-hors-catalogue"); await setOwnerKey(t.tenantId);
+    await db.update(schema.tenants).set({ settings: { agentModels: { direction: "claude-opus-5-5" } } }).where(eq(schema.tenants.id, t.tenantId));
+    expect((await resolveRouting(t.tenantId, "direction")).reason).not.toBe("choix_manuel");
+  });
+
+  it("listes de choix : seuls les modèles testés pour toutes les tâches de l'agent, avec une clé du propriétaire", async () => {
+    const t = await makeTenant("listes"); await setOwnerKey(t.tenantId); await setOwnerKey(t.tenantId, "sk-openai-proprietaire-0123456789", "openai", ["gpt-6-luna"]);
+    expect((await loadTestedModels(t.tenantId))("direction")).toEqual([]);
+    await qualify(["claude-haiku-5-5", "gpt-6-luna", "mistral-small-2603"], "direction.explain_action");
+    await qualify(["claude-haiku-5-5"], "reporting.monthly_report");
+    const tested = await loadTestedModels(t.tenantId);
+    // Mistral : testé mais sans clé du propriétaire ; Théo : une seule de ses deux tâches
+    expect(tested("direction").map((m) => m.id)).toEqual(["claude-haiku-5-5", "gpt-6-luna"]);
+    expect(tested("onboarding").map((m) => m.id)).toEqual(["claude-haiku-5-5", "gpt-6-luna"]);
+    expect(tested("reporting")).toEqual([]);
+    await qualify(["claude-haiku-5-5"], "reporting.measure_reading");
+    expect((await loadTestedModels(t.tenantId))("reporting").map((m) => m.id)).toEqual(["claude-haiku-5-5"]);
+    // suspension en production : le modèle disparaît des listes
+    await db.update(schema.llmQualifications).set({ status: "SUSPENDED" }).where(and(eq(schema.llmQualifications.modelId, "claude-haiku-5-5"), eq(schema.llmQualifications.task, "direction.explain_action")));
+    expect((await loadTestedModels(t.tenantId))("direction").map((m) => m.id)).toEqual(["gpt-6-luna"]);
+  });
+
   it("Victor (audit) n'est jamais rétrogradé en automatique : modèle premium seulement", async () => {
     const t = await makeTenant("victor"); await setOwnerKey(t.tenantId); await qualify(ALL, "audit.independent_review");
     const r = await resolveRouting(t.tenantId, "audit");
@@ -125,11 +181,18 @@ describe("routage avec les clés du propriétaire (base réelle)", () => {
     expect((await resolveRouting(t.tenantId, "direction")).chosen.map((c) => c.modelId)).toEqual(["claude-sonnet-5-5"]);
   });
 
-  it("le chat : modèle économique, une seule cible, Anthropic seulement", async () => {
+  it("le chat : Anthropic d'abord ; choix manuel chez un autre fournisseur honoré ; sans clé Anthropic, repli chez les autres fournisseurs", async () => {
     const t = await makeTenant("chat"); await setOwnerKey(t.tenantId); await setOwnerKey(t.tenantId, "sk-openai-proprietaire-0123456789", "openai", ["gpt-6-luna"]);
     await qualify(ALL, "direction.explain_action");
     const r = await resolveRouting(t.tenantId, "direction", { task: "chat" });
     expect(r.targets.map((x) => [x.provider.id, x.model])).toEqual([["anthropic", "claude-haiku-5-5"]]);
+    await db.update(schema.tenants).set({ settings: { agentModels: { direction: "gpt-6-luna" } } }).where(eq(schema.tenants.id, t.tenantId));
+    const manuel = await resolveRouting(t.tenantId, "direction", { task: "chat" });
+    expect(manuel.reason).toBe("choix_manuel");
+    expect(manuel.targets.map((x) => [x.provider.id, x.model, x.apiKey])).toEqual([["openai", "gpt-6-luna", "sk-openai-proprietaire-0123456789"]]);
+    const t2 = await makeTenant("chat-sans-anthropic"); await setOwnerKey(t2.tenantId, "sk-openai-proprietaire-0123456789", "openai", ["gpt-6-luna"]);
+    const repli = await resolveRouting(t2.tenantId, "direction", { task: "chat" });
+    expect(repli.targets.map((x) => [x.provider.id, x.model])).toEqual([["openai", "gpt-6-luna"]]);
   });
 });
 
@@ -238,6 +301,10 @@ describe("banc d'évaluation et suspension (base réelle)", () => {
     const [row] = await db.select().from(schema.llmQualifications).where(eq(schema.llmQualifications.modelId, "claude-haiku-5-5"));
     expect(row.status).toBe("SUSPENDED");
     expect(row.reason).toContain("banc insuffisant");
+    // la cause des échecs est enregistrée avec le verdict (affichée sur la carte du modèle)
+    const d: any = row.details;
+    expect(d.failures).toEqual({ INVALID_JSON: row.benchCases });
+    expect(typeof d.sample).toBe("string");
   });
 
   it("panne du fournisseur pendant le banc (clé refusée, réseau) : interrompu, rien d'enregistré, pas de faux échec du modèle", async () => {
@@ -246,6 +313,31 @@ describe("banc d'évaluation et suspension (base réelle)", () => {
     const out = await runBench({ modelId: "claude-haiku-5-5", apiKey: "k", evaluatedBy: "usr_test", provider: down });
     expect(out).toMatchObject({ ok: false });
     expect(out.ok ? "" : out.error).toContain("Aucun résultat enregistré");
+    expect((await db.select().from(schema.llmQualifications)).length).toBe(0);
+  });
+
+  it("limite de débit du fournisseur (429) pendant le banc : il patiente, reprend le même appel et qualifie le modèle ; le coût n'inclut pas les appels refusés", async () => {
+    const { LlmError } = await import("../agents/llm");
+    const { e2eFakeReply } = await import("../agents/fake-llm-responder");
+    let n = 0;
+    const p = scriptedProvider((req, i) => { n++; if (i === 3 || i === 9) return new LlmError("Trop de requêtes vers Agnes AI.", 429, 5000); const r = e2eFakeReply({ system: req.system, user: req.user, body: {} } as never); return typeof r === "string" ? r : JSON.stringify(r); });
+    const slept: number[] = []; let t = 0;
+    const out = await runBench({ modelId: "claude-haiku-5-5", apiKey: "k", evaluatedBy: "usr_test", provider: p, pace: { sleep: async (ms) => { slept.push(ms); t += ms; }, now: () => t } });
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    expect(out.results.every((r) => r.status === "QUALIFIED" && r.ok === r.total)).toBe(true);
+    expect(slept.filter((x) => x === 5000).length).toBe(2);
+    // aucun faux échec du modèle : les 429 ne comptent pas comme des réponses invalides
+    expect(n).toBe(out.results.reduce((a, r) => a + r.total, 0) + 2);
+  });
+
+  it("limite de débit qui ne se libère pas : banc interrompu, rien d'enregistré, message explicite", async () => {
+    const { LlmError } = await import("../agents/llm");
+    const limited = scriptedProvider(() => new LlmError("Trop de requêtes vers Agnes AI (limite de votre offre). Réessayez dans quelques minutes.", 429, 2000));
+    let t = 0;
+    const out = await runBench({ modelId: "claude-haiku-5-5", apiKey: "k", evaluatedBy: "usr_test", provider: limited, pace: { sleep: async (ms) => { t += ms; }, now: () => t } });
+    expect(out).toMatchObject({ ok: false });
+    expect(out.ok ? "" : out.error).toMatch(/Banc interrompu : Trop de requêtes.*a patienté.*Aucun résultat enregistré/);
     expect((await db.select().from(schema.llmQualifications)).length).toBe(0);
   });
 

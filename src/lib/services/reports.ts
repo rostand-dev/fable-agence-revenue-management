@@ -11,11 +11,12 @@ import { OUTCOMES, type Outcome } from "@/lib/experiments/outcome";
 import type { MeasureRow } from "@/lib/reports/csv";
 import type { HistoryFilters } from "@/lib/reports/filters";
 import { fmtMonth } from "@/lib/dates";
+import { composeReportNarrative, narrativeHash } from "./report-narrative";
 
 /**
  * Rapport mensuel certifié (US-112). Les écrans (actions serveur) passent tous par ici : mêmes droits, même isolation par propriétaire d'espace,
- * même journal d'audit (chaque écriture et son événement dans la même transaction). Aucun modèle de langage : le texte est assemblé par règles
- * à partir des métriques certifiées, et aucun nombre hors de l'instantané ne peut être certifié.
+ * même journal d'audit (chaque écriture et son événement dans la même transaction). Le brouillon est rédigé par Théo (modèle de langage) quand le
+ * propriétaire a une clé, sinon assemblé par règles ; dans les deux cas à partir des métriques certifiées, et aucun nombre hors de l'instantané ne peut être certifié.
  */
 const { monthlyReports, properties, reservations, marketDays, opportunities, experimentMeasurements, revenueActions } = schema;
 export type ReportActor = { id: string; name: string; tenantId: string; role: Role };
@@ -93,6 +94,14 @@ async function reportOf(tenantId: string, id: string): Promise<MonthlyReport> {
 
 /** Un instantané plus ancien que cela ne se certifie plus sans être actualisé : des réservations ont pu changer depuis. */
 export const MAX_SNAPSHOT_AGE_DAYS = 7;
+/**
+ * Un texte est « retouché » s'il diffère à la fois du texte par règles et de ce que le brouillon contenait : un brouillon rédigé par Théo
+ * enregistré tel quel n'est pas une retouche, mais toute modification de la personne l'est (et revenir au texte par règles l'annule).
+ */
+/** Même texte aux espaces et retours à la ligne près (un formulaire envoie des CRLF) : l'enregistrer sans le toucher n'est pas une retouche. */
+const same = (a: string, b: string): boolean => a.replace(/\s+/g, " ").trim() === b.replace(/\s+/g, " ").trim();
+const editedFlag = (text: string, draft: { narrative: string; edited: boolean }, snap: ReportSnapshot): boolean =>
+  same(text, draftNarrative(snap)) ? false : !same(text, draft.narrative) ? true : draft.edited;
 /** Verrou le temps de la transaction : préparer, retoucher et certifier un même mois passent l'un après l'autre. */
 const lockMonth = (tx: Pick<typeof db, "execute">, propertyId: string, month: string) => tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`report:${propertyId}:${month}`}))`);
 
@@ -105,24 +114,32 @@ export async function draftReport(actor: ReportActor, propertyId: string, month:
   const p = await propertyOf(actor.tenantId, propertyId);
   await need(actor, "report.certify", propertyId);
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || month >= todayISO(now).slice(0, 7)) throw new ReportError("INVALID", "Ce mois n'est pas ouvert à un rapport : seuls les mois terminés peuvent être rapportés.");
+  // un brouillon retouché n'est pas régénéré sans confirmation : refusé AVANT d'appeler un modèle (un appel coûte)
+  const [existing] = await db.select({ edited: monthlyReports.edited }).from(monthlyReports).where(and(eq(monthlyReports.tenantId, actor.tenantId), eq(monthlyReports.propertyId, propertyId), eq(monthlyReports.month, month), eq(monthlyReports.status, "DRAFT")));
+  if (existing?.edited && !opts.replaceEdits) throw new ReportError("CONFLICT", "Ce brouillon contient un texte retouché : régénérer l'écraserait. Confirmez pour repartir d'un nouveau brouillon.");
   const snapshot = await loadSnapshot(actor.tenantId, propertyId, month, now);
-  const narrative = draftNarrative(snapshot);
+  // Théo rédige à partir des faits de l'instantané ; hors transaction (appel réseau), repli par règles si aucun modèle n'est disponible
+  const composed = await composeReportNarrative(actor.tenantId, snapshot, now);
+  const narrative = composed.narrative;
+  const written = composed.mode === "LLM" ? ` Texte rédigé par Théo (${composed.model ?? "modèle"}), à relire avant de certifier.` : "";
+  // l'appel est facturé : sa trace est écrite tout de suite, même si la transaction échoue ensuite (conflit, double envoi) ; l'empreinte du texte la relie au brouillon
+  if (composed.run) await db.insert(schema.agentRuns).values({ ...composed.run, opportunityId: null, trace: { ...(composed.run.trace as object), propertyId, month, narrativeHash: narrativeHash(narrative) } });
   return db.transaction(async (tx) => {
     await lockMonth(tx, propertyId, month);
     const rows = await tx.select().from(monthlyReports).where(and(eq(monthlyReports.tenantId, actor.tenantId), eq(monthlyReports.propertyId, propertyId), eq(monthlyReports.month, month))).orderBy(desc(monthlyReports.version));
     if (rows.length === 0 && !isReportableMonth(month, todayISO(now))) throw new ReportError("INVALID", "Ce mois n'est pas ouvert à un rapport : seuls les 24 derniers mois terminés peuvent être rapportés.");
     const draft = rows.find((r) => r.status === "DRAFT");
     if (draft) {
-      if (draft.edited && !opts.replaceEdits) throw new ReportError("CONFLICT", "Ce brouillon contient un texte retouché : régénérer l'écraserait. Confirmez pour repartir du texte automatique.");
+      if (draft.edited && !opts.replaceEdits) throw new ReportError("CONFLICT", "Ce brouillon contient un texte retouché : régénérer l'écraserait. Confirmez pour repartir d'un nouveau brouillon.");
       const [u] = await tx.update(monthlyReports).set({ snapshot, narrative, edited: false, updatedAt: now }).where(and(eq(monthlyReports.id, draft.id), eq(monthlyReports.tenantId, actor.tenantId), eq(monthlyReports.status, "DRAFT"))).returning();
       if (!u) throw new ReportError("CONFLICT", "Le rapport vient d'être certifié par une autre personne.");
-      await recordAudit(tx, { tenantId: actor.tenantId, actor: userActor(actor.id), type: "report.drafted", entity: "MonthlyReport", entityId: draft.id, summary: `${actor.name} a régénéré le brouillon du rapport de ${fmtMonth(month)} (${p.name}), version ${draft.version}.`, payload: { month, version: draft.version, regenerated: true } });
+      await recordAudit(tx, { tenantId: actor.tenantId, actor: userActor(actor.id), type: "report.drafted", entity: "MonthlyReport", entityId: draft.id, summary: `${actor.name} a régénéré le brouillon du rapport de ${fmtMonth(month)} (${p.name}), version ${draft.version}.${written}`, payload: { month, version: draft.version, regenerated: true, writtenBy: composed.mode } });
       return view(u);
     }
     const version = (rows[0]?.version ?? 0) + 1;
     const id = newId("rpt");
     const [c] = await tx.insert(monthlyReports).values({ id, tenantId: actor.tenantId, propertyId, month, version, status: "DRAFT", snapshot, narrative, edited: false, createdBy: userActor(actor.id), createdAt: now, updatedAt: now }).returning();
-    await recordAudit(tx, { tenantId: actor.tenantId, actor: userActor(actor.id), type: version > 1 ? "report.reopened" : "report.drafted", entity: "MonthlyReport", entityId: id, summary: version > 1 ? `${actor.name} a ouvert la version ${version} du rapport de ${fmtMonth(month)} (${p.name}), la version ${version - 1} certifiée restant intacte.` : `${actor.name} a préparé le rapport de ${fmtMonth(month)} (${p.name}).`, payload: { month, version } });
+    await recordAudit(tx, { tenantId: actor.tenantId, actor: userActor(actor.id), type: version > 1 ? "report.reopened" : "report.drafted", entity: "MonthlyReport", entityId: id, summary: version > 1 ? `${actor.name} a ouvert la version ${version} du rapport de ${fmtMonth(month)} (${p.name}), la version ${version - 1} certifiée restant intacte.${written}` : `${actor.name} a préparé le rapport de ${fmtMonth(month)} (${p.name}).${written}`, payload: { month, version, writtenBy: composed.mode } });
     return view(c);
   });
 }
@@ -147,7 +164,7 @@ export async function saveReport(actor: ReportActor, reportId: string, text: str
     const snap = r.snapshot as ReportSnapshot;
     const c = checkNarrative(text, snap);
     if (!c.ok) throw new ReportError("INVALID", c.error);
-    const [u] = await tx.update(monthlyReports).set({ narrative: c.text, edited: c.text !== draftNarrative(snap), updatedAt: now }).where(and(eq(monthlyReports.id, r.id), eq(monthlyReports.tenantId, actor.tenantId), eq(monthlyReports.status, "DRAFT"))).returning();
+    const [u] = await tx.update(monthlyReports).set({ narrative: c.text, edited: editedFlag(c.text, r, snap), updatedAt: now }).where(and(eq(monthlyReports.id, r.id), eq(monthlyReports.tenantId, actor.tenantId), eq(monthlyReports.status, "DRAFT"))).returning();
     await recordAudit(tx, { tenantId: actor.tenantId, actor: userActor(actor.id), type: "report.edited", entity: "MonthlyReport", entityId: r.id, summary: `${actor.name} a retouché le texte du rapport de ${fmtMonth(r.month)}, version ${r.version}.`, payload: { month: r.month, version: r.version, edited: u.edited } });
     return view(u);
   });
@@ -167,7 +184,7 @@ export async function certifyReport(actor: ReportActor, reportId: string, text?:
     const c = checkNarrative(text ?? r.narrative, snap);
     if (!c.ok) throw new ReportError("INVALID", c.error);
     const hash = reportHash(snap, c.text);
-    const [u] = await tx.update(monthlyReports).set({ narrative: c.text, edited: c.text !== draftNarrative(snap), status: "CERTIFIED", certifiedBy: userActor(actor.id), certifiedByName: actor.name, certifiedHash: hash, certifiedAt: now, updatedAt: now }).where(and(eq(monthlyReports.id, r.id), eq(monthlyReports.tenantId, actor.tenantId), eq(monthlyReports.status, "DRAFT"))).returning();
+    const [u] = await tx.update(monthlyReports).set({ narrative: c.text, edited: editedFlag(c.text, r, snap), status: "CERTIFIED", certifiedBy: userActor(actor.id), certifiedByName: actor.name, certifiedHash: hash, certifiedAt: now, updatedAt: now }).where(and(eq(monthlyReports.id, r.id), eq(monthlyReports.tenantId, actor.tenantId), eq(monthlyReports.status, "DRAFT"))).returning();
     await recordAudit(tx, { tenantId: actor.tenantId, actor: userActor(actor.id), type: "report.certified", entity: "MonthlyReport", entityId: r.id, summary: `${actor.name} a certifié le rapport de ${fmtMonth(r.month)} (${snap.property.name}), version ${r.version}.`, payload: { month: r.month, version: r.version, hash, generatedAt: snap.generatedAt } });
     return view(u);
   });

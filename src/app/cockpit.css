@@ -2094,3 +2094,21 @@ table.cascade .delta-neu { color: var(--quiet); }
 fieldset.locked { display: contents; }
 fieldset.locked :is(input, select, textarea):disabled { opacity: .55; cursor: not-allowed; }
 .rights-notice { margin: 16px 0; }
+
+/* ===================== catalogue des modèles : recherche, pastilles, pagination ===================== */
+.cat-search input[type="search"] { min-height: 44px; width: 100%; min-width: 0; border-radius: 10px; border: 1px solid var(--line-strong); background: rgb(255 255 255 / 4%); color: var(--ink); font: inherit; font-size: 14px; padding: 0 10px; }
+.cat-facet { display: grid; gap: 4px; margin: 0 0 10px; min-width: 0; }
+.cat-facet-label { font-size: 12px; font-weight: 600; color: var(--quiet); }
+.cat-chips { margin-bottom: 0; }
+.cat-chips .chip, .cat-pager .chip { min-height: 44px; }
+.cat-count { font-family: var(--mono); font-size: 12px; color: var(--faint); }
+.cat-pager { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between; margin: 20px 0 0; }
+.cat-pages, .cat-size { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.cat-pager .btn { min-height: 44px; display: inline-flex; align-items: center; }
+.cat-pages .chip { min-width: 44px; justify-content: center; }
+.cat-pager .btn[aria-disabled="true"] { opacity: .45; pointer-events: none; }
+/* téléphone : une rangée de pastilles défile dans sa propre zone, la page ne déborde jamais */
+@media (max-width: 640px) {
+  .cat-chips { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: thin; padding-bottom: 6px; }
+  .cat-chips .chip { flex: none; white-space: nowrap; }
+}

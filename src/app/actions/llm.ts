@@ -8,6 +8,7 @@ import { userActor, type AuditType } from "@/lib/audit/types";
 import type { FormState } from "@/components/forms";
 import { AGENTS } from "@/lib/agents/registry";
 import { LlmError } from "@/lib/agents/llm";
+import { loadTestedModels } from "@/lib/agents/llm-config";
 import { isProviderKey, listProviderModels, loadOwnerKeys, PROVIDER_LABEL, type OwnerKey } from "@/lib/agents/owner-keys";
 import { catalogById, ONEMIN_PREFIX, type ProviderKey } from "@/lib/llm-registry/catalog";
 import { runBench } from "@/lib/llm-registry/bench";
@@ -16,6 +17,7 @@ import { BENCH_AGENT_ID, benchPreflight } from "@/lib/llm-registry/bench-guard";
 import { parseMonthlyCapEur, setMonthlyCapEur, usdToEur } from "@/lib/llm-registry/cap";
 import { rejectPendingPrice, validatePendingPrice } from "@/lib/llm-registry/price-validation";
 import { refreshAvailabilityForKey } from "@/lib/llm-registry/sync";
+import { returnHref } from "@/lib/llm-registry/catalogue-view";
 import { requireUser } from "@/lib/auth";
 import { refused } from "@/lib/rights";
 import { confirmPasswordIfNeeded } from "@/lib/reauth";
@@ -44,7 +46,7 @@ const audit = (tenantId: string, userId: string, type: AuditType, summary: strin
 
 const provider = (fd: FormData): ProviderKey => { const p = txt(fd, "provider") || "anthropic"; if (!isProviderKey(p)) throw new LlmError("Fournisseur inconnu."); return p; };
 const plural = (n: number, w: string) => `${n} ${w}${n > 1 ? "s" : ""}`;
-const CONSOLE: Record<ProviderKey, string> = { anthropic: "la console Anthropic", openai: "la plateforme OpenAI", mistral: "la console Mistral", oneminai: "votre compte 1min.AI" };
+const CONSOLE: Record<ProviderKey, string> = { anthropic: "la console Anthropic", openai: "la plateforme OpenAI", mistral: "la console Mistral", agnes: "la plateforme Agnes AI", oneminai: "votre compte 1min.AI" };
 
 /** Identifiants de modèles accessibles avec au moins une clé du propriétaire (un choix manuel doit toujours en faire partie). */
 const idsOf = (keys: Map<ProviderKey, OwnerKey>) => new Set([...keys.values()].flatMap((k) => k.models.map((m) => m.id)));
@@ -72,7 +74,7 @@ export async function saveLlmKeyAction(_: FormState, fd: FormData): Promise<Form
     await db.insert(schema.llmCredentials).values({ tenantId: u.tenantId, provider: prov, ...row }).onConflictDoUpdate({ target: [schema.llmCredentials.tenantId, schema.llmCredentials.provider], set: row });
     await pruneAgentModels(u.tenantId);
     // registre LLM : relecture de la disponibilité des modèles avec cette clé (sans attendre, sans jamais échouer)
-    void refreshAvailabilityForKey(prov, key);
+    void refreshAvailabilityForKey(prov, key, {}, models.map((m) => m.id));
     await audit(u.tenantId, u.id, "llm.key_saved", `${u.name} enregistre sa clé API ${label} (${secretHint(key)}), ${plural(models.length, "modèle")} disponible${models.length > 1 ? "s" : ""}.`, { provider: prov, keyHint: secretHint(key), models: models.length });
     revalidatePath("/", "layout");
     return { ok: `Clé ${label} vérifiée : ${plural(models.length, "modèle")} disponible${models.length > 1 ? "s" : ""}.` };
@@ -97,10 +99,15 @@ export async function removeLlmKeyAction(_: FormState, fd: FormData): Promise<Fo
   redirect("/modeles/cles?llm=supprimee");
 }
 
+/** Délai minimal entre deux vérifications d'une clé Agnes (sondage facturé) : bouton « Actualiser », choix d'un modèle manquant. */
+const AGNES_REFRESH_MIN_MS = 10 * 60_000;
+
 /** Relit la liste des modèles d'un fournisseur avec la clé du propriétaire. */
 async function refreshKeyModels(tenantId: string, prov: ProviderKey) {
   const k = (await loadOwnerKeys(tenantId)).get(prov);
   if (!k) throw new LlmError(`Aucune clé API ${PROVIDER_LABEL[prov]} enregistrée. Saisissez d'abord votre clé dans IA & modèles › Clés fournisseurs.`);
+  // Agnes : la vérification passe par des appels (quelques jetons facturés au propriétaire) ; pas plus d'une fois toutes les 10 minutes
+  if (prov === "agnes" && k.modelsFetchedAt && Date.now() - +k.modelsFetchedAt < AGNES_REFRESH_MIN_MS) return k.models;
   const models = await listProviderModels(prov, k.apiKey), now = new Date();
   await db.update(schema.llmCredentials).set({ models, modelsFetchedAt: now, verifiedAt: now, updatedAt: now }).where(and(eq(schema.llmCredentials.tenantId, tenantId), eq(schema.llmCredentials.provider, prov)));
   return models;
@@ -142,6 +149,9 @@ export async function saveAgentModelsAction(_: FormState, fd: FormData): Promise
     const ids = await accessibleIds(u.tenantId, Object.values(asked));
     const bad = AGENTS.filter((a) => asked[a.id] && !ids.has(asked[a.id]));
     if (bad.length) return { error: `Modèle indisponible avec vos clés pour : ${bad.map((a) => a.title).join(", ")}. Choisissez-en un dans la liste.` };
+    const tested = await loadTestedModels(u.tenantId);
+    const untested = AGENTS.filter((a) => asked[a.id] && !tested(a.id).some((m) => m.id === asked[a.id]));
+    if (untested.length) return { error: `Modèle non testé pour : ${untested.map((a) => a.title).join(", ")}. Choisissez un modèle qualifié (voir le Catalogue) ou « Automatique ».` };
     await patchSettings(u.tenantId, (s) => ({ ...s, agentModels: asked }));
     await audit(u.tenantId, u.id, "llm.models_saved", `${u.name} choisit le modèle de ${plural(Object.keys(asked).length, "agent")}.`, { models: asked });
     revalidatePath("/", "layout");
@@ -160,6 +170,7 @@ export async function saveAgentModelAction(_: FormState, fd: FormData): Promise<
     if (model) {
       if ((await loadOwnerKeys(u.tenantId)).size === 0) return { error: "Saisissez d'abord une clé API dans IA & modèles › Clés fournisseurs : la liste des modèles dépend d'elle." };
       if (!(await accessibleIds(u.tenantId, [model])).has(model)) return { error: "Ce modèle n'est pas disponible avec vos clés. Choisissez-en un dans la liste." };
+      if (!(await loadTestedModels(u.tenantId))(agentId).some((m) => m.id === model)) return { error: "Ce modèle n'est pas testé pour cet agent. Choisissez un modèle qualifié (voir le Catalogue) ou « Automatique »." };
     }
     await patchSettings(u.tenantId, (s) => {
       const cur = { ...((s.agentModels ?? {}) as Record<string, string>) };
@@ -195,7 +206,7 @@ export async function saveMonthlyCapAction(_: FormState, fd: FormData): Promise<
 export async function decidePriceAction(_: FormState, fd: FormData): Promise<FormState> {
   const u = await requireUser();
   if (!isLlmAdmin(u.email)) return { error: ADMIN_ONLY_MESSAGE };
-  let outcome = "";
+  let outcome = "", target = "";
   const res = await run(async () => {
     const modelId = txt(fd, "modelId"), snapshotId = txt(fd, "snapshotId") || undefined, accept = txt(fd, "decision") === "valider";
     const m = catalogById(modelId);
@@ -204,12 +215,13 @@ export async function decidePriceAction(_: FormState, fd: FormData): Promise<For
     if (!done) return { error: "Le prix en attente a changé ou a déjà été traité. Rechargez la page pour voir le prix actuel." };
     await audit(u.tenantId, u.id, accept ? "llm.price_validated" : "llm.price_rejected", `${u.name} ${accept ? "valide" : "refuse"} le changement de prix de ${m.label}.`, { modelId, snapshotId: snapshotId ?? null });
     outcome = accept ? "valide" : "refuse";
+    target = returnHref(txt(fd, "retour"), accept ? "valide" : "refuse", modelId);
     revalidatePath("/", "layout");
     return null;
   });
   if (res?.error) return res;
   // le bloc « à valider » disparaît avec le prix en attente : la confirmation s'affiche donc sur la page, après redirection
-  redirect(`/modeles/catalogue?prix=${outcome}`);
+  redirect(target || `/modeles/catalogue?prix=${outcome}`);
 }
 
 /**
