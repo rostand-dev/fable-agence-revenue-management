@@ -12,6 +12,7 @@ const WHERE: Record<(typeof PROVIDER_KEYS)[number], { site: string; steps: [stri
   anthropic: { site: "console.anthropic.com", steps: ["Ouvrez <strong>API keys</strong>.", "Cliquez sur <strong>Create key</strong>, donnez-lui un nom, puis copiez-la."] },
   openai: { site: "platform.openai.com", steps: ["Ouvrez <strong>API keys</strong> dans les réglages du projet.", "Cliquez sur <strong>Create new secret key</strong>, puis copiez-la."] },
   mistral: { site: "console.mistral.ai", steps: ["Ouvrez <strong>API keys</strong>.", "Cliquez sur <strong>Create new key</strong>, puis copiez-la."] },
+  oneminai: { site: "app.1min.ai", steps: ["Ouvrez <strong>Team › API Key</strong> (réservé à l'administrateur de l'équipe).", "Créez une clé, puis copiez-la. Vos crédits se consultent sur la page <strong>Members</strong>."] },
   agnes: { site: "platform.agnes-ai.com", steps: ["Ouvrez la page des <strong>clés API</strong> (API Keys).", "Créez une nouvelle clé, puis copiez-la."] },
 };
 
@@ -24,6 +25,10 @@ const WARNING: Partial<Record<(typeof PROVIDER_KEYS)[number], { title: string; b
   agnes: {
     title: "Avant d'utiliser Agnes AI",
     body: "Avec l'offre gratuite, vos échanges peuvent servir à entraîner leurs modèles (ce n'est pas le cas par défaut avec une offre payante). Les données sont traitées hors de l'Union européenne, notamment à Singapour et aux États-Unis. Les noms et coordonnées des voyageurs sont masqués avant chaque envoi.",
+  },
+  oneminai: {
+    title: "Avant d'utiliser 1min.AI",
+    body: "1min.AI relaie vos requêtes aux fournisseurs des modèles (OpenAI, Mistral, Qwen, DeepSeek…), parfois via un autre intermédiaire : vos données transitent donc par plusieurs sociétés, hors Union européenne pour certaines. Ses modèles se choisissent à la main, agent par agent : le routeur automatique ne les utilise pas, aucun prix par jeton n'étant publié. Leur coût n'entre donc pas dans le plafond mensuel : suivez vos crédits sur app.1min.ai.",
   },
 };
 
@@ -64,7 +69,7 @@ export function LlmKeyPanel({ status }: { status: LlmStatus }) {
                 <div className="field" style={{ marginBottom: 12, maxWidth: 560 }}>
                   <label htmlFor={`llm-apiKey-${p}`}>{k ? `Remplacer ma clé API ${label}` : `Ma clé API ${label}`}</label>
                   <input id={`llm-apiKey-${p}`} name="apiKey" type="password" autoComplete="off" spellCheck={false} required minLength={20} aria-describedby={WARNING[p] ? `llm-warn-${p} llm-apiKey-${p}-h` : `llm-apiKey-${p}-h`} />
-                  <span className="help" id={`llm-apiKey-${p}-h`}>Vérifiée auprès de {label}, puis chiffrée. Jamais réaffichée en entier. La facturation des appels reste sur votre compte {label}.{p === "agnes" ? " Agnes ne publiant pas la liste de ses modèles, la vérification appelle brièvement chacun d'eux : quelques jetons, facturés sur votre compte." : ""}</span>
+                  <span className="help" id={`llm-apiKey-${p}-h`}>Vérifiée auprès de {label}, puis chiffrée. Jamais réaffichée en entier. La facturation des appels reste sur votre compte {label}{p === "oneminai" ? ", en crédits" : ""}.{p === "agnes" ? " Agnes ne publiant pas la liste de ses modèles, la vérification appelle brièvement chacun d'eux : quelques jetons, facturés sur votre compte." : ""}</span>
                 </div>
                 <Submit icon="plug" pendingLabel="Vérification de la clé…">{k ? "Vérifier et remplacer" : "Vérifier et enregistrer"}</Submit>
               </ActionForm>

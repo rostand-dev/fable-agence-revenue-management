@@ -2,9 +2,15 @@
  * Catalogue du routeur LLM (plan « routeur LLM », section 3, et plan « fournisseur Agnes AI ») : identifiants API figés.
  * Pur : aucune base, aucun réseau. Un modèle absent d'ici n'est jamais routé automatiquement ; un alias mouvant (« -latest ») non plus.
  */
-export type ProviderKey = "anthropic" | "openai" | "mistral" | "agnes";
+export type ProviderKey = "anthropic" | "openai" | "mistral" | "agnes" | "oneminai";
 /** Tous les fournisseurs du catalogue, dans l'ordre d'affichage. */
-export const PROVIDERS: readonly ProviderKey[] = ["anthropic", "openai", "mistral", "agnes"];
+export const PROVIDERS: readonly ProviderKey[] = ["anthropic", "openai", "mistral", "agnes", "oneminai"];
+/**
+ * 1min.AI est un agrégateur : ses modèles portent parfois le même identifiant que chez OpenAI ou Mistral (ex. « gpt-6.1-terra »).
+ * Pour qu'un identifiant désigne un seul fournisseur, ceux de 1min.AI sont préfixés dans notre registre et dans les réglages ; le préfixe est retiré avant l'appel API.
+ */
+export const ONEMIN_PREFIX = "1min:";
+export const toOneMinApiModel = (id: string): string => (id.startsWith(ONEMIN_PREFIX) ? id.slice(ONEMIN_PREFIX.length) : id);
 export type Tier = "eco" | "intermediaire" | "premium";
 export const TIER_RANK: Record<Tier, number> = { eco: 0, intermediaire: 1, premium: 2 };
 

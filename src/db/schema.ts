@@ -499,7 +499,7 @@ export const featureFlags = pgTable("feature_flags", {
 /** Clé API LLM propre à chaque propriétaire (chiffrée) + cache de la liste des modèles que cette clé peut utiliser */
 export const llmCredentials = pgTable("llm_credentials", {
   tenantId: text("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
-  /** anthropic | openai | mistral | agnes : une clé par propriétaire ET par fournisseur */
+  /** anthropic | openai | mistral | agnes | oneminai : une clé par propriétaire ET par fournisseur */
   provider: text("provider").notNull().default("anthropic"),
   apiKeyEnc: text("api_key_enc").notNull(),
   keyHint: text("key_hint").notNull(),
@@ -935,7 +935,7 @@ export const monthlyReports = pgTable("monthly_reports", {
 export const llmModels = pgTable("llm_models", {
   /** Identifiant API figé du modèle (jamais un alias mouvant « -latest ») */
   modelId: text("model_id").primaryKey(),
-  /** anthropic | openai | mistral | agnes */
+  /** anthropic | openai | mistral | agnes (oneminai n'a aucune ligne : ses modèles ne sont pas au registre) */
   provider: text("provider").notNull(),
   label: text("label").notNull(),
   /** eco | intermediaire | premium */

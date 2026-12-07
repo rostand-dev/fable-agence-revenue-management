@@ -61,15 +61,15 @@ const EXTRA: Record<string, string[]> = {
   "llm-config.ts": ["@/db", "drizzle-orm", "../llm-registry/catalog", "../llm-registry/availability", "../llm-registry/cap-state", "../llm-registry/pricebook", "../llm-registry/profiles", "../llm-registry/router", "../llm-registry/selectable"], // selectable : fonction pure (liste des modèles testés)
   // Théo : types et fonctions pures du rapport mensuel et des mesures (aucune base, aucun réseau ; leur pureté est vérifiée plus bas)
   "reporting.ts": ["../experiments/outcome", "../reports/monthly"],
-  "owner-keys.ts": ["@/db", "drizzle-orm", "../llm-registry/catalog"],
+  "owner-keys.ts": ["@/db", "drizzle-orm", "../llm-registry/catalog", "../llm-registry/config"], // config : lecture pure des adresses d'API (variables d'environnement)
   // Agnes AI : catalogue (identifiants des modèles à sonder) et adresse de l'API (AGNES_API_BASE), en lecture seule, purs
   "agnes.ts": ["../llm-registry/catalog", "../llm-registry/config"],
-  "gateway.ts": ["../llm-registry/catalog", "../llm-registry/config"],
+  "gateway.ts": ["../llm-registry/catalog", "../llm-registry/config"], // catalog : préfixe des modèles 1min.AI ; config : adresses des API (modules purs, sans base ni réseau)
   "fake-llm-server.ts": ["node:http", "node:net", "../llm-registry/catalog"],
 };
 /** Seuls ces fichiers contactent le réseau, et seulement ces hôtes. */
 const NETWORK = ["gateway.ts", "llm.ts", "owner-keys.ts", "agnes.ts"];
-const HOSTS = ["api.anthropic.com", "api.openai.com", "api.mistral.ai", "apihub.agnes-ai.com"];
+const HOSTS = ["api.anthropic.com", "api.openai.com", "api.mistral.ai", "apihub.agnes-ai.com", "api.1min.ai"];
 
 describe("agents : aucune écriture externe (US-075)", () => {
   it("la liste des modules d'agents couvre les agents de l'épic, sans sous-dossier imprévu", () => {

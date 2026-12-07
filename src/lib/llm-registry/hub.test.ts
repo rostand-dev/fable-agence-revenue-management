@@ -15,14 +15,14 @@ describe("hub IA & modèles", () => {
   });
   it("sans clé ni dépense : rien n'est annoncé comme actif", () => {
     const s = states({});
-    expect(s.cles).toEqual({ role: "neutre", label: "0 / 4 fournisseurs connectés" });
+    expect(s.cles).toEqual({ role: "neutre", label: "0 / 5 fournisseurs connectés" });
     expect(s.agents.label).toBe("Mode déterministe : aucune clé");
     expect(s.budget.label).toContain("aucun plafond");
     expect(s.catalogue).toEqual({ role: "neutre", label: "Aucun prix à valider" });
   });
   it("clés, agents personnalisés et prix en attente sont comptés", () => {
     const s = states({ providers: 2, customAgents: 1, pending: 2 });
-    expect(s.cles).toEqual({ role: "sain", label: "2 / 4 fournisseurs connectés" });
+    expect(s.cles).toEqual({ role: "sain", label: "2 / 5 fournisseurs connectés" });
     expect(s.agents.label).toBe("1 agent personnalisé, les autres en automatique");
     expect(states({ providers: 1, customAgents: 8 }).agents.label).toBe("8 agents personnalisés");
     expect(s.catalogue).toEqual({ role: "attention", label: "2 nouveaux prix à valider" });

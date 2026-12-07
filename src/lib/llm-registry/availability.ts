@@ -5,6 +5,7 @@
  *  - Mistral GET /v1/models : id, aliases, max_context_length, capabilities.completion_chat, archived (et deprecation si présent) ;
  *  - OpenAI GET /v1/models : identifiants seulement ;
  *  - Agnes AI : liste non documentée ; lue comme celle d'OpenAI si elle existe, sinon remplacée par un sondage du catalogue (agents/agnes.ts).
+ *  - 1min.AI : aucun modèle au catalogue (liste propre à chaque clé, sans prix) ; ce lecteur n'est là que pour le typage, la synchronisation ne l'appelle pas.
  */
 import { CATALOG, isMovingAlias, type CatalogModel, type ProviderKey } from "./catalog";
 
@@ -52,7 +53,7 @@ export function parseMistralList(data: unknown): ListedModel[] {
   return out;
 }
 
-export const PARSERS: Record<ProviderKey, (d: unknown) => ListedModel[]> = { anthropic: parseAnthropicList, openai: parseOpenAiList, mistral: parseMistralList, agnes: parseOpenAiList };
+export const PARSERS: Record<ProviderKey, (d: unknown) => ListedModel[]> = { anthropic: parseAnthropicList, openai: parseOpenAiList, mistral: parseMistralList, agnes: parseOpenAiList, oneminai: parseOpenAiList };
 
 export type AvailabilityUpdate = { modelId: string; lifecycle: Lifecycle; deprecatedAt: Date | null; retiresAt: Date | null; maxInputTokens: number | null; maxOutputTokens: number | null; supportsJson: boolean | null; seen: boolean };
 

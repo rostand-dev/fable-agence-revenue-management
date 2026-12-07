@@ -1,6 +1,6 @@
 /**
  * Faux serveur de modèles de langage (tests uniquement) : imite les API Anthropic (`POST /v1/messages`), OpenAI (`POST /v1/chat/completions`), Mistral (même forme, sous le préfixe `/mistral`, car MISTRAL_API_BASE y pointe)
- * et Agnes AI (même forme, sous `/agnes`) ; les trois API « chat completions » savent aussi répondre en flux SSE (`stream: true`), ainsi que `GET /v1/models` de chacune sauf Agnes (404 : la liste réelle existe mais n'est pas documentée ; le faux serveur exerce le sondage de repli des modèles du catalogue)
+ * Agnes AI (même forme, sous `/agnes`) et 1min.AI (sous `/1min`) ; les trois API « chat completions » savent aussi répondre en flux SSE (`stream: true`), ainsi que `GET /v1/models` de chacune sauf Agnes (404 : la liste réelle existe mais n'est pas documentée ; le faux serveur exerce le sondage de repli des modèles du catalogue)
  * pour que la passerelle soit testée de bout en bout, requêtes HTTP réelles comprises, sans clé ni réseau externe.
  * La réponse est fournie par une fonction : elle reçoit le fournisseur appelé, le système et le message utilisateur.
  * Une réponse de type `{ status }` simule une panne HTTP.
@@ -10,7 +10,7 @@ import type { AddressInfo } from "node:net";
 import { AGNES_PROBE } from "./agnes";
 import { CATALOG } from "../llm-registry/catalog";
 
-export type FakeLlmRequest = { provider: "anthropic" | "openai" | "mistral" | "agnes"; apiKey: string; model: string; system: string; user: string; body: any };
+export type FakeLlmRequest = { provider: "anthropic" | "openai" | "mistral" | "agnes" | "oneminai"; apiKey: string; model: string; system: string; user: string; body: any };
 export type FakeLlmReply = string | { status: number; /** corps JSON de l'erreur (défaut {}) */ body?: unknown; /** en-têtes de la réponse (ex. Retry-After) */ headers?: Record<string, string> } | { text: string; stopReason?: string };
 export type FakeLlmServer = { url: string; requests: FakeLlmRequest[]; close: () => Promise<void> };
 
@@ -24,16 +24,16 @@ export async function startFakeLlmServer(respond: (req: FakeLlmRequest, index: n
       if (url === "/__health") { res.writeHead(200).end("ok"); return; }
       // liste des modèles : de quoi vérifier une clé saisie (la forme change selon le fournisseur ; la clé n'est jamais vérifiée ici)
       if (req.method === "GET" && /^\/agnes\/v1\/models$/.test(url.split("?")[0])) { res.writeHead(404, { "content-type": "application/json" }).end("{}"); return; }
-      const modelsPath = url.split("?")[0].match(/^(\/mistral)?\/v1\/models$/);
+      const modelsPath = url.split("?")[0].match(/^(\/mistral|\/1min)?\/v1\/models$/);
       if (req.method === "GET" && modelsPath) {
-        const isAnthropic = !modelsPath[1] && !!req.headers["x-api-key"], isMistral = !!modelsPath[1];
-        const ids = isAnthropic ? ["claude-haiku-5-5", "claude-sonnet-5-5"] : isMistral ? ["mistral-small-2603"] : ["gpt-6-luna", "gpt-6.1-terra"];
+        const isAnthropic = !modelsPath[1] && !!req.headers["x-api-key"], isMistral = modelsPath[1] === "/mistral", isOneMin = modelsPath[1] === "/1min";
+        const ids = isAnthropic ? ["claude-haiku-5-5", "claude-sonnet-5-5"] : isOneMin ? ["gpt-6.1-terra", "mistral-small-2603", "qwen3.8-flash", "moonshotai/kimi-k2.6"] : isMistral ? ["mistral-small-2603"] : ["gpt-6-luna", "gpt-6.1-terra"];
         const data = isAnthropic ? ids.map((id) => ({ id, display_name: id, created_at: "2026-01-01T00:00:00Z" })) : ids.map((id) => ({ id, object: "model", created: 1767225600 }));
         res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ data, has_more: false }));
         return;
       }
-      const mistral = url.startsWith("/mistral/v1/chat/completions"), agnes = url.startsWith("/agnes/v1/chat/completions");
-      const anthropic = url.startsWith("/v1/messages"), openai = url.startsWith("/v1/chat/completions") || mistral || agnes;
+      const mistral = url.startsWith("/mistral/v1/chat/completions"), agnes = url.startsWith("/agnes/v1/chat/completions"), oneMin = url.startsWith("/1min/v1/chat/completions");
+      const anthropic = url.startsWith("/v1/messages"), openai = url.startsWith("/v1/chat/completions") || mistral || agnes || oneMin;
       if (req.method !== "POST" || (!anthropic && !openai)) { res.writeHead(404).end("{}"); return; }
       let body: any = {};
       try { body = JSON.parse(raw || "{}"); } catch { res.writeHead(400).end("{}"); return; }
@@ -46,7 +46,7 @@ export async function startFakeLlmServer(respond: (req: FakeLlmRequest, index: n
         res.writeHead(known ? 200 : 404, { "content-type": "application/json" }).end(JSON.stringify(known ? { choices: [{ message: { content: "pong" }, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1 } } : { error: { message: "model not found" } }));
         return;
       }
-      const call: FakeLlmRequest = { provider: anthropic ? "anthropic" : mistral ? "mistral" : agnes ? "agnes" : "openai", apiKey, model: String(body.model ?? ""), system, user, body };
+      const call: FakeLlmRequest = { provider: anthropic ? "anthropic" : mistral ? "mistral" : agnes ? "agnes" : oneMin ? "oneminai" : "openai", apiKey, model: String(body.model ?? ""), system, user, body };
       requests.push(call);
       const out = await respond(call, requests.length - 1);
       if (typeof out === "object" && "status" in out) { res.writeHead(out.status, { "content-type": "application/json", ...(out.headers ?? {}) }).end(JSON.stringify(out.body ?? {})); return; }

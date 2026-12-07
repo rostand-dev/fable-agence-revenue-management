@@ -26,5 +26,7 @@ export function usdEurRate(env: Record<string, string | undefined> = process.env
 /** Adresse de l'API Mistral (MISTRAL_API_BASE), pour les tests avec un faux serveur. Défaut : https://api.mistral.ai. */
 export const mistralBase = (env: Record<string, string | undefined> = process.env): string => (env.MISTRAL_API_BASE?.trim() || "https://api.mistral.ai").replace(/\/$/, "");
 
+/** Adresse de l'API 1min.AI compatible OpenAI (ONEMINAI_API_BASE), sans « /v1 » final : « /v1/models » et « /v1/chat/completions » y sont ajoutés. Défaut : https://api.1min.ai/openai. */
+export const oneMinAiBase = (env: Record<string, string | undefined> = process.env): string => (env.ONEMINAI_API_BASE?.trim() || "https://api.1min.ai/openai").replace(/\/$/, "");
 /** Adresse de l'API Agnes AI (AGNES_API_BASE), compatible OpenAI ; utile pour les tests avec un faux serveur. Défaut : https://apihub.agnes-ai.com. */
 export const agnesBase = (env: Record<string, string | undefined> = process.env): string => (env.AGNES_API_BASE?.trim() || "https://apihub.agnes-ai.com").replace(/\/$/, "");

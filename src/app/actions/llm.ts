@@ -10,7 +10,7 @@ import { AGENTS } from "@/lib/agents/registry";
 import { LlmError } from "@/lib/agents/llm";
 import { loadTestedModels } from "@/lib/agents/llm-config";
 import { isProviderKey, listProviderModels, loadOwnerKeys, PROVIDER_LABEL, type OwnerKey } from "@/lib/agents/owner-keys";
-import { catalogById, type ProviderKey } from "@/lib/llm-registry/catalog";
+import { catalogById, ONEMIN_PREFIX, type ProviderKey } from "@/lib/llm-registry/catalog";
 import { runBench } from "@/lib/llm-registry/bench";
 import { ADMIN_ONLY_MESSAGE, isLlmAdmin } from "@/lib/llm-registry/admin";
 import { BENCH_AGENT_ID, benchPreflight } from "@/lib/llm-registry/bench-guard";
@@ -46,7 +46,7 @@ const audit = (tenantId: string, userId: string, type: AuditType, summary: strin
 
 const provider = (fd: FormData): ProviderKey => { const p = txt(fd, "provider") || "anthropic"; if (!isProviderKey(p)) throw new LlmError("Fournisseur inconnu."); return p; };
 const plural = (n: number, w: string) => `${n} ${w}${n > 1 ? "s" : ""}`;
-const CONSOLE: Record<ProviderKey, string> = { anthropic: "la console Anthropic", openai: "la plateforme OpenAI", mistral: "la console Mistral", agnes: "la plateforme Agnes AI" };
+const CONSOLE: Record<ProviderKey, string> = { anthropic: "la console Anthropic", openai: "la plateforme OpenAI", mistral: "la console Mistral", agnes: "la plateforme Agnes AI", oneminai: "votre compte 1min.AI" };
 
 /** Identifiants de modèles accessibles avec au moins une clé du propriétaire (un choix manuel doit toujours en faire partie). */
 const idsOf = (keys: Map<ProviderKey, OwnerKey>) => new Set([...keys.values()].flatMap((k) => k.models.map((m) => m.id)));
@@ -118,7 +118,7 @@ async function accessibleIds(tenantId: string, wanted: string[]): Promise<Set<st
   const missing = wanted.filter((v) => !ids.has(v));
   if (missing.length) {
     // relecture du seul fournisseur du modèle demandé (catalogue), sinon de chacun ; la panne d'un fournisseur n'empêche pas d'enregistrer un modèle d'un autre
-    const provs = new Set<ProviderKey>(missing.flatMap((m) => { const c = catalogById(m); return c ? [c.provider] : [...keys.keys()]; }));
+    const provs = new Set<ProviderKey>(missing.flatMap((m) => { const c = catalogById(m); return c ? [c.provider] : m.startsWith(ONEMIN_PREFIX) ? ["oneminai" as const] : [...keys.keys()]; }));
     for (const p of provs) if (keys.has(p)) { try { await refreshKeyModels(tenantId, p); } catch { /* liste conservée */ } }
     keys = await loadOwnerKeys(tenantId); ids = idsOf(keys);
   }

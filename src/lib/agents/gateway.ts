@@ -14,10 +14,10 @@
  */
 import { z } from "zod";
 import { maskPii } from "../privacy/pii";
+import { toOneMinApiModel, type ProviderKey } from "../llm-registry/catalog";
 import { callLlm, LlmError } from "./llm";
 import { AGNES_LABEL, agnesHttpError, errorCodeOf, parseRetryAfter, readErrorBody } from "./agnes";
-import { agnesBase } from "../llm-registry/config";
-import type { ProviderKey } from "../llm-registry/catalog";
+import { agnesBase, oneMinAiBase } from "../llm-registry/config";
 
 export type ProviderId = ProviderKey | "scripted";
 /** `json: false` = réponse en texte libre (conversation) : aucun mode JSON n'est demandé au fournisseur. Défaut : mode JSON (tâches structurées). */
@@ -67,6 +67,14 @@ async function streamChatCompletions(o: { label: string; url: string; apiKey: st
   }
   if (!res.ok) { const err = await o.httpError(res); clearTimeout(timer); throw err; }
   if (!res.body) { clearTimeout(timer); throw new LlmError(`Réponse ${label} illisible ou trop lente.`); }
+  // un fournisseur relayé peut ignorer « stream » et répondre d'un bloc (JSON) : un seul morceau
+  if (/application\/json/i.test(res.headers.get("content-type") ?? "")) {
+    try {
+      const data: any = await res.json(), choice = data?.choices?.[0], text = contentText(choice?.message?.content).trim();
+      if (text) onText(text);
+      return { text, inputTokens: data?.usage?.prompt_tokens ?? Math.ceil((req.system.length + req.user.length) / 4), outputTokens: data?.usage?.completion_tokens ?? Math.ceil(text.length / 4), truncated: choice?.finish_reason === "length" };
+    } catch { throw new LlmError(`Réponse ${label} illisible ou trop lente.`); } finally { clearTimeout(timer); }
+  }
   let text = "", inputTokens: number | null = null, outputTokens: number | null = null, finish: string | null = null, buf = "", done = false;
   const handle = (block: string) => {
     for (const line of block.split("\n")) {
@@ -242,8 +250,56 @@ export const agnesProvider: LlmProvider = {
   },
 };
 
+/**
+ * 1min.AI (agrégateur, API « chat completions » compatible OpenAI), avec la clé du propriétaire. Mode JSON par défaut (`generateJson`) ; texte libre et flux pour le chat (`json: false`, `stream`).
+ * - l'identifiant de modèle est préfixé chez nous (« 1min: ») : le préfixe est retiré avant l'appel ;
+ * - mode JSON demandé ; refus (400/422) citant le format de réponse = un seul nouvel essai sans lui (certains modèles relayés ne le gèrent pas) ;
+ * - jamais de nouvel essai sur le même modèle après un délai dépassé ou une panne : chaque POST renvoyé est une nouvelle génération facturée en crédits ;
+ * - 429 « insufficient_quota » (crédits épuisés) distingué du 429 de débit (60 requêtes par minute et par utilisateur).
+ */
+const oneMinHttpError = async (res: Response): Promise<LlmError> => {
+  const err: any = await res.json().catch(() => null);
+  const code = String(err?.error?.code ?? err?.error?.type ?? "");
+  return new LlmError(
+    res.status === 401 ? "Clé API refusée par 1min.AI."
+    : res.status === 403 ? "Accès refusé par 1min.AI."
+    : res.status === 429 && /insufficient_quota/i.test(code) ? "Crédits 1min.AI épuisés : rechargez votre compte sur app.1min.ai."
+    : res.status === 429 ? "Trop de requêtes vers 1min.AI (60 par minute)."
+    : `1min.AI a répondu par une erreur (HTTP ${res.status}).`, res.status);
+};
+export const oneMinAiProvider: LlmProvider = {
+  id: "oneminai",
+  stream: (apiKey, req, onText) => streamChatCompletions({ label: "1min.AI", url: oneMinAiBase() + "/v1/chat/completions", apiKey, req: { ...req, model: toOneMinApiModel(req.model) }, extraBody: { max_completion_tokens: Math.min(req.maxTokens, 32768) }, httpError: oneMinHttpError }, onText),
+  async complete(apiKey, req) {
+    const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), req.timeoutMs);
+    const model = toOneMinApiModel(req.model);
+    const post = (json: boolean) => fetch(oneMinAiBase() + "/v1/chat/completions", {
+      method: "POST", signal: ctrl.signal, cache: "no-store", redirect: "error",
+      headers: { authorization: "Bearer " + apiKey, "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({ model, max_completion_tokens: Math.min(req.maxTokens, 32768), ...(json ? { response_format: { type: "json_object" } } : {}), messages: [{ role: "system", content: req.system }, { role: "user", content: req.user }] }),
+    });
+    try {
+      let res: Response;
+      try {
+        res = await post(req.json !== false);
+        if (res.status === 400 || res.status === 422) {
+          const why = JSON.stringify(await res.clone().json().catch(() => null) ?? "");
+          if (req.json !== false && /response_format|json_object|json_schema/i.test(why)) res = await post(false);
+        }
+      } catch (e: any) {
+        throw new LlmError(e?.name === "AbortError" ? "1min.AI n'a pas répondu à temps." : "1min.AI est injoignable depuis le serveur.");
+      }
+      if (!res.ok) throw await oneMinHttpError(res);
+      let data: any;
+      try { data = await res.json(); } catch { throw new LlmError("Réponse 1min.AI illisible ou trop lente."); }
+      const choice = data?.choices?.[0];
+      return { text: contentText(choice?.message?.content).trim(), inputTokens: data?.usage?.prompt_tokens ?? null, outputTokens: data?.usage?.completion_tokens ?? null, truncated: choice?.finish_reason === "length" };
+    } finally { clearTimeout(timer); }
+  },
+};
+
 /** Adaptateur d'un fournisseur du catalogue. */
-export const providerByKey = (k: ProviderKey): LlmProvider => (k === "anthropic" ? anthropicProvider : k === "openai" ? openaiProvider : k === "mistral" ? mistralProvider : agnesProvider);
+export const providerByKey = (k: ProviderKey): LlmProvider => (k === "anthropic" ? anthropicProvider : k === "openai" ? openaiProvider : k === "mistral" ? mistralProvider : k === "oneminai" ? oneMinAiProvider : agnesProvider);
 
 /**
  * Fournisseur scripté (tests, golden cases, démonstrations hors ligne) : aucune requête réseau, la réponse vient d'une fonction.

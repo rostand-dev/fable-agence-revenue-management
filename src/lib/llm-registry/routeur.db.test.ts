@@ -73,6 +73,36 @@ describe("routage avec les clés du propriétaire (base réelle)", () => {
     expect((await resolveRouting(t.tenantId, "marche")).reason).toBe("auto_moins_cher");
   });
 
+  it("1min.AI : choix manuel d'un modèle préfixé = appelé avec la clé 1min.AI, même si OpenAI liste le même identifiant", async () => {
+    const t = await makeTenant("manuel-1min");
+    await setOwnerKey(t.tenantId, "sk-openai-proprietaire-0123456789", "openai", ["gpt-6.1-terra"]);
+    await setOwnerKey(t.tenantId, "1min-proprietaire-0123456789", "oneminai", ["1min:gpt-6.1-terra", "1min:qwen3.8-flash"]);
+    await qualify(ALL, "marche.market_analysis"); // le même identifiant sans préfixe est un modèle OpenAI du catalogue : un choix manuel exige qu'il soit testé
+    await db.update(schema.tenants).set({ settings: { agentModels: { direction: "1min:gpt-6.1-terra", marche: "gpt-6.1-terra" } } }).where(eq(schema.tenants.id, t.tenantId));
+    const viaOneMin = await resolveRouting(t.tenantId, "direction");
+    expect(viaOneMin.reason).toBe("choix_manuel");
+    expect(viaOneMin.targets.map((x) => [x.provider.id, x.model, x.apiKey])).toEqual([["oneminai", "1min:gpt-6.1-terra", "1min-proprietaire-0123456789"]]);
+    expect(viaOneMin.estimatedCostUsd).toBeNull(); // aucun prix par jeton publié : jamais inventé
+    const direct = await resolveRouting(t.tenantId, "marche");
+    expect(direct.targets.map((x) => [x.provider.id, x.model, x.apiKey])).toEqual([["openai", "gpt-6.1-terra", "sk-openai-proprietaire-0123456789"]]);
+  });
+
+  it("1min.AI : jamais choisi en automatique (aucun prix, aucune qualification) ; la clé seule ne donne aucune cible", async () => {
+    const t = await makeTenant("auto-1min"); await setOwnerKey(t.tenantId, "1min-proprietaire-0123456789", "oneminai", ["1min:gpt-6.1-terra"]);
+    await qualify(ALL, "direction.explain_action");
+    const r = await resolveRouting(t.tenantId, "direction");
+    expect(r.targets).toEqual([]);
+    expect(r.reason).toBe("aucun_modele");
+  });
+
+  it("1min.AI : un choix manuel dont la clé est supprimée n'est plus appelé", async () => {
+    const t = await makeTenant("sans-cle-1min"); await setOwnerKey(t.tenantId);
+    await db.update(schema.tenants).set({ settings: { agentModels: { direction: "1min:gpt-6.1-terra" } } }).where(eq(schema.tenants.id, t.tenantId));
+    const r = await resolveRouting(t.tenantId, "direction");
+    // jamais envoyé ailleurs : ni chez 1min.AI (plus de clé), ni chez Anthropic avec un identifiant « 1min: »
+    expect(r.targets.every((x) => !x.model.startsWith("1min:"))).toBe(true);
+  });
+
   it("un choix manuel sur un modèle non testé repasse l'agent en automatique (sans écriture en base) ; un modèle testé est honoré", async () => {
     const t = await makeTenant("manuel-non-teste"); await setOwnerKey(t.tenantId);
     // Haiku est testé, Sonnet ne l'est pas ; l'agent Lina est réglé sur Sonnet

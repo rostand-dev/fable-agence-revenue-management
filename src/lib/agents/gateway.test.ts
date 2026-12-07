@@ -1,7 +1,7 @@
 import http from "node:http";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { agnesProvider, anthropicProvider, describeIssues, generateJson, mistralProvider, openaiProvider, parseJsonObject, providerByKey, resetAgnesJsonMode, schemaHint, scriptedProvider, type GatewayTarget } from "./gateway";
+import { agnesProvider, anthropicProvider, describeIssues, generateJson, mistralProvider, oneMinAiProvider, openaiProvider, parseJsonObject, providerByKey, resetAgnesJsonMode, schemaHint, scriptedProvider, type GatewayTarget } from "./gateway";
 import { startFakeLlmServer, type FakeLlmServer } from "./fake-llm-server";
 
 const Out = z.object({ summary: z.string().min(3), score: z.number().int().min(0).max(10) });
@@ -184,14 +184,16 @@ describe("adaptateurs par fournisseur", () => {
     expect(providerByKey("mistral")).toBe(mistralProvider);
     expect(providerByKey("agnes")).toBe(agnesProvider);
     expect(["anthropic", "openai", "mistral", "agnes"].map((k) => providerByKey(k as never).id)).toEqual(["anthropic", "openai", "mistral", "agnes"]);
+    expect(providerByKey("oneminai")).toBe(oneMinAiProvider);
+    expect(["anthropic", "openai", "mistral", "oneminai"].map((k) => providerByKey(k as never).id)).toEqual(["anthropic", "openai", "mistral", "oneminai"]);
   });
 });
 
 // Test fonctionnel : vraies requêtes HTTP vers un faux serveur local (aucun réseau externe, aucune clé réelle).
 describe("fournisseurs réels contre un faux serveur HTTP", () => {
   let srv: FakeLlmServer;
-  afterEach(async () => { await srv?.close(); delete process.env.ANTHROPIC_API_BASE; delete process.env.OPENAI_API_BASE; delete process.env.MISTRAL_API_BASE; delete process.env.AGNES_API_BASE; });
-  beforeEach(() => { delete process.env.ANTHROPIC_API_BASE; delete process.env.OPENAI_API_BASE; delete process.env.MISTRAL_API_BASE; delete process.env.AGNES_API_BASE; resetAgnesJsonMode(); });
+  afterEach(async () => { await srv?.close(); delete process.env.ANTHROPIC_API_BASE; delete process.env.OPENAI_API_BASE; delete process.env.MISTRAL_API_BASE; delete process.env.AGNES_API_BASE; delete process.env.ONEMINAI_API_BASE; });
+  beforeEach(() => { delete process.env.ANTHROPIC_API_BASE; delete process.env.OPENAI_API_BASE; delete process.env.MISTRAL_API_BASE; delete process.env.AGNES_API_BASE; delete process.env.ONEMINAI_API_BASE; resetAgnesJsonMode(); });
 
   it("Anthropic : clé et modèle transmis, sortie JSON validée, jetons lus", async () => {
     srv = await startFakeLlmServer(() => "Voici : " + good);
@@ -228,6 +230,74 @@ describe("fournisseurs réels contre un faux serveur HTTP", () => {
     expect(r.ok).toBe(false);
     expect(JSON.stringify(r)).not.toContain("mistral-cle-refusee");
     expect(r.ok ? "" : r.message).toContain("refusée par Mistral");
+  });
+
+  const oneMin = (model = "1min:gpt-6.1-terra", apiKey = "1min-cle-de-test-0123456789"): GatewayTarget[] => [{ provider: oneMinAiProvider, apiKey, model, source: "utilisateur" }];
+
+  it("1min.AI : préfixe retiré avant l'appel, mode JSON, max_completion_tokens, clé en Bearer, jetons lus", async () => {
+    srv = await startFakeLlmServer(() => good);
+    process.env.ONEMINAI_API_BASE = srv.url + "/1min/";
+    const r = await generateJson(oneMin(), call);
+    expect(r.ok).toBe(true);
+    expect(srv.requests[0]).toMatchObject({ provider: "oneminai", apiKey: "1min-cle-de-test-0123456789", model: "gpt-6.1-terra" });
+    expect(srv.requests[0].body.response_format).toEqual({ type: "json_object" });
+    expect(srv.requests[0].body.max_completion_tokens).toBeGreaterThan(0);
+    expect(srv.requests[0].body.max_tokens).toBeUndefined();
+    if (r.ok) { expect(r.meta.outputTokens).toBeGreaterThan(0); expect(r.meta.model).toBe("1min:gpt-6.1-terra"); }
+  });
+
+  it("1min.AI : un identifiant avec « / » (modèle relayé) est transmis tel quel", async () => {
+    srv = await startFakeLlmServer(() => good);
+    process.env.ONEMINAI_API_BASE = srv.url + "/1min";
+    await generateJson(oneMin("1min:moonshotai/kimi-k2.6"), call);
+    expect(srv.requests[0].model).toBe("moonshotai/kimi-k2.6");
+  });
+
+  it("1min.AI : modèle qui refuse le mode JSON (400 citant response_format) = un seul nouvel essai sans lui", async () => {
+    srv = await startFakeLlmServer((_, i) => (i === 0 ? { status: 400, body: { error: { message: "response_format not supported", param: "response_format", code: "invalid_request_error" } } } : good));
+    process.env.ONEMINAI_API_BASE = srv.url + "/1min";
+    const r = await generateJson(oneMin("1min:qwen3.8-flash"), call);
+    expect(r.ok).toBe(true);
+    expect(srv.requests).toHaveLength(2);
+    expect(srv.requests[0].body.response_format).toEqual({ type: "json_object" });
+    expect(srv.requests[1].body.response_format).toBeUndefined();
+  });
+
+  it("1min.AI : un 400 sans rapport avec le format de réponse n'est pas rejoué", async () => {
+    srv = await startFakeLlmServer(() => ({ status: 400, body: { error: { message: "model not found", code: "model_not_found" } } }));
+    process.env.ONEMINAI_API_BASE = srv.url + "/1min";
+    const r = await generateJson(oneMin(), call);
+    expect(r.ok).toBe(false);
+    expect(srv.requests).toHaveLength(1);
+  });
+
+  it("1min.AI : panne HTTP = aucun nouvel essai sur le même modèle (chaque POST est facturé)", async () => {
+    srv = await startFakeLlmServer(() => ({ status: 500 }));
+    process.env.ONEMINAI_API_BASE = srv.url + "/1min";
+    const r = await generateJson(oneMin(), call);
+    expect(r.ok).toBe(false);
+    expect(srv.requests).toHaveLength(1);
+  });
+
+  it("1min.AI : crédits épuisés (429 insufficient_quota) distingués de la limite de débit (429)", async () => {
+    srv = await startFakeLlmServer(() => ({ status: 429, body: { error: { message: "quota", type: "insufficient_quota", code: "insufficient_quota" } } }));
+    process.env.ONEMINAI_API_BASE = srv.url + "/1min";
+    const quota = await generateJson(oneMin(), call);
+    expect(quota.ok ? "" : quota.message).toContain("Crédits 1min.AI épuisés");
+    await srv.close();
+    srv = await startFakeLlmServer(() => ({ status: 429, body: { error: { code: "rate_limit_exceeded" } } }));
+    process.env.ONEMINAI_API_BASE = srv.url + "/1min";
+    const rate = await generateJson(oneMin(), call);
+    expect(rate.ok ? "" : rate.message).toContain("Trop de requêtes vers 1min.AI");
+  });
+
+  it("1min.AI : clé refusée (401) = erreur claire sans la clé", async () => {
+    srv = await startFakeLlmServer(() => ({ status: 401 }));
+    process.env.ONEMINAI_API_BASE = srv.url + "/1min";
+    const r = await generateJson(oneMin("1min:gpt-6.1-terra", "1min-cle-refusee-0123456789"), call);
+    expect(r.ok).toBe(false);
+    expect(JSON.stringify(r)).not.toContain("1min-cle-refusee");
+    expect(r.ok ? "" : r.message).toContain("refusée par 1min.AI");
   });
 
   it("Agnes AI : mode JSON demandé, clé en Bearer, préfixe /agnes, sortie validée et jetons lus", async () => {
@@ -380,15 +450,15 @@ describe("fournisseurs réels contre un faux serveur HTTP", () => {
 // Réponse en flux (chat) et texte libre : OpenAI, Mistral et Agnes AI, contre le faux serveur de modèle (requêtes HTTP réelles).
 describe("fournisseurs « chat completions » : flux et texte libre", () => {
   let srv: FakeLlmServer;
-  const BASES = { openai: ["OPENAI_API_BASE", ""], mistral: ["MISTRAL_API_BASE", "/mistral"], agnes: ["AGNES_API_BASE", "/agnes"] } as const;
-  const PROVIDERS = { openai: openaiProvider, mistral: mistralProvider, agnes: agnesProvider };
+  const BASES = { openai: ["OPENAI_API_BASE", ""], mistral: ["MISTRAL_API_BASE", "/mistral"], agnes: ["AGNES_API_BASE", "/agnes"], oneminai: ["ONEMINAI_API_BASE", "/1min"] } as const;
+  const PROVIDERS = { openai: openaiProvider, mistral: mistralProvider, agnes: agnesProvider, oneminai: oneMinAiProvider };
   const saved: Record<string, string | undefined> = {};
   beforeEach(() => { for (const [k] of Object.values(BASES)) saved[k] = process.env[k]; });
   afterEach(async () => { await srv?.close(); for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } });
   const req = { model: "m", system: "s", user: "u", maxTokens: 50, timeoutMs: 5000, json: false } as const;
   const text = "Voici une réponse assez longue pour être envoyée en plusieurs morceaux par le faux serveur de modèle.";
 
-  for (const id of ["openai", "mistral", "agnes"] as const) {
+  for (const id of ["openai", "mistral", "agnes", "oneminai"] as const) {
     it(`${id} : la réponse arrive en plusieurs morceaux, dans l'ordre, avec les jetons, sans mode JSON`, async () => {
       srv = await startFakeLlmServer(() => text);
       process.env[BASES[id][0]] = srv.url + BASES[id][1];
@@ -421,6 +491,22 @@ describe("fournisseurs « chat completions » : flux et texte libre", () => {
       expect(e.message).not.toContain("sk-secrete");
     });
   }
+
+  it("1min.AI : préfixe retiré et plafond de jetons en flux ; réponse JSON (flux ignoré) = un seul morceau", async () => {
+    srv = await startFakeLlmServer(() => text);
+    process.env.ONEMINAI_API_BASE = srv.url + "/1min";
+    await oneMinAiProvider.stream!("cle", { ...req, model: "1min:qwen3.8-flash", maxTokens: 99999 }, () => {});
+    expect(srv.requests[0].model).toBe("qwen3.8-flash");
+    expect(srv.requests[0].body.max_completion_tokens).toBe(32768);
+    await srv.close();
+    const server = http.createServer((_q, res) => { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ choices: [{ message: { content: "Réponse d'un bloc" }, finish_reason: "stop" }], usage: { prompt_tokens: 3, completion_tokens: 4 } })); });
+    await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
+    process.env.ONEMINAI_API_BASE = `http://127.0.0.1:${(server.address() as any).port}`;
+    const chunks: string[] = [];
+    const r = await oneMinAiProvider.stream!("cle", req, (c) => chunks.push(c));
+    expect(chunks).toEqual(["Réponse d'un bloc"]); expect(r).toMatchObject({ text: "Réponse d'un bloc", inputTokens: 3, outputTokens: 4 });
+    await new Promise<void>((ok) => { server.closeAllConnections(); server.close(() => ok()); });
+  });
 
   it("flux sans usage (Mistral) : jetons estimés, jamais nuls ; coupure en cours de route : le texte reçu est joint à l'erreur ; erreur du fournisseur sans fragment de clé", async () => {
     const sse = (o: unknown) => `data: ${typeof o === "string" ? o : JSON.stringify(o)}\n\n`;

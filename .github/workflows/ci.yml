@@ -170,9 +170,13 @@ jobs:
       APP_SECRET: ci-e2e-secret-0123456789abcdef
       # Adresse publique fictive : le compte de démo n'est créé que si son domaine correspond à DEMO_ACCOUNT_ALLOWED_HOST.
       APP_URL: http://e2e.nuit-signal.test:3000
+      # Active la création du compte de démonstration au démarrage (nécessaire aux tests de bout en bout).
       DEMO_ACCOUNT_ENABLED: "true"
+      # Domaine pour lequel le compte de démo est autorisé : doit être celui de APP_URL, sinon le compte n'est pas créé.
       DEMO_ACCOUNT_ALLOWED_HOST: e2e.nuit-signal.test
+      # Adresse e-mail du compte de démo (celle que Playwright saisit pour se connecter : E2E_EMAIL).
       DEMO_ACCOUNT_EMAIL: demo-e2e@example.test
+      # Mot de passe du compte de démo, factice et propre à la CI (celui que Playwright saisit : E2E_PASSWORD).
       DEMO_ACCOUNT_PASSWORD: ci-e2e-demo-passw0rd
       # Création de compte immédiate, sans e-mail de confirmation (aucun envoi d'e-mail en CI).
       SIGNUP_EMAIL_CONFIRMATION: "false"
@@ -181,10 +185,14 @@ jobs:
       # PRICELABS_WRITE_ENABLED est volontairement absent : l'écriture réelle chez PriceLabs reste fermée en CI, et le test e2e vérifie l'affichage « Désactivée sur cet environnement ».
       # Faux serveur de modèle de langage (scripts/fake-llm-server.ts), lancé par Playwright : les agents l'interrogent comme ils interrogeraient Anthropic. Clé factice, aucun appel externe.
       ANTHROPIC_API_BASE: http://127.0.0.1:4011
+      # Adresse de l'API OpenAI : le même faux serveur de modèle, sans aucun appel externe.
       OPENAI_API_BASE: http://127.0.0.1:4011
+      # Adresse de l'API Mistral : le même faux serveur, sous le préfixe /mistral.
       MISTRAL_API_BASE: http://127.0.0.1:4011/mistral
       # Agnes AI (compatible OpenAI) : même faux serveur, sous /agnes ; il n'expose pas de liste des modèles (l'API réelle en a une, non documentée) pour exercer le sondage de repli.
       AGNES_API_BASE: http://127.0.0.1:4011/agnes
+      # Idem pour 1min.AI (même faux serveur, préfixe /1min) : aucune clé réelle, aucun appel externe.
+      ONEMINAI_API_BASE: http://127.0.0.1:4011/1min
       # Clé factice enregistrée comme clé Anthropic du propriétaire du compte de démo (le serveur ne détient aucune clé de modèle) ; acceptée seulement parce que ANTHROPIC_API_BASE est local.
       DEMO_ACCOUNT_LLM_KEY: ci-fake-llm-key-0123456789
       # Le compte de démo de la CI joue l'exploitant : il peut valider un prix et lancer un test de modèle.
@@ -197,6 +205,7 @@ jobs:
       JOBS_MAX_CONCURRENCY: "6"
       # Identifiants que Playwright saisit pour se connecter : ceux du compte de démo ci-dessus.
       E2E_EMAIL: demo-e2e@example.test
+      # Mot de passe que Playwright saisit pour se connecter : celui du compte de démo (DEMO_ACCOUNT_PASSWORD).
       E2E_PASSWORD: ci-e2e-demo-passw0rd
       # Navigateurs lancés en parallèle dans chaque morceau (runner GitHub : 4 cœurs, partagés avec l'application et PostgreSQL).
       PLAYWRIGHT_WORKERS: "3"

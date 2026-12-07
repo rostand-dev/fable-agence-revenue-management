@@ -10,7 +10,7 @@ import { decryptSecret } from "../secret";
 import { CATALOG, PROVIDERS, type ProviderKey } from "./catalog";
 import { listAgnesModels } from "../agents/agnes";
 import { applyListing, PARSERS } from "./availability";
-import { agnesBase, mistralBase, pricesUrl } from "./config";
+import { agnesBase, mistralBase, oneMinAiBase, pricesUrl } from "./config";
 import { decidePrice, parseLitellmPrices, parsePriceOverrides, samePrice, type PriceEntry } from "./prices";
 import { invalidatePriceBook, latestValidated, snapshotToPrice } from "./pricebook";
 
@@ -127,7 +127,7 @@ export async function syncPrices(deps: SyncDeps = {}): Promise<SyncStats["prices
 
 const providerBase = (p: ProviderKey, env: Env): string =>
   p === "anthropic" ? (env.ANTHROPIC_API_BASE || "https://api.anthropic.com").replace(/\/$/, "")
-  : p === "openai" ? (env.OPENAI_API_BASE || "https://api.openai.com").replace(/\/$/, "") : p === "mistral" ? mistralBase(env) : agnesBase(env);
+  : p === "openai" ? (env.OPENAI_API_BASE || "https://api.openai.com").replace(/\/$/, "") : p === "mistral" ? mistralBase(env) : p === "oneminai" ? oneMinAiBase(env) : agnesBase(env);
 
 /** Liste officielle COMPLÈTE des modèles d'un fournisseur avec une clé. Lève une erreur si la lecture est incomplète : jamais de liste partielle. */
 export async function fetchProviderModels(provider: ProviderKey, apiKey: string, deps: SyncDeps = {}) {
@@ -197,6 +197,7 @@ export async function syncAvailability(deps: SyncDeps = {}): Promise<SyncStats["
   const now = deps.now ?? new Date(), keys = await (deps.keys ?? storedKeys)();
   const out: SyncStats["availability"] = {};
   for (const provider of PROVIDERS) {
+    if (provider === "oneminai") continue; // aucun modèle au catalogue : la liste de la clé ne sert qu'aux choix manuels, rien à relire dans le registre
     const list = provider === "agnes" ? (keys[provider] ?? []).slice(0, 1) : keys[provider] ?? [];
     if (list.length === 0) continue;
     if (provider === "agnes") {
@@ -232,6 +233,8 @@ export async function syncAvailability(deps: SyncDeps = {}): Promise<SyncStats["
  * `knownIds` : modèles que la vérification de la clé vient de trouver ; pour Agnes, on les réutilise plutôt que de sonder une seconde fois (appels facturés).
  */
 export async function refreshAvailabilityForKey(provider: ProviderKey, apiKey: string, deps: SyncDeps = {}, knownIds?: readonly string[]): Promise<void> {
+  // 1min.AI n'a aucun modèle au catalogue (choix manuel seulement, liste propre à la clé) : rien à relire dans le registre
+  if (provider === "oneminai") return;
   try {
     await seedCatalog();
     const listed = provider === "agnes" && knownIds ? knownIds.map(asListed) : await fetchProviderModels(provider, apiKey, deps);

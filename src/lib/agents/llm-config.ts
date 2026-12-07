@@ -4,7 +4,7 @@ import { serverDefaultModel } from "./llm";
 import { providerByKey, type GatewayTarget } from "./gateway";
 import { isProviderKey, loadOwnerKeys, PROVIDER_KEYS, PROVIDER_LABEL, type OwnerKey } from "./owner-keys";
 import { AGENT_BY_ID, type AgentId } from "./registry";
-import { catalogById, type ProviderKey } from "../llm-registry/catalog";
+import { catalogById, ONEMIN_PREFIX, type ProviderKey } from "../llm-registry/catalog";
 import { routableVerdict, type Lifecycle } from "../llm-registry/availability";
 import { capFromSettings, capState, monthlySpendUsd } from "../llm-registry/cap-state";
 import { getPriceBook } from "../llm-registry/pricebook";
@@ -47,6 +47,8 @@ export const resetLatencyCache = () => { latencyCache = null; };
 function manualProviderOf(model: string, keys: Map<ProviderKey, OwnerKey>): ProviderKey {
   const c = catalogById(model);
   if (c) return c.provider;
+  // un identifiant « 1min: » appartient à 1min.AI, jamais au repli Anthropic : sans clé 1min.AI, la cible est écartée (aucune donnée ne part ailleurs)
+  if (model.startsWith(ONEMIN_PREFIX)) return "oneminai";
   for (const [p, k] of keys) if (k.models.some((m) => m.id === model)) return p;
   return "anthropic";
 }
@@ -71,7 +73,12 @@ export async function resolveRouting(tenantId: string, agentId: AgentId | string
   // qualifié pour toutes ses tâches, routable, servi par la clé du propriétaire) ; sinon l'agent repasse en automatique.
   // Lecture seule : un agent n'écrit jamais en base ; le choix ignoré est retiré à la prochaine sauvegarde des modèles.
   let manual: string | null = saved;
-  if (saved) {
+  if (saved && saved.startsWith(ONEMIN_PREFIX)) {
+    // 1min.AI : choix manuel seulement, sans prix ni qualification possibles (facturation en crédits). Honoré si la clé 1min.AI du propriétaire liste ce modèle ;
+    // sinon l'agent repasse en automatique (jamais d'envoi ailleurs : voir manualProviderOf).
+    const listed = ownerModels.oneminai;
+    if (!keys.has("oneminai") || (listed && listed.size > 0 && !listed.has(saved))) manual = null;
+  } else if (saved) {
     const mine = await db.select({ task: schema.llmQualifications.task }).from(schema.llmQualifications).where(and(eq(schema.llmQualifications.modelId, saved), eq(schema.llmQualifications.status, "QUALIFIED")));
     const routableMap = new Map(rows.filter((m) => m.modelId === saved).map((m) => [m.modelId, routableVerdict({ ...m, lifecycle: m.lifecycle as Lifecycle }, book.has(m.modelId), now).routable] as const));
     const ok = selectableModelsForAgent({ agentId: id, routable: routableMap, qualified: new Set(mine.map((q) => qualKey(saved, q.task))), ownerProviders: new Set(keys.keys()), ownerModels });
@@ -117,7 +124,7 @@ export function effectiveModel(source: LlmStatus["source"], agentModel: string |
   return agentModel || "automatique";
 }
 
-export type TestedModel = { id: string; name: string; provider: ProviderKey; tier: "eco" | "intermediaire" | "premium" };
+export type TestedModel = { id: string; name: string; provider: ProviderKey; tier: "eco" | "intermediaire" | "premium"; /** 1min.AI : proposé à la main, sans test possible (aucun prix publié) */ untested?: boolean };
 /**
  * Modèles TESTÉS proposés à chaque agent (listes de choix) : qualifiés pour toutes ses tâches, routables, et servis par une clé du propriétaire.
  * Même règle que le choix manuel au routage et que la validation serveur.
@@ -133,8 +140,13 @@ export async function loadTestedModels(tenantId: string): Promise<(agentId: stri
   const ownerModels: Partial<Record<ProviderKey, Set<string>>> = {};
   for (const [p, k] of keys) ownerModels[p] = new Set(k.models.map((m) => m.id));
   const ownerProviders = new Set(keys.keys());
-  return (agentId) => selectableModelsForAgent({ agentId, routable, qualified, ownerProviders, ownerModels })
-    .map((m) => ({ id: m.modelId, name: `${PROVIDER_LABEL[m.provider]} · ${m.label}`, provider: m.provider, tier: m.tier }));
+  // 1min.AI : modèles de la liste de la clé du propriétaire, proposés à tous les agents mais jamais testés (aucun prix par jeton publié, donc ni banc ni routage automatique)
+  const oneMin: TestedModel[] = (keys.get("oneminai")?.models ?? []).map((m) => ({ id: m.id, name: `${PROVIDER_LABEL.oneminai} · ${m.name || m.id.slice(ONEMIN_PREFIX.length)}`, provider: "oneminai" as const, tier: "eco" as const, untested: true }));
+  return (agentId) => [
+    ...selectableModelsForAgent({ agentId, routable, qualified, ownerProviders, ownerModels })
+      .map((m): TestedModel => ({ id: m.modelId, name: `${PROVIDER_LABEL[m.provider]} · ${m.label}`, provider: m.provider, tier: m.tier })),
+    ...oneMin,
+  ];
 }
 
 /** Libellé de l'option « Automatique » des listes de choix de modèle. */
