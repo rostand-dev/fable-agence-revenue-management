@@ -16,6 +16,10 @@ import { SANS_360 } from "./e2e/couverture";
  *   Le même faux serveur sert OpenAI (OPENAI_API_BASE), Mistral (MISTRAL_API_BASE, sous /mistral) et Agnes AI (AGNES_API_BASE, sous /agnes).
  * - PRICELABS_API_BASE : adresse du faux serveur PriceLabs (ex. http://127.0.0.1:4010/v1). Si elle pointe vers cette machine, le faux serveur
  *   (scripts/fake-pricelabs-server.ts) est lancé avant l'application, qui le lit comme elle lirait PriceLabs. Absente : les tests PriceLabs sont ignorés.
+ * - E2E_WRITE_OPEN_PORT : port de la SECONDE instance de l'application (défaut 3001), lancée avec PRICELABS_WRITE_ENABLED=true et lue par e2e/temoin-ecriture-ouvert.spec.ts (écriture témoin
+ *   contre un faux serveur PriceLabs). La première instance garde le verrou fermé, comme en CI et en production par défaut : c'est elle qui sert tous les autres tests, dont l'affichage « Écriture désactivée ».
+ *   Cette seconde instance a son PROPRE faux serveur PriceLabs (E2E_WRITE_OPEN_FAKE_PORT, défaut 4012) : les autres tests vérifient qu'aucune écriture n'a eu lieu sur le leur (`/__calls`), une écriture témoin
+ *   faite en parallèle ne doit pas les fausser. Seconde instance seulement quand le faux serveur PriceLabs est local (PRICELABS_API_BASE) et que l'application est lancée ici (pas d'E2E_BASE_URL) ; sinon le fichier est ignoré.
  */
 const external = process.env.E2E_BASE_URL?.trim();
 const workerCount = () => { const n = Number(process.env.PLAYWRIGHT_WORKERS); return Number.isInteger(n) && n > 0 ? n : undefined; };
@@ -23,6 +27,13 @@ const baseURL = external || "http://127.0.0.1:3000";
 const executablePath = process.env.E2E_CHROME_PATH?.trim() || undefined;
 const launchOptions = executablePath ? { executablePath } : {};
 const fakePriceLabs = (() => { try { const u = new URL(process.env.PRICELABS_API_BASE ?? ""); return u.hostname === "127.0.0.1" ? u : null; } catch { return null; } })();
+
+const writeOpenPort = process.env.E2E_WRITE_OPEN_PORT?.trim() || "3001";
+const writeOpenFakePort = process.env.E2E_WRITE_OPEN_FAKE_PORT?.trim() || "4012";
+const writeOpenUrl = !external && fakePriceLabs ? `http://127.0.0.1:${writeOpenPort}` : null;
+const writeOpenFakeOrigin = `http://127.0.0.1:${writeOpenFakePort}`;
+// transmis aux processus de test (ils relisent cette configuration) : e2e/temoin-ecriture-ouvert.spec.ts s'y branche, ou s'ignore s'il est absent
+if (writeOpenUrl) { process.env.E2E_WRITE_OPEN_URL = writeOpenUrl; process.env.E2E_WRITE_OPEN_FAKE_URL = writeOpenFakeOrigin; }
 
 const fakeLlm = (() => { try { const u = new URL(process.env.ANTHROPIC_API_BASE ?? ""); return u.hostname === "127.0.0.1" || u.hostname === "localhost" ? u : null; } catch { return null; } })();
 
@@ -86,5 +97,11 @@ export default defineConfig({
       ...(fakePriceLabs ? [{ command: "npx tsx scripts/fake-pricelabs-server.ts", url: `${fakePriceLabs.origin}/__health`, env: { FAKE_PRICELABS_PORT: fakePriceLabs.port || "4010" }, reuseExistingServer: !process.env.CI, timeout: 60_000 }] : []),
       ...(fakeLlm ? [{ command: "npx tsx scripts/fake-llm-server.ts", url: `${fakeLlm.origin}/__health`, env: { FAKE_LLM_PORT: fakeLlm.port || "4011" }, reuseExistingServer: !process.env.CI, timeout: 60_000 }] : []),
       { command: "npm run start", url: `${baseURL}/api/health`, reuseExistingServer: !process.env.CI, timeout: 120_000 },
+      // seconde instance, démarrée après la première (les migrations ne se rejouent pas en même temps) : même base, verrou d'écriture OUVERT, et son propre faux serveur PriceLabs.
+      // Elle ne sert qu'à l'écriture témoin ; le faux serveur ne parle à aucun vrai compte.
+      ...(writeOpenUrl ? [
+        { command: "npx tsx scripts/fake-pricelabs-server.ts", url: `${writeOpenFakeOrigin}/__health`, env: { FAKE_PRICELABS_PORT: writeOpenFakePort }, reuseExistingServer: !process.env.CI, timeout: 60_000 },
+        { command: `npm run start -- -p ${writeOpenPort}`, url: `${writeOpenUrl}/api/health`, env: { PRICELABS_WRITE_ENABLED: "true", PRICELABS_API_BASE: `${writeOpenFakeOrigin}/v1` }, reuseExistingServer: !process.env.CI, timeout: 120_000 },
+      ] : []),
     ],
 });

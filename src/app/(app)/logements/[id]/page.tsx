@@ -8,6 +8,8 @@ import { PocketProperty, PocketPropertyHeader, pocketLines } from "@/components/
 import { ListingsPanel } from "@/components/ListingsPanel";
 import { ManageMenu } from "@/components/ManageMenu";
 import { PriceLabsPanel } from "@/components/PriceLabsPanel";
+import { WitnessPanel } from "@/components/WitnessPanel";
+import { witnessView } from "@/lib/services/pricelabs-witness";
 import { SectionSwitcher } from "@/components/SectionSwitcher";
 import { SuperhotePanel } from "@/components/SuperhotePanel";
 import { TodoCard } from "@/components/TodoCard";
@@ -139,6 +141,7 @@ export default async function Logement({ params, searchParams }: { params: Promi
       {!p.isDemo && (tab === "annonces" || tab === "pricelabs" || tab === "superhote") && <RightsNotice need="property.manage" />}
       {tab === "annonces" && <ListingsPanel propertyId={p.id} listings={await listListings(user.tenantId, p.id)} editable={!p.isDemo} />}
       {tab === "pricelabs" && <PriceLabsPanel costsMissing={miss.length} propertyId={p.id} propertyName={p.name} propertyCity={p.city} isDemo={p.isDemo} pl={p.pricelabs ?? null} error={sp.erreur} taken={!p.isDemo ? Object.fromEntries(await linkedElsewhere(user.tenantId, p.id)) : {}} noChannel={!p.isDemo ? await noChannelRows(p.id, p.pricelabs?.overrides ?? {}) : []} snapshots={!p.isDemo && p.pricelabs?.apiKeyEnc ? await getSnapshotState(user.tenantId, p.id, { limit: 5 }) : null} />}
+      {tab === "pricelabs" && !p.isDemo && p.pricelabs?.listingId && <WitnessPanel propertyId={p.id} propertyName={p.name} {...(await witnessView(user.tenantId, p))} />}
       {tab === "superhote" && <SuperhotePanel propertyId={p.id} propertyName={p.name} propertyCity={p.city} isDemo={p.isDemo} sh={p.superhote ?? null} plLinked={!!p.pricelabs?.listingId} taken={!p.isDemo ? Object.fromEntries(await rentalLinkedElsewhere(user.tenantId, p.id)) : {}} error={sp.erreurSh} webhook={!p.isDemo && p.superhote?.apiKeyEnc ? await webhookStatus(user.tenantId, p.id) : undefined} />}
       {tab === "historique" && <Historique {...fiche} />}
       {tab === "donnees" && <QualiteDonnees {...fiche} />}

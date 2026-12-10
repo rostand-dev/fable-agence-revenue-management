@@ -187,4 +187,60 @@ Limites assumées, à connaître :
 - **Resend non configuré** (`RESEND_API_KEY` ou `EMAIL_FROM` absent) : aucune tentative n'est faite ni comptée ; l'alerte est créée, reste OUVERTE, visible dans l'écran « Alertes » et la pastille du menu. Si Resend est configuré plus tard, seules les alertes de moins d'une heure encore ouvertes et jamais notifiées sont envoyées au passage suivant. Comportement vérifié par test (« Resend non configuré »).
 - **Variable `EXECUTION_WATCH_MINUTES`** (facultative, 5 par défaut, entier de 1 à 7, valeur invalide = 5, lue au démarrage) : décrite dans `.env.example`, `docker-compose.yml` (`${EXECUTION_WATCH_MINUTES:-5}`, jamais vide pour Coolify), README et le code (`executionWatchEveryMs`).
 
+## Écriture témoin et validation sur un vrai compte
+
+Les US-090 à 094 sont codées et testées contre un faux serveur, mais jamais validées sur un vrai compte PriceLabs. L'**écriture témoin** est la preuve, sans risque commercial, qu'elles fonctionnent de bout en bout avant de laisser le verrou ouvert pour de vrai. Elle se lance depuis la fiche du logement (onglet « PriceLabs », bloc « Écriture témoin », sous la connexion) et se résume, pour le compte, par l'indicateur **« Écriture vérifiée sur ce compte le … »** de la page Intégrations.
+
+### Ce que fait le témoin
+
+Un prix daté **égal au prix déjà recommandé** par PriceLabs est posé sur une date lointaine et libre, relu, puis retiré. Le prix publié ne change pas. Quatre étapes, chacune horodatée à la seconde, avec son reçu et ses empreintes :
+
+| Étape | Ce qui se passe |
+|---|---|
+| 1. Précondition | État réel relu chez PriceLabs (annonce, limites, grille de J+80 à J+89, prix datés) ; choix de la date ; mêmes préconditions que toute écriture (US-091). **Une lecture qui échoue arrête tout : aucun appel d'écriture.** |
+| 2. Écriture | `POST /listings/{id}/overrides`, prix fixe égal au prix recommandé, motif « NuitSignal : écriture témoin… ». Journal d'abord (`external_writes`, clé d'idempotence `<témoin>:APPLY`), instantané d'avant et son empreinte, reçu (US-090, US-092). |
+| 3. Relecture | Le prix daté est relu et comparé à ce qui a été écrit ; instantané d'après et empreinte. Un écart = écriture non confirmée, jamais vérifiée. |
+| 4. Retour arrière | `DELETE /listings/{id}/overrides` par le chemin US-093 (la date n'avait aucun prix daté avant : il est supprimé, PriceLabs reprend son calcul), puis relecture : plus aucun prix daté. |
+
+**Choix de la date** (`chooseWitnessDate`, pur et testé) : la première date de J+80 à J+89 qui est libre dans le calendrier local (ni réservée, ni bloquée, aucune nuit de réservation), présente dans la grille relue avec un prix recommandé positif entre le minimum et le maximum de l'annonce, et **sans aucun prix daté** chez PriceLabs. Aucune ne convient : témoin refusé, rien n'est écrit, chaque date dit pourquoi.
+
+**Suppression d'un prix daté : prise en charge.** Le contrat documenté (tableau ci-dessus : `DELETE /v1/listings/{id}/overrides`, 204) et le faux serveur la gèrent, et US-093 s'en sert déjà. Le retour arrière du témoin est donc une vraie suppression, pas un simple « même valeur laissée en place ». Pourquoi pas l'option « ne pas retirer » : un prix daté fixe, même égal au prix recommandé, **fige** la date (PriceLabs cesse de la recalculer tant qu'il existe). Si le retrait échoue malgré tout, le témoin passe en « Écrite mais non retirée », une alerte critique est levée, et l'écran propose « Retirer le prix daté maintenant » (même chemin, reprise sûre) ; on peut aussi le supprimer à la main dans PriceLabs (la date est indiquée).
+
+### Garde-fous (les mêmes que les vraies écritures)
+
+- **Verrou d'environnement** `PRICELABS_WRITE_ENABLED` fermé : « Écriture désactivée sur cet environnement », bouton inactif, aucun appel, aucune ligne de journal (le refus est tracé à l'audit : `witness.refused`).
+- **Coupe-circuit** PriceLabs, **drapeau** `write.api` (US-013) et **droit d'exécuter** (`action.execute.api`) : contrôlés au lancement et rappelés juste avant CHAQUE envoi (écriture et retrait). Un refus de droit est consigné (« Accès »).
+- **Jamais sur un logement de démonstration** ; le logement doit avoir une annonce rattachée et une clé lisible.
+- **Confirmation explicite** : fenêtre de confirmation (case « J'ai compris » obligatoire, champ `confirm` exigé par le serveur) ; sans elle, rien n'est lu ni écrit.
+- **Un seul témoin à la fois par logement** : index unique partiel de la base (`write_witnesses_running`) ; un témoin resté « en cours » plus de 8 minutes (serveur arrêté) est déclaré « interrompu » et ne bloque plus.
+- **Priorité « write »** dans la file du plafond d'appels (US-124) : écriture, retrait **et toutes les lectures du témoin** (`priceLabsFor(clé, { priority: "write" })`, attente bornée à 20 s). Environ 14 appels au total, très en dessous de 60 par minute. La même priorité s'applique désormais aux relectures des vraies écritures (`readRemoteState`).
+
+### Ce qui est conservé
+
+- Table `write_witnesses` (migration `0049_ecriture_temoin`, idempotente) : état, date et prix d'essai, annonce et indice de clé testés, déroulé en quatre étapes (reçus, empreintes, identifiants de journal). Isolation par propriétaire (RLS, comme `external_writes`), jamais de clé API.
+- `external_writes` : `action_id` devient facultatif et une colonne `witness_id` s'ajoute (contrainte : l'un des deux est renseigné). Les lignes du témoin (`APPLY`, `ROLLBACK`) ont donc le même format que celles d'une action : reçu, instantanés, empreintes.
+- Journal d'audit (append-only) : `witness.started`, puis `witness.verified`, `witness.failed` ou `witness.refused`, avec reçus et empreintes (comparables à ceux de l'écran).
+- **Indicateur** : `AccountFacts.witness` (`src/lib/integrations/capabilities.ts`) alimente `ResolvedCapability.witness` de `pricelabs.write`. Seul compte un témoin **vérifié** (les quatre étapes) sur un logement réel **dont l'annonce et la clé sont toujours celles du témoin** : une clé remplacée ou une annonce changée fait perdre la preuve. Vérifier ne ferme ni n'ouvre rien : le verrou reste la seule porte.
+
+### Procédure pour la propriétaire (première validation, par exemple sur Châtillon)
+
+1. **Prérequis** : le logement réel (Châtillon) est rattaché à son annonce PriceLabs (onglet « PriceLabs », clé puis « Rattacher »), votre rôle permet d'exécuter une écriture (propriétaire, administrateur, responsable revenu), le coupe-circuit PriceLabs est levé (page Intégrations) et la fonction « écriture automatique » est active pour le logement.
+2. **Ouvrir le verrou sur le staging** : dans Coolify, variables d'environnement du staging, ajouter `PRICELABS_WRITE_ENABLED` = `true` (jamais une valeur vide) et redéployer. La page Intégrations passe de « Désactivée sur cet environnement » à « Disponible » ; l'indicateur dit « Écriture jamais vérifiée sur ce compte ».
+3. **Lancer le témoin** : fiche de Châtillon > onglet « PriceLabs » > « Écriture témoin » > « Lancer l'écriture témoin… ». Lire la fenêtre, cocher « J'ai compris », confirmer. Quelques secondes suffisent ; la page affiche la preuve.
+4. **Lire la preuve** : les quatre étapes sont « réussie », avec leur heure, le reçu de chaque appel (`POST … → 200`, `DELETE … → 204`) et les empreintes avant / après. Recoupez : dans PriceLabs, la date d'essai ne porte plus de prix daté (l'historique de l'annonce peut montrer l'écriture, au motif « NuitSignal : écriture témoin ») ; dans Historique > Exécutions, « Écriture témoin vérifiée » porte les mêmes empreintes ; sur Intégrations, « Écriture vérifiée sur ce compte le … » apparaît.
+5. **Si ce n'est pas « Vérifiée »** : lire le détail de l'étape en échec. « Refusée » = rien n'a été écrit (lecture impossible, date introuvable, annonce en pause…). « En échec » = PriceLabs a refusé ou la relecture ne retrouve pas l'écriture (le prix daté est tout de même retiré). « Écrite mais non retirée » = une alerte est levée : cliquer sur « Retirer le prix daté maintenant » ou le supprimer à la main dans PriceLabs. Ne pas ouvrir le verrou pour de bon tant que le témoin n'est pas vérifié.
+6. **Décider** : *laisser ouvert* (garder `PRICELABS_WRITE_ENABLED=true` ; les actions approuvées s'écrivent alors réellement, le coupe-circuit reste le frein d'urgence immédiat) ou *refermer* (supprimer la variable ou la mettre à `false`, redéployer : l'écriture redevient « désactivée », les preuves restent consultables). Rien d'autre n'est à défaire : le témoin a déjà retiré ce qu'il a écrit.
+
+### Tests
+
+- Unitaires (`pricelabs-witness.test.ts`) : choix de la date, plan, verdict, garde-fous ; priorité de file (`pricelabs-adapters.test.ts`) ; indicateur de capacité (`capabilities.test.ts`).
+- Base de données (`pricelabs-witness.db.test.ts`) : parcours complet, journal et audit, idempotence, verrou fermé, coupe-circuit (y compris levé pendant la lecture), drapeau, démonstration, droits, confirmation, un seul à la fois (y compris deux lancements simultanés), échecs (lecture, 403, relecture, retrait), reprise du retrait, isolation entre propriétaires.
+- E2E contre le faux serveur PriceLabs, **aux trois largeurs** : `e2e/temoin-ecriture.spec.ts` (verrou fermé, sur l'instance principale, comme en CI : « Écriture désactivée sur cet environnement », aucune écriture) et `e2e/temoin-ecriture-ouvert.spec.ts` (verrou ouvert). La CI ne pose pas `PRICELABS_WRITE_ENABLED` : `playwright.config.ts` lance une **seconde instance** de l'application (port `E2E_WRITE_OPEN_PORT`, 3001 par défaut ; même base, mais **son propre faux serveur PriceLabs**, port `E2E_WRITE_OPEN_FAKE_PORT`, 4012 par défaut : d'autres tests vérifient qu'aucune écriture n'est arrivée sur le faux serveur principal et une écriture témoin faite en parallèle les fausserait) avec `PRICELABS_WRITE_ENABLED=true`, après la première, et passe les adresses aux tests par `E2E_WRITE_OPEN_URL` et `E2E_WRITE_OPEN_FAKE_URL` ; sans elle (application distante), le fichier est ignoré.
+
+### Limites connues
+
+- La preuve vaut pour **l'annonce et la clé testées** et pour le comportement de l'API au moment du test ; elle ne garantit pas les écritures futures (limites de débit, changement de contrat).
+- Un prix daté de NuitSignal, même égal au recommandé, fige la date tant qu'il existe : la fenêtre est de quelques secondes ; un arrêt brutal du serveur entre l'écriture et le retrait laisse le témoin « interrompu » (8 min plus tard) et demande le retrait manuel ou « Retirer le prix daté maintenant ».
+- Le témoin n'éprouve ni l'écriture du prix minimum ou de base (`POST /listings`), ni le retour arrière de ces valeurs : ceux-ci passent par les vraies actions, à faible portée au début.
+
 *(Les sections des autres US sont ajoutées au fil de l'épic.)*

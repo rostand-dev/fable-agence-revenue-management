@@ -51,6 +51,19 @@ describe("catalogue des capacités", () => {
   });
 });
 
+describe("écriture vérifiée sur le compte (écriture témoin)", () => {
+  const witness = { verifiedAt: "2026-12-01T10:00:00.000Z", propertyId: "prop_1", propertyName: "Châtillon" };
+  it("l'écriture PriceLabs porte la dernière vérification du compte, ou null si jamais vérifiée ; les autres capacités n'en portent pas", () => {
+    expect(resolveCapability(cap("pricelabs.write"), { ...real(1), gates: { PRICELABS_WRITE_ENABLED: true } }).witness).toBeNull();
+    expect(resolveCapability(cap("pricelabs.write"), { ...real(1), gates: { PRICELABS_WRITE_ENABLED: true }, witness }).witness).toEqual(witness);
+    expect(resolveCapability(cap("pricelabs.read"), { ...real(1), witness }).witness).toBeUndefined();
+  });
+  it("la vérification n'ouvre rien : verrou fermé, l'écriture reste désactivée même vérifiée", () => {
+    const r = resolveCapability(cap("pricelabs.write"), { ...real(1), gates: {}, witness });
+    expect(r.status).toBe("DISABLED"); expect(r.usable).toBe(false);
+  });
+});
+
 describe("état effectif d'une capacité", () => {
   it("lecture développée : à connecter, simulée en démonstration, disponible dès qu'un logement réel est branché", () => {
     expect(resolveCapability(cap("pricelabs.read"), none).status).toBe("NEEDS_CONNECTION");

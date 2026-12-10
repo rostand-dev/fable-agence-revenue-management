@@ -1,7 +1,8 @@
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { addDays } from "../dates";
-import { apiBase, HttpPriceLabs, PriceLabsError, priceLabsFor, usePriceLabsAdapter } from "./pricelabs";
+import { apiBase, HttpPriceLabs, PriceLabsError, priceLabsFor, usePriceLabsAdapter, WRITE_MAX_WAIT_MS } from "./pricelabs";
+import { pricelabsThrottle } from "./pricelabs-throttle";
 import { FakePriceLabs, ReplayPriceLabs } from "./pricelabs-fake";
 import { startFakePriceLabsServer, type FakeServer } from "./pricelabs-fake-server";
 import { mapListing, mapMarket, mapPrices, mapReservations } from "./pricelabs-map";
@@ -232,5 +233,19 @@ describe("enregistreur : anonymisation", () => {
     expect(out.reservations["fake-1001"].map((r) => r.reservation_id)).toEqual(["FAKE-R1", "FAKE-R2", "FAKE-R3", "FAKE-R4"]);
     expect(out.reservations["fake-1001"][0].total_cost).toBe(raw.reservations["REAL-77"][0].total_cost);
     expect(mapListing(out.listings[0]).name).toMatch(/anonymisé/);
+  });
+});
+
+describe("priorité dans la file du plafond d'appels (écriture témoin, relectures d'une écriture)", () => {
+  it("un adaptateur de lecture « write » passe avant les lectures de fond, avec l'attente bornée des écritures ; par défaut la priorité reste « read »", async () => {
+    const spy = vi.spyOn(pricelabsThrottle, "acquire");
+    try {
+      const k = key("nominal");
+      await priceLabsFor(k, { priority: "write" }).listListings();
+      await priceLabsFor(k).listListings();
+      const [w, r] = spy.mock.calls.filter((c) => c[0] === k).map((c) => c[1]);
+      expect(w).toMatchObject({ priority: "write", maxWaitMs: WRITE_MAX_WAIT_MS });
+      expect(r?.priority).toBeUndefined();
+    } finally { spy.mockRestore(); }
   });
 });

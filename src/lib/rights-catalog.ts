@@ -14,6 +14,7 @@ const workspace = { permission: "workspace.manage" } as const;
 const own = { open: "Ne touche qu'au compte ou à la session de la personne qui agit." } as const;
 const decisions = { service: "Circuit de décision : le droit est contrôlé par lib/services/decisions.ts." } as const;
 const promotions = { service: "Registre des promotions : le droit est contrôlé par lib/services/promotion-registry.ts." } as const;
+const witness = { service: "Écriture témoin : le droit `action.execute.api` est contrôlé par lib/services/pricelabs-witness.ts (le logement visé y est connu)." } as const;
 const operator = { open: "Réservé à l'exploitant de la plateforme (LLM_ADMIN_EMAILS), quel que soit le rôle." } as const;
 
 export const ACTION_RIGHTS: Record<string, Right> = {
@@ -41,6 +42,7 @@ export const ACTION_RIGHTS: Record<string, Right> = {
   saveLogementAction: property, saveReglesAction: property, stepAction: property, funnelSelectRentalAction: property, funnelSelectListingAction: property, launchAction: property,
   // actions/pricelabs.ts
   connectPriceLabsAction: property, selectListingAction: property, detachListingAction: property, syncPriceLabsAction: property, testPriceLabsAction: property, disconnectPriceLabsAction: property, channelOverridesAction: property,
+  startWitnessAction: witness, retryWitnessRollbackAction: witness,
   // actions/settings.ts
   updatePropertyAction: property, renameAgentsAction: workspace, saveScoringAction: workspace, setFlagAction: property, killSwitchAction: property,
   // actions/portfolio.ts

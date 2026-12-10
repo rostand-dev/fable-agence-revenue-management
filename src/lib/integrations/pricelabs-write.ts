@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { ISODate } from "../dates";
-import { PriceLabsError, plRequest } from "./pricelabs";
+import { PriceLabsError, plRequest, WRITE_MAX_WAIT_MS } from "./pricelabs";
 import type { DatedPrice, ListingLimits, PriceLabsWriteAdapterKind, PriceLabsWritePort, PriceLabsWriterFactory, RemoteOverride, WriteReceipt } from "./pricelabs-write-port";
 
 /**
@@ -99,8 +99,7 @@ export function unwrapOverrides(j: unknown): RemoteOverride[] {
 
 const q = encodeURIComponent;
 const DELAY = 60_000;
-/** Attente maximale dans la file du plafond d'appels (US-124) : les écritures et leurs relectures passent avant les lectures de fond ; au pire 20 s + 60 s par appel, loin du seuil « bloquée » de 8 min (US-094). */
-const WRITE_MAX_WAIT_MS = 20_000;
+// WRITE_MAX_WAIT_MS (pricelabs.ts) : attente maximale dans la file du plafond d'appels (US-124) ; les écritures et leurs relectures passent avant les lectures de fond ; au pire 20 s + 60 s par appel, loin du seuil « bloquée » de 8 min (US-094).
 
 export class HttpPriceLabsWriter implements PriceLabsWritePort {
   readonly adapter: PriceLabsWriteAdapterKind = "HTTP";

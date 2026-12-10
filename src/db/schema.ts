@@ -739,8 +739,11 @@ export const externalWrites = pgTable("external_writes", {
   id: id(),
   tenantId: text("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
   propertyId: text("property_id").notNull().references(() => properties.id, { onDelete: "cascade" }),
-  actionId: text("action_id").notNull().references(() => revenueActions.id, { onDelete: "cascade" }),
-  /** `<actionId>:APPLY` ou `<actionId>:ROLLBACK` : une seule écriture de chaque sorte par action */
+  /** Action approuvée à l'origine de l'écriture ; null pour une écriture témoin (alors `witnessId` est renseigné : une ligne a toujours l'un des deux). */
+  actionId: text("action_id").references(() => revenueActions.id, { onDelete: "cascade" }),
+  /** Écriture témoin à l'origine de la ligne (`write_witnesses`) ; null pour l'écriture d'une action. Pas de clé étrangère : le journal des écritures survit à tout. */
+  witnessId: text("witness_id"),
+  /** `<actionId>:APPLY` ou `<actionId>:ROLLBACK` (ou `<témoin>:…`) : une seule écriture de chaque sorte par action ou par témoin */
   idempotencyKey: text("idempotency_key").notNull().unique(),
   /** APPLY | ROLLBACK */
   phase: text("phase").notNull(),
@@ -764,7 +767,45 @@ export const externalWrites = pgTable("external_writes", {
   adapter: text("adapter").notNull(),
   createdAt: created(),
   updatedAt: ts("updated_at").notNull().defaultNow(),
-}, (t) => [index("external_writes_action").on(t.actionId), index("external_writes_tenant").on(t.tenantId, t.createdAt)]);
+}, (t) => [index("external_writes_action").on(t.actionId), index("external_writes_witness").on(t.witnessId), index("external_writes_tenant").on(t.tenantId, t.createdAt)]);
+
+/**
+ * Écriture témoin (épic 9) : preuve, sans effet commercial, que l'écriture fonctionne sur un compte PriceLabs avant d'ouvrir le verrou pour de vrai.
+ * Un prix daté ÉGAL au prix déjà recommandé est posé sur une date lointaine et libre, relu, puis retiré. Les lignes du journal `external_writes`
+ * (clés `<témoin>:APPLY` et `<témoin>:ROLLBACK:…`) portent les reçus et les empreintes ; `steps` en garde le déroulé lisible, avec l'horodatage de chaque étape.
+ * RUNNING (en cours) | VERIFIED (écrit, relu, retiré, relu) | REVERT_FAILED (écrit puis NON retiré : prix daté à supprimer) | FAILED (écriture non confirmée ou refusée par PriceLabs)
+ * | REFUSED (précondition ou verrou : rien n'a été écrit) | INTERRUPTED (restée « en cours » trop longtemps : le processus s'est arrêté).
+ */
+export const writeWitnesses = pgTable("write_witnesses", {
+  id: id(),
+  tenantId: text("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  propertyId: text("property_id").notNull().references(() => properties.id, { onDelete: "cascade" }),
+  status: text("status").notNull(),
+  /** Date de séjour choisie (J+80 à J+89), null tant que la lecture préalable n'a pas abouti */
+  witnessDate: date("witness_date", { mode: "string" }),
+  /** Prix recommandé par PriceLabs pour cette date, en centimes, et prix écrit (égaux par construction) */
+  priceCents: integer("price_cents"),
+  /** Annonce et indice de la clé au moment du témoin : le témoin ne vaut que pour ce rattachement */
+  listingId: text("listing_id"),
+  keyHint: text("key_hint"),
+  startedBy: text("started_by").notNull(),
+  /** Déroulé : [{ id, label, status OK|FAILED|SKIPPED, at, detail, receipt?, beforeHash?, afterHash?, writeId? }] */
+  steps: jsonb("steps").$type<Record<string, any>[]>().notNull().default(sql`'[]'::jsonb`),
+  /** HTTP | FAKE */
+  adapter: text("adapter"),
+  /** Message lisible du refus ou de l'échec */
+  error: text("error"),
+  startedAt: ts("started_at").notNull().defaultNow(),
+  finishedAt: ts("finished_at"),
+  /** Date de la vérification complète (écriture, relecture, retour arrière, relecture) : seule celle-ci alimente l'indicateur « Écriture vérifiée » */
+  verifiedAt: ts("verified_at"),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+}, (t) => [
+  index("write_witnesses_property").on(t.propertyId, t.startedAt),
+  index("write_witnesses_tenant").on(t.tenantId, t.startedAt),
+  // un seul témoin à la fois par logement : la base le garantit, pas seulement l'écran
+  uniqueIndex("write_witnesses_running").on(t.propertyId).where(sql`status = 'RUNNING'`),
+]);
 
 /** US-094 : alertes d'exécution PriceLabs (échec, écriture non confirmée, retour arrière en échec, dérive, exécution bloquée). */
 export const executionAlerts = pgTable("execution_alerts", {

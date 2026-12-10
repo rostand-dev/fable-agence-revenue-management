@@ -37,7 +37,7 @@ export type CapabilityDef = {
 
 export const PROVIDER_INFO: Record<Provider, { name: string; role: string; next: string }> = {
   superhote: { name: "SuperHote", role: "PMS et channel manager · source des réservations", next: "Les réservations sont reçues en temps réel par webhooks (à activer dans l'onglet SuperHote, adresse publique en https exigée) et relues par l'API selon la cadence du logement, qui sert de filet de sécurité. Connexion par logement : fiche du logement, onglet SuperHote." },
-  pricelabs: { name: "PriceLabs", role: "Moteur de prix · grille, réglages et marché", next: "La connexion se fait par logement : fiche du logement, onglet PriceLabs, clé API. L'écriture (prix minimum, prix de base, prix datés) n'est ouverte sur un environnement que par la variable PRICELABS_WRITE_ENABLED ; fermée, toute modification de prix passe par la procédure manuelle guidée." },
+  pricelabs: { name: "PriceLabs", role: "Moteur de prix · grille, réglages et marché", next: "La connexion se fait par logement : fiche du logement, onglet PriceLabs, clé API. L'écriture (prix minimum, prix de base, prix datés) n'est ouverte sur un environnement que par la variable PRICELABS_WRITE_ENABLED ; fermée, toute modification de prix passe par la procédure manuelle guidée. Avant de l'ouvrir pour de vrai, l'écriture témoin (onglet PriceLabs, sur un logement réel) en fait la preuve sans effet sur les prix." },
   booking: { name: "Booking.com", role: "Canal · promotions et commissions", next: "L'API Promotions exige un accès Connectivity Partner. D'ici là : procédure manuelle guidée, avec preuve." },
   airbnb: { name: "Airbnb", role: "Canal · promotions et commissions", next: "Aucune automatisation de navigateur : les conditions d'Airbnb l'interdisent. Procédure manuelle guidée, avec preuve." },
 };
@@ -50,7 +50,7 @@ export const CAPABILITIES: CapabilityDef[] = [
   { id: "pricelabs.read", provider: "pricelabs", kind: "read", label: "Lecture de la grille de prix, du marché et des réservations relayées", built: "REAL",
     detail: "API client PriceLabs en lecture seule (clé API par logement) : annonces, prix, marché, réservations." },
   { id: "pricelabs.write", provider: "pricelabs", kind: "write", label: "Écriture des prix minimum, de base et datés, après approbation", built: "REAL", envGate: "PRICELABS_WRITE_ENABLED",
-    detail: "Écriture par l'API client PriceLabs (POST /listings pour le prix minimum et de base, /listings/{id}/overrides pour un prix daté), après approbation, avec relecture de confirmation. Fermée tant que la variable PRICELABS_WRITE_ENABLED n'est pas posée sur l'environnement ; le séjour minimum daté reste en procédure manuelle guidée. Simulée sur les logements de démonstration." },
+    detail: "Écriture par l'API client PriceLabs (POST /listings pour le prix minimum et de base, /listings/{id}/overrides pour un prix daté), après approbation, avec relecture de confirmation. Fermée tant que la variable PRICELABS_WRITE_ENABLED n'est pas posée sur l'environnement ; le séjour minimum daté reste en procédure manuelle guidée. Simulée sur les logements de démonstration. Une écriture témoin (fiche du logement, onglet PriceLabs) prouve sans effet commercial que l'écriture fonctionne sur le compte : un prix daté égal au prix recommandé est écrit, relu puis retiré, et la date de cette vérification s'affiche ici." },
   { id: "booking.promotions.read", provider: "booking", kind: "read", label: "Lecture des promotions", built: "NONE", blocker: "PARTNER_ACCESS",
     detail: "L'API Promotions de Booking.com exige un accès Connectivity Partner, non obtenu. Le registre des promotions se tient à la main." },
   { id: "booking.promotions.write", provider: "booking", kind: "write", label: "Écriture des promotions", built: "NONE", blocker: "PARTNER_ACCESS",
@@ -76,7 +76,9 @@ export const AVAILABILITY: Record<Availability, { label: string; role: "sain" | 
 };
 
 /** Ce que l'on sait du compte : logements réels (hors démonstration), ceux qui sont branchés au fournisseur, logements de démonstration */
-export type AccountFacts = { realTotal: number; realLinked: number; demoCount: number; killSwitch: boolean; /** Variables d'environnement qui ouvrent une capacité sur un logement réel : absente = fermée (défaut sûr). Voir `envGateOpen`. */ gates?: Record<string, boolean> };
+/** Dernière écriture témoin vérifiée sur ce compte (écrite, relue, retirée) : alimente « Écriture vérifiée sur ce compte le … ». */
+export type WitnessFact = { verifiedAt: string; propertyId: string; propertyName: string };
+export type AccountFacts = { /** Dernière écriture témoin vérifiée du compte, null si jamais (seule l'écriture PriceLabs en a une) */ witness?: WitnessFact | null; realTotal: number; realLinked: number; demoCount: number; killSwitch: boolean; /** Variables d'environnement qui ouvrent une capacité sur un logement réel : absente = fermée (défaut sûr). Voir `envGateOpen`. */ gates?: Record<string, boolean> };
 export type ResolvedCapability = {
   id: CapabilityId; label: string; kind: "read" | "write"; status: Availability;
   /** Utilisable maintenant : développée, branchée (ou simulée) et, pour une écriture, coupe-circuit levé */
@@ -84,6 +86,8 @@ export type ResolvedCapability = {
   /** Écriture bloquée par le coupe-circuit alors qu'elle serait sinon disponible */
   killed: boolean;
   reason: string;
+  /** Écriture PriceLabs seulement : dernière écriture témoin vérifiée sur ce compte (null = jamais vérifiée), undefined pour les autres capacités */
+  witness?: WitnessFact | null;
 };
 
 const plural = (n: number, one: string, many: string) => (n > 1 ? many : one);
@@ -101,7 +105,7 @@ export function resolveCapability(def: CapabilityDef, f: AccountFacts): Resolved
   else if (f.demoCount > 0) status = "SIMULATED";
   else { status = "NEEDS_CONNECTION"; reason = (f.realTotal ? "Aucun de vos logements n'est branché. " : "Aucun logement réel pour l'instant. ") + def.detail; }
   const killed = def.kind === "write" && f.killSwitch && (status === "AVAILABLE" || status === "SIMULATED");
-  return { id: def.id, label: def.label, kind: def.kind, status, usable: (status === "AVAILABLE" || status === "SIMULATED") && !killed, killed, reason };
+  return { id: def.id, label: def.label, kind: def.kind, status, usable: (status === "AVAILABLE" || status === "SIMULATED") && !killed, killed, reason, ...(def.id === "pricelabs.write" ? { witness: f.witness ?? null } : {}) };
 }
 export const resolveProvider = (p: Provider, f: AccountFacts): ResolvedCapability[] => capabilitiesOf(p).map((c) => resolveCapability(c, f));
 
