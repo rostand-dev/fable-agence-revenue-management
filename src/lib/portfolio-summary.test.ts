@@ -65,6 +65,40 @@ describe("cas supplémentaires du résumé", () => {
   });
 });
 
+describe("US-124 : réservations limitées aux mois demandés, historique connu à part", () => {
+  const r = (propertyId: string, checkIn: string, checkOut: string, nights: number, commissionCents: number | null = 1000) =>
+    ({ propertyId, channel: "AIRBNB", checkIn, checkOut, nights, grossRoomCents: 10000 * nights, commissionCents, paymentFeeCents: null, bookedAt: "2025-01-01", status: "CONFIRMED" });
+  const M = ["2026-02", "2026-03", "2026-04"];
+  // réservations anciennes (hors des trois mois) et réservations des trois mois, sur deux logements ; « c » est en saisie
+  const old = [r("a", "2024-05-01", "2024-05-08", 7), r("a", "2025-11-10", "2025-11-14", 4), r("b", "2025-01-02", "2025-01-06", 4)];
+  const inWindow = [r("a", "2026-02-27", "2026-03-03", 4), r("a", "2026-04-10", "2026-04-20", 10), r("b", "2026-03-05", "2026-03-09", 4)];
+  const inPeriod = (x: { checkIn: string; checkOut: string }) => x.checkOut > "2026-02-01" && x.checkIn < "2026-05-01";
+  it("ne charger que les réservations qui touchent la période donne exactement les mêmes occupation et revenu net que l'historique complet", () => {
+    const all = [...old, ...inWindow];
+    const limited = all.filter(inPeriod), history = new Set(all.map((x) => x.propertyId));
+    expect(limited).toEqual(inWindow); // le filtre de dates est bien celui de la requête (arrivée avant la fin, départ après le début)
+    expect(portfolioOccupation(P, limited, M, history)).toEqual(portfolioOccupation(P, all, M));
+    expect(portfolioNet(P, limited, M, history)).toEqual(portfolioNet(P, all, M));
+  });
+  it("un logement dont toutes les réservations sont plus anciennes garde son historique : il compte dans les nuits disponibles, sans nuit vendue", () => {
+    const all = [...old], limited = all.filter(inPeriod), history = new Set(all.map((x) => x.propertyId));
+    expect(limited).toEqual([]);
+    const o = portfolioOccupation(P, limited, M, history);
+    expect(o).toMatchObject({ nights: 0, properties: 2 });
+    expect(o.rate).toBe(0); // vrai zéro : des nuits disponibles, aucune vendue
+    expect(portfolioOccupation(P, limited, M, history)).toEqual(portfolioOccupation(P, all, M));
+    // sans l'ensemble « historique », le comportement d'origine reste : aucune réservation dans la liste = aucun historique (null, jamais 0 %)
+    expect(portfolioOccupation(P, limited, M).rate).toBeNull();
+    expect(portfolioNet(P, limited, M).status).toBe("NO_HISTORY");
+    expect(portfolioNet(P, limited, M, history).status).toBe("NONE");
+  });
+  it("un logement en saisie n'entre jamais, même s'il a un historique", () => {
+    const history = new Set(["a", "b", "c"]);
+    expect(portfolioOccupation(P, inWindow, M, history).properties).toBe(2);
+    expect(portfolioNet(P, inWindow, M, history).byProperty).not.toHaveProperty("c");
+  });
+});
+
 describe("portfolioNet : revenu net et Net RevPAN du portefeuille", () => {
   // 100 € la nuit par défaut ; commission en centimes pour toute la réservation (null = inconnue)
   const r = (propertyId: string, checkIn: string, checkOut: string, nights: number, commissionCents: number | null, o: { status?: string; gross?: number } = {}) =>

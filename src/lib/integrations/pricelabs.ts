@@ -1,6 +1,7 @@
 import { addDays, type ISODate } from "../dates";
 import { mapListing, type PlListing } from "./pricelabs-map";
 import type { PriceLabsPort, PriceLabsPortFactory } from "./pricelabs-port";
+import { pricelabsThrottle, ThrottleError } from "./pricelabs-throttle";
 
 /** Client de l'API client PriceLabs (https://api.pricelabs.co/v1), en lecture seule. */
 export class PriceLabsError extends Error {
@@ -57,18 +58,26 @@ export type HttpOptions = { tap?: HttpTap; /** Reprises après un échec passage
  * les écritures de l'épic 9 posent des valeurs absolues, les rejouer après un échec passager est donc sans danger.
  * Une réponse 204 ou vide renvoie `null`.
  */
-export async function plRequest(apiKey: string, path: string, init: { method?: string; body?: unknown; timeoutMs?: number; /** Reçoit le statut HTTP de la réponse réussie (pour le reçu d'écriture). */ onStatus?: (status: number) => void } = {}, retries = 2, sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms))): Promise<any> {
+export async function plRequest(apiKey: string, path: string, init: { method?: string; body?: unknown; timeoutMs?: number; /** Reçoit le statut HTTP de la réponse réussie (pour le reçu d'écriture). */ onStatus?: (status: number) => void; /** « write » : passe avant les lectures de fond dans la file du plafond d'appels. */ priority?: "write" | "read"; /** Attente maximale dans la file du plafond d'appels (défaut 60 s). */ maxWaitMs?: number; /** Annule l'attente dans la file et l'appel. */ signal?: AbortSignal } = {}, retries = 2, sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms))): Promise<any> {
   for (let attempt = 0; ; attempt++) {
+    // quota de PriceLabs (60 appels par minute et par clé) : chaque tentative, reprises comprises, attend son tour avant de partir (US-124)
+    // l'attente est bornée (maxWaitMs) et vient en plus du délai de réponse : une file saturée échoue clairement au lieu de s'allonger sans fin
+    try { await pricelabsThrottle.acquire(apiKey, { priority: init.priority, maxWaitMs: init.maxWaitMs, signal: init.signal }); }
+    catch (e) { if (e instanceof ThrottleError) throw new PriceLabsError(e.code === "ABORTED" ? "Appel PriceLabs annulé." : "File d'attente PriceLabs saturée : trop d'appels en attente pour cette clé. Réessayez dans une minute."); throw e; }
     const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), init.timeoutMs ?? 45000);
+    const onAbort = () => ctrl.abort();
+    init.signal?.addEventListener("abort", onAbort, { once: true });
     let res: Response;
     try {
       res = await fetch(base() + path, { method: init.method ?? "GET", signal: ctrl.signal, cache: "no-store", headers: { "X-API-Key": apiKey, accept: "application/json", ...(init.body ? { "content-type": "application/json" } : {}) }, body: init.body ? JSON.stringify(init.body) : undefined });
     } catch (e: any) {
-      if (e?.name === "AbortError") throw new PriceLabsError("PriceLabs n'a pas répondu à temps.");
+      if (e?.name === "AbortError") throw new PriceLabsError(init.signal?.aborted ? "Appel PriceLabs annulé." : "PriceLabs n'a pas répondu à temps.");
       if (attempt < retries) { await sleep(retryDelayMs(attempt, null)); continue; }
       throw new PriceLabsError("PriceLabs est injoignable depuis le serveur.");
-    } finally { clearTimeout(timer); }
+    } finally { clearTimeout(timer); init.signal?.removeEventListener("abort", onAbort); }
     if (!res.ok) {
+      // 429 : PriceLabs demande de ralentir ; toute la voie de cette clé attend, pas seulement cet appel (délai Retry-After, plafonné à 30 s ; sans en-tête, seules les reprises espacées ci-dessous s'appliquent)
+      if (res.status === 429) { const ra = res.headers.get("retry-after"); if (ra && /^\d+$/.test(ra.trim())) pricelabsThrottle.penalize(apiKey, Number(ra) * 1000); }
       if (TRANSIENT_STATUSES.includes(res.status) && attempt < retries) { await res.body?.cancel().catch(() => {}); await sleep(retryDelayMs(attempt, res.headers.get("retry-after"))); continue; }
       throw errorForStatus(res.status);
     }

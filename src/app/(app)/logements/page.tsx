@@ -11,9 +11,9 @@ import { pct } from "@/lib/format";
 import { PROPERTY_STATUS as STATUS } from "@/lib/labels";
 import { CADENCE_LABEL, everyLabel, type CadenceLevel } from "@/lib/engine/cadence";
 import { CADENCE_ROLE } from "@/components/CadencePanel";
-import { listOpportunities, listProperties } from "@/lib/queries";
-import { db, schema } from "@/db";
-import { eq } from "drizzle-orm";
+import { listOpportunities, listProperties, propertiesWithReservations, reservationsOverlapping } from "@/lib/queries";
+import { monthPeriod } from "@/lib/metrics/kpi";
+import { groupByProperty } from "@/lib/portfolio-summary";
 import { Banner } from "@/components/ui";
 import { FUNNEL_STEPS, resumeStep, stepIndex, stepLabel } from "@/lib/onboarding";
 import { can, denyMessage } from "@/lib/rbac";
@@ -24,8 +24,11 @@ export default async function Logements({ searchParams }: { searchParams: Promis
   const user = await requireUser();
   const canManage = can(user.role, "property.manage");
   const sp = await searchParams, saved = !!sp.enregistre, deleted = !!sp.supprime;
-  const [props, opps, resas] = await Promise.all([listProperties(user.tenantId), listOpportunities(user.tenantId, ["OPEN"]), db.select().from(schema.reservations).where(eq(schema.reservations.tenantId, user.tenantId))]);
   const months = lastMonths(todayISO(), 3);
+  // seules les réservations des trois derniers mois sont lues, regroupées une fois par logement (US-124 : avant, tout l'historique était chargé puis filtré logement par logement)
+  const [props, opps, resas, withHistory] = await Promise.all([listProperties(user.tenantId), listOpportunities(user.tenantId, ["OPEN"]), reservationsOverlapping(user.tenantId, monthPeriod(months[0]).from, monthPeriod(months[months.length - 1]).to), propertiesWithReservations(user.tenantId)]);
+  const resasByProperty = groupByProperty(resas), openByProperty = new Map<string, number>();
+  for (const o of opps) openByProperty.set(o.propertyId, (openByProperty.get(o.propertyId) ?? 0) + 1);
   return (
     <Page title="Logements" sub={`${props.length} logement${props.length > 1 ? "s" : ""}`} crumbs={[{ label: "Logements" }]}>
       <div className="page-head">
@@ -37,12 +40,12 @@ export default async function Logements({ searchParams }: { searchParams: Promis
       {canManage && <p style={{ margin: "0 0 18px" }}><Link className="btn btn-primary" href="/logements/nouveau"><Icon name="plus" />Ajouter un logement</Link></p>}
       <div className="stack">
         {props.map((p) => {
-          const k = monthlyKpis(resas.filter((r) => r.propertyId === p.id), months);
+          const k = monthlyKpis(resasByProperty.get(p.id) ?? [], months);
           const nights = k.reduce((a, m) => a + m.nights, 0), avail = k.reduce((a, m) => a + m.available, 0), net = k.reduce((a, m) => a + m.netCents, 0), netUnknown = k.every((m) => m.netStatus === "UNKNOWN" || m.netStatus === "NONE") && k.some((m) => m.netStatus === "UNKNOWN"), netPartial = !netUnknown && k.some((m) => m.netIncomplete);
-          const has = resas.some((r) => r.propertyId === p.id);
+          const has = withHistory.has(p.id);
           const miss = missingEconomics(p.economics as EconomicModel);
           const [label, fam, ico] = STATUS[p.status] ?? STATUS.ONBOARDING;
-          const n = opps.filter((o) => o.propertyId === p.id).length;
+          const n = openByProperty.get(p.id) ?? 0;
           if (p.status === "ONBOARDING" && !p.isDemo) {
             const resume = resumeStep({ identityOk: p.name.length >= 2 && p.city.length >= 2 && !!p.kind, superhoteLinked: !!p.superhote?.rentalId, pricelabsLinked: !!p.pricelabs?.listingId, economicsMissing: miss.length, onboarding: p.onboarding });
             const i = stepIndex(resume) + 1, later = (p.onboarding?.skipped ?? []).filter((k: string) => !(k === "superhote" ? p.superhote?.rentalId : p.pricelabs?.listingId));

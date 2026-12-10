@@ -136,3 +136,25 @@ test("Logement sans réservation : « — » avec son explication, jamais 0 €"
   await expect(page.locator("#pf-logements ~ p.section-note, #pf-logements + p.section-note")).toContainText("« — » : inconnu");
   await expectNoHorizontalOverflow(page, "tableau de bord, logement sans historique");
 });
+
+// US-124 : les écrans de synthèse ne lisent plus que les réservations des trois derniers mois ; l'occupation et le net restent connus pour les logements qui ont un historique.
+test("Liste des logements : occupation et revenu net des trois derniers mois connus, cohérents avec le tableau de bord, sans débordement", async ({ page }) => {
+  const errors: string[] = []; page.on("pageerror", (e) => errors.push(e.message)); page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  await page.goto("/portefeuille");
+  const occPortefeuille = await page.getByTestId("pf-kpi").innerText();
+  const m = /(\d+(?:[.,]\d+)?)\s*%/.exec(occPortefeuille);
+  expect(m, "la démonstration a un historique : l'occupation du tableau de bord est un taux").not.toBeNull();
+  await page.goto("/logements");
+  await expect(page.getByRole("heading", { level: 1, name: "Vos logements" })).toBeVisible();
+  const cartes = page.locator("a.idhead").filter({ has: page.locator(".gauge-label", { hasText: /^Occupation/ }) });
+  expect(await cartes.count(), "au moins un logement observé").toBeGreaterThan(0);
+  for (const carte of await cartes.all()) {
+    const occ = carte.locator(".amount").filter({ hasText: /^Occupation/ }).locator(".amount-value");
+    const taux = Number(/(\d+(?:[.,]\d+)?)\s*%/.exec(await occ.innerText())?.[1].replace(",", "."));
+    expect(Number.isFinite(taux) && taux <= 100, "occupation d'un logement avec historique : un taux, jamais « inconnue »").toBe(true);
+  }
+  await expectNoHorizontalOverflow(page, "liste des logements");
+  await page.screenshot({ path: test.info().outputPath("logements-liste.png"), fullPage: true });
+  await test.info().attach("logements-liste", { path: test.info().outputPath("logements-liste.png"), contentType: "image/png" });
+  expect(errors).toEqual([]);
+});

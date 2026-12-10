@@ -21,7 +21,10 @@
     "e2e": "playwright test",
     "e2e:landing": "playwright test -c landing/playwright.config.ts",
     "fixtures:pricelabs": "tsx scripts/pricelabs-fixture.ts",
-    "fake:pricelabs": "tsx scripts/fake-pricelabs-server.ts"
+    "fake:pricelabs": "tsx scripts/fake-pricelabs-server.ts",
+    "charge:seed": "tsx scripts/charge/seed.ts",
+    "charge:run": "tsx scripts/charge/run.ts",
+    "charge:fumee": "tsx scripts/charge/run.ts --fumee"
   },
   "dependencies": {
     "drizzle-orm": "^0.45.4",
