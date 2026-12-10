@@ -110,8 +110,23 @@ services:
       - POSTGRES_PASSWORD=${SERVICE_PASSWORD_POSTGRES:-nuitsignal_local}
       # Nom de la base créée au premier démarrage.
       - POSTGRES_DB=nuitsignal
+      # Sauvegardes chiffrées (US-121, docs/sauvegardes.md) : clé de chiffrement, générée par Coolify (64 caractères). Sans elle, scripts/backup/backup.sh refuse de sauvegarder (jamais de copie en clair).
+      # À COPIER dès le premier déploiement dans un gestionnaire de mots de passe, hors du VPS : sans cette clé, les sauvegardes sont illisibles. Hors Coolify (docker compose local), vide = sauvegarde refusée.
+      - BACKUP_ENCRYPTION_KEY=${SERVICE_PASSWORD_64_BACKUPKEY:-}
+      # Dossier des sauvegardes dans le conteneur : le volume nuitsignal-backups ci-dessous. Ne pas le changer sans changer le volume.
+      - BACKUP_DIR=${BACKUP_DIR:-/backups}
+      # Nombre de sauvegardes quotidiennes conservées (défaut 7, 1 au minimum).
+      - BACKUP_KEEP_DAILY=${BACKUP_KEEP_DAILY:-7}
+      # Nombre de sauvegardes mensuelles conservées en plus, la plus ancienne de chaque mois (défaut 12 ; 0 = aucune).
+      - BACKUP_KEEP_MONTHLY=${BACKUP_KEEP_MONTHLY:-12}
+      # Test de restauration mensuel (verify-latest.sh) : âge maximal de la dernière sauvegarde, en heures (défaut 26 = RPO de 24 h + marge).
+      - BACKUP_MAX_AGE_HOURS=${BACKUP_MAX_AGE_HOURS:-26}
     volumes:
       - nuitsignal-db:/var/lib/postgresql/data
+      # Sauvegardes chiffrées (hors du volume de la base : une base corrompue n'emporte pas ses sauvegardes). À recopier hors du VPS, voir docs/sauvegardes.md.
+      - nuitsignal-backups:/backups
+      # Scripts de sauvegarde et de restauration du dépôt, en lecture seule ; lancés par la tâche planifiée Coolify (sh /backup/backup.sh).
+      - ./scripts/backup:/backup:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U nuitsignal -d nuitsignal"]
       interval: 5s
@@ -119,3 +134,4 @@ services:
       retries: 20
 volumes:
   nuitsignal-db:
+  nuitsignal-backups:

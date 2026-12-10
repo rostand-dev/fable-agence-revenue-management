@@ -21,7 +21,8 @@ env:
   NEXT_TELEMETRY_DISABLED: "1"
 
 jobs:
-  # Fichiers touchés par la PR : la landing n'est testée que si elle change (ou si la CI elle-même change). Sur main, tout tourne.
+  # Fichiers touchés par la PR : la landing n'est testée que si elle change (ou si la CI elle-même change), le test de restauration
+  # que si les scripts de sauvegarde, les migrations ou le schéma changent (ou la CI). Sur main, tout tourne.
   changements:
     name: Changements
     runs-on: ubuntu-latest
@@ -31,13 +32,14 @@ jobs:
       pull-requests: read # liste des fichiers de la PR
     outputs:
       landing: ${{ steps.diff.outputs.landing }}
+      sauvegardes: ${{ steps.diff.outputs.sauvegardes }}
     steps:
       - id: diff
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
-          if [ "${{ github.event_name }}" != "pull_request" ]; then echo "landing=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if [ "${{ github.event_name }}" != "pull_request" ]; then echo "landing=true" >> "$GITHUB_OUTPUT"; echo "sauvegardes=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           # Au-delà de 3 000 fichiers, l'API tronque la liste : on teste alors tout, par prudence.
           files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files" --paginate --jq '.[].filename')
           count=$(grep -c . <<<"$files" || true)
@@ -46,6 +48,12 @@ jobs:
           else
             echo "landing=false" >> "$GITHUB_OUTPUT"
             echo "Landing non modifiée : son job est ignoré." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ "$count" -ge 3000 ] || grep -qE '^(scripts/backup/|drizzle/|src/db/|docker-compose\.yml$|\.github/workflows/ci\.yml$|package(-lock)?\.json$)' <<<"$files"; then
+            echo "sauvegardes=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "sauvegardes=false" >> "$GITHUB_OUTPUT"
+            echo "Sauvegardes, migrations et schéma inchangés : le test de restauration est ignoré." >> "$GITHUB_STEP_SUMMARY"
           fi
 
   # Types TypeScript et tests purs (moteur, règles, cumul, correspondances d'intégrations, idempotence statique des migrations).
@@ -104,6 +112,59 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run test:db
+
+  # Test de restauration (US-121, Blueprint §16.5) : migrations sur une base jetable, jeu de données réaliste (seed de démonstration),
+  # sauvegarde chiffrée, restauration dans une base vierge, puis contrôles (comptages et empreintes identiques, migrations, déclencheurs
+  # d'ajout seul, RLS) et cas d'échec (mauvaise clé, fichier altéré, base cible non vide). Aucun secret : la clé de chiffrement est générée par le script.
+  sauvegarde-restauration:
+    name: Sauvegarde et restauration
+    needs: changements
+    # En cas de doute (job « Changements » en échec), le test tourne. Non exigé par la protection de main : à ajouter par la propriétaire.
+    if: ${{ !cancelled() && needs.changements.outputs.sauvegardes != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: nuitsignal_sauvegarde
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d nuitsignal_sauvegarde"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      # Connexion libpq utilisée par les scripts de sauvegarde (base jetable du service ci-dessus, valeurs propres à la CI).
+      PGHOST: localhost
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      # Base source : migrée puis alimentée par le seed de démonstration ; les bases restaurées en sont dérivées (_r1, _r2).
+      BACKUP_TEST_SOURCE_DB: nuitsignal_sauvegarde
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/nuitsignal_sauvegarde
+      # Clé de chiffrement des clés API : valeur factice, propre à la CI (aucune donnée réelle n'est stockée).
+      APP_SECRET: ci-sauvegarde-secret-0123456789abcdef
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Clients pg_dump et pg_restore en version 16 (celle du serveur) : un client plus ancien refuserait de lire une base 16.
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-16 openssl
+      - name: Syntaxe des scripts (sh)
+        run: for f in scripts/backup/*.sh; do sh -n "$f"; done
+      - name: Migrations et jeu de données
+        run: npx tsx scripts/backup/seed-test-data.ts
+      - name: Sauvegarde, restauration, contrôles et cas d'échec
+        run: sh scripts/backup/test-chaine.sh
 
   # Compilation de production de Next.js : détecte les erreurs que le typecheck seul ne voit pas.
   build:
