@@ -52,8 +52,8 @@ export const GLOSSARY: GlossaryEntry[] = [
     related: ["occupation", "revpar", "revenu-net"],
   },
   {
-    id: "revpar", term: "RevPAR / RevPAN", aka: ["Revenu net par nuit disponible"], category: "perf",
-    plain: "Le revenu moyen par nuit disponible, vendue ou non. C'est l'indicateur le plus honnête, parce qu'il combine le prix et le remplissage. RevPAR vient de l'hôtellerie (par chambre) ; « RevPAN » est le même calcul par nuit disponible.",
+    id: "revpar", term: "RevPAR / RevPAN", aka: ["Net RevPAN", "Revenu net par nuit disponible"], category: "perf",
+    plain: "Le revenu moyen par nuit disponible, vendue ou non. C'est l'indicateur le plus honnête, parce qu'il combine le prix et le remplissage. RevPAR vient de l'hôtellerie (par chambre) ; « RevPAN » est le même calcul par nuit disponible. Le Net RevPAN part du revenu net (après commissions et frais de paiement) ; pour un portefeuille, on divise le revenu net total par les nuits disponibles totales.",
     example: "Logement A : 120 € la nuit, occupé 55 % du temps, soit 66 € par nuit disponible. Logement B : 90 € la nuit, occupé 80 %, soit 72 €. B gagne davantage alors qu'il est moins cher.",
     seeIn: { label: "Bilan mensuel", href: "/bilan" },
     related: ["adr", "occupation", "revenu-net"],

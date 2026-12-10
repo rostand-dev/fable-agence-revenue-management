@@ -1,4 +1,6 @@
+import { addDays } from "@/lib/dates";
 import { monthlyKpis } from "@/lib/engine/metrics";
+import { computeKpi, monthPeriod, nightFactsFromResas, type KpiPeriod, type NetStatus } from "@/lib/metrics/kpi";
 import type { Resa } from "@/lib/engine/types";
 import { reinforcedNeeded, urgent, guarded, type InboxItem } from "@/lib/inbox";
 
@@ -52,3 +54,52 @@ export function portfolioOccupation(props: PropertyLite[], resas: (Resa & { prop
   }
   return { nights, available, rate: available > 0 ? nights / available : null, properties: n };
 }
+
+/** NO_HISTORY : aucun logement observé n'a de réservation lue (on ne sait rien, ce n'est pas « 0 € »). */
+export type PortfolioNetStatus = NetStatus | "NO_HISTORY";
+export type PropertyNet = { netCents: number | null; netRevpanCents: number | null; status: NetStatus };
+export type PortfolioNet = {
+  /** Période couverte : nuits du `from` inclus au `to` exclu (les mêmes mois que l'occupation). */
+  period: KpiPeriod;
+  status: PortfolioNetStatus;
+  /** Somme des revenus nets connus ; null si inconnu (aucune commission connue), sans nuit vendue ou sans historique. Partiel si status = PARTIAL. */
+  netCents: number | null;
+  /** Revenu net total ÷ nuits disponibles totales (jamais une moyenne de moyennes) ; null tant que le net n'est pas connu pour toutes les nuits vendues. */
+  netRevpanCents: number | null;
+  availableNights: number; soldNights: number;
+  /** Logements entrés dans le calcul (observés, avec historique) et, parmi eux, ceux dont le net est partiel ou inconnu. */
+  properties: number; incomplete: number;
+  byProperty: Record<string, PropertyNet>;
+};
+
+/**
+ * Revenu net et Net RevPAN du portefeuille sur les mois donnés (consécutifs), avec exactement les fonctions et règles de `metrics/kpi.ts` :
+ * `computeKpi` logement par logement sur toute la période, puis addition des centimes et des nuits disponibles (le Net RevPAN du portefeuille
+ * est le net total ÷ les nuits disponibles totales, jamais la moyenne des Net RevPAN). Mêmes logements que l'occupation : saisie en cours
+ * et logements sans aucune réservation lue exclus. Une commission inconnue exclut la nuit du net : le net du portefeuille est alors « partiel »
+ * et le Net RevPAN, qui serait sous-évalué, reste null.
+ */
+export function portfolioNet(props: PropertyLite[], resas: (Resa & { propertyId: string })[], months: string[]): PortfolioNet {
+  const period: KpiPeriod = { from: monthPeriod(months[0]).from, to: monthPeriod(months[months.length - 1]).to };
+  const byProperty: Record<string, PropertyNet> = {};
+  let net = 0, available = 0, sold = 0, soldWithNet = 0, n = 0, incomplete = 0;
+  for (const p of props) {
+    if (p.status === "ONBOARDING") continue;
+    const mine = resas.filter((r) => r.propertyId === p.id);
+    if (mine.length === 0) continue;
+    const { sold: nights, blocked } = nightFactsFromResas(mine);
+    const k = computeKpi(period, nights, blocked);
+    byProperty[p.id] = { netCents: k.netStatus === "NONE" ? null : k.netRoomCents, netRevpanCents: k.netRevpanCents, status: k.netStatus };
+    n++; available += k.availableNights; sold += k.soldNights; soldWithNet += k.netNights;
+    if (k.netRoomCents !== null) net += k.netRoomCents; // UNKNOWN : null, rien n'est ajouté ; NONE : vrai zéro
+    if (k.netStatus === "PARTIAL" || k.netStatus === "UNKNOWN") incomplete++;
+  }
+  const status: PortfolioNetStatus = n === 0 ? "NO_HISTORY" : sold === 0 ? "NONE" : soldWithNet === sold ? "COMPLETE" : soldWithNet === 0 ? "UNKNOWN" : "PARTIAL";
+  return {
+    period, status, properties: n, incomplete, availableNights: available, soldNights: sold, byProperty,
+    netCents: status === "COMPLETE" || status === "PARTIAL" ? net : null,
+    netRevpanCents: status === "COMPLETE" && available > 0 ? Math.round(net / available) : null,
+  };
+}
+/** Dernier jour inclus de la période (le `to` est exclu), pour l'affichage. */
+export const periodLastDay = (p: KpiPeriod) => addDays(p.to, -1);

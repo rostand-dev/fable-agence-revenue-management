@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { InboxItem } from "./inbox";
-import { portfolioOccupation, summarizePortfolio } from "./portfolio-summary";
+import { monthlyKpis } from "./engine/metrics";
+import { computeKpi, monthPeriod, nightFactsFromResas } from "./metrics/kpi";
+import { portfolioNet, portfolioOccupation, summarizePortfolio } from "./portfolio-summary";
 
 const cand = (verdict = "APPROVE") => [{ audit: { verdict }, risk: "LOW" }];
 const opp = (id: string, propertyId: string, o: Partial<InboxItem> = {}): InboxItem => ({ id, propertyId, playbook: "PB-01", status: "OPEN", veto: false, priority: 1, stayFrom: "2027-03-01", stayTo: "2027-03-05", impactCents: 0, candidates: cand(), selected: 0, ...o });
@@ -60,5 +62,62 @@ describe("cas supplémentaires du résumé", () => {
     const s = summarizePortfolio(P, [fini, autre], [], T);
     expect(s.urgent).toBe(0);
     expect(s.reinforced).toBe(0);
+  });
+});
+
+describe("portfolioNet : revenu net et Net RevPAN du portefeuille", () => {
+  // 100 € la nuit par défaut ; commission en centimes pour toute la réservation (null = inconnue)
+  const r = (propertyId: string, checkIn: string, checkOut: string, nights: number, commissionCents: number | null, o: { status?: string; gross?: number } = {}) =>
+    ({ propertyId, channel: "AIRBNB", checkIn, checkOut, nights, grossRoomCents: o.gross ?? 10000 * nights, commissionCents, paymentFeeCents: null, bookedAt: "2026-01-01", status: o.status ?? "CONFIRMED" });
+  const M = ["2026-03"];
+
+  it("Net RevPAN = net total ÷ nuits disponibles totales, pas la moyenne des Net RevPAN des logements", () => {
+    // a : 10 nuits, net 800 € sur 31 nuits disponibles ; b : 5 nuits à 200 €, net 900 €, 21 nuits bloquées donc 10 disponibles
+    const resas = [r("a", "2026-03-01", "2026-03-11", 10, 20000), r("b", "2026-03-01", "2026-03-06", 5, 10000, { gross: 100000 }), r("b", "2026-03-10", "2026-03-31", 21, null, { status: "BLOCKED", gross: 0 })];
+    const n = portfolioNet(P, resas, M);
+    expect(n).toMatchObject({ status: "COMPLETE", netCents: 80000 + 90000, availableNights: 31 + 10, properties: 2, incomplete: 0 });
+    expect(n.netRevpanCents).toBe(Math.round(170000 / 41));
+    const moyenne = Math.round((80000 / 31 + 90000 / 10) / 2);
+    expect(n.netRevpanCents).not.toBe(moyenne);
+  });
+  it("mêmes valeurs que les fonctions existantes : computeKpi par logement et monthlyKpis sur un seul mois", () => {
+    const resas = [r("a", "2026-03-01", "2026-03-11", 10, 20000), r("b", "2026-03-02", "2026-03-04", 2, 5000)];
+    const n = portfolioNet(P, resas, M);
+    const k = monthlyKpis(resas.filter((x) => x.propertyId === "a"), M)[0];
+    expect(n.byProperty.a.netCents).toBe(k.netCents);
+    expect(n.byProperty.a.netRevpanCents).toBe(k.netRevpanCents);
+    const { sold, blocked } = nightFactsFromResas(resas.filter((x) => x.propertyId === "b"));
+    expect(n.byProperty.b).toMatchObject({ netCents: computeKpi(monthPeriod("2026-03"), sold, blocked).netRoomCents, status: "COMPLETE" });
+  });
+  it("trois mois : la période affichée va du 1er du premier mois au dernier jour (exclu : lendemain) du dernier", () => {
+    const n = portfolioNet(P, [r("a", "2026-02-01", "2026-02-04", 3, 3000)], ["2026-01", "2026-02", "2026-03"]);
+    expect(n.period).toEqual({ from: "2026-01-01", to: "2026-04-01" });
+    expect(n.availableNights).toBe(31 + 28 + 31);
+    expect(n.netCents).toBe(27000);
+  });
+  it("commission inconnue sur une partie des nuits : net partiel (somme du connu), Net RevPAN inconnu, jamais complété par un zéro", () => {
+    const n = portfolioNet(P, [r("a", "2026-03-01", "2026-03-06", 5, 10000), r("b", "2026-03-01", "2026-03-06", 5, null)], M);
+    expect(n).toMatchObject({ status: "PARTIAL", netCents: 40000, incomplete: 1 });
+    expect(n.netRevpanCents).toBeNull();
+    expect(n.byProperty.b).toMatchObject({ netCents: null, netRevpanCents: null, status: "UNKNOWN" });
+  });
+  it("commission inconnue partout : net et Net RevPAN null (inconnu, pas 0 €)", () => {
+    const n = portfolioNet(P, [r("a", "2026-03-01", "2026-03-06", 5, null)], M);
+    expect(n).toMatchObject({ status: "UNKNOWN", netCents: null, netRevpanCents: null });
+  });
+  it("aucune réservation lue, ou seulement des logements en saisie : NO_HISTORY, tout à null", () => {
+    expect(portfolioNet(P, [], M)).toMatchObject({ status: "NO_HISTORY", netCents: null, netRevpanCents: null, properties: 0, availableNights: 0 });
+    expect(portfolioNet(P, [r("c", "2026-03-01", "2026-03-06", 5, 10000)], M).status).toBe("NO_HISTORY");
+  });
+  it("réservations lues mais aucune nuit vendue sur la période : « — » (NONE), pas un 0 € affiché ; le logement sans historique n'entre pas", () => {
+    const n = portfolioNet(P, [r("a", "2025-06-01", "2025-06-04", 3, 3000)], M);
+    expect(n).toMatchObject({ status: "NONE", netCents: null, netRevpanCents: null, properties: 1 });
+    expect(n.byProperty.a.netCents).toBeNull();
+    expect(n.byProperty.b).toBeUndefined();
+  });
+  it("un logement sans vente dans un portefeuille qui vend : ses nuits disponibles comptent au dénominateur (vrai zéro)", () => {
+    const n = portfolioNet(P, [r("a", "2026-03-01", "2026-03-11", 10, 20000), r("b", "2025-06-01", "2025-06-04", 3, 3000)], M);
+    expect(n.status).toBe("COMPLETE");
+    expect(n.netRevpanCents).toBe(Math.round(80000 / 62));
   });
 });
