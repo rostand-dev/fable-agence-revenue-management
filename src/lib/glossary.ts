@@ -317,8 +317,15 @@ export const GLOSSARY: GlossaryEntry[] = [
     related: ["prix-recommande", "superhote", "synchronisation"],
   },
   {
+    id: "logement-pilote", term: "Logement pilote", aka: ["Rapprochement sur relevés"], category: "canaux",
+    plain: "Un logement dont les réservations sont comparées, une à une, aux relevés Airbnb et Booking.com importés : c'est ce qui valide la qualité des données sur un échantillon. Seul un logement pilote doit être rapproché pour passer en actif. Les autres logements ne sont pas obligés de fournir leurs relevés : ils sont protégés par les contrôles automatiques de cohérence et affichés « Non vérifié sur relevés ». Vous pouvez toujours importer vos relevés pour les vérifier. Le réglage est posé par l'exploitant de la plateforme.",
+    example: "Un logement non pilote sans relevé s'active normalement ; sa fiche affiche « Non vérifié sur relevés : contrôles automatiques de cohérence uniquement » et liste les alertes éventuelles.",
+    seeIn: { label: "Validations avant activation", href: "/logements" },
+    related: ["controles-coherence", "reservation-directe"],
+  },
+  {
     id: "controles-coherence", term: "Contrôles de cohérence", aka: ["Alertes de cohérence"], category: "canaux",
-    plain: "Des vérifications automatiques sur vos réservations : une fiche « Direct » qui recouvre un séjour d'une plateforme, des nuits comptées deux fois, une réservation à 0 €, ou beaucoup de fiches « Direct » créées le même jour. Ce sont des conseils : ils n'empêchent pas d'activer le logement, ils signalent ce qui peut fausser vos indicateurs.",
+    plain: "Des vérifications automatiques sur vos réservations : une fiche « Direct » qui recouvre un séjour d'une plateforme, des nuits comptées deux fois, une réservation à 0 €, ou beaucoup de fiches « Direct » créées le même jour. Ce sont des conseils : ils n'empêchent pas d'activer le logement, ils signalent ce qui peut fausser vos indicateurs. Pour un logement qui n'est pas pilote, ils sont la seule protection : le logement est alors affiché « Non vérifié sur relevés ».",
     example: "Une fiche « Direct » saisie à la main sur les mêmes dates qu'un séjour Booking.com : la nuit risque d'être comptée deux fois, l'alerte vous invite à vérifier.",
     seeIn: { label: "Écarts de réservations", href: "/logements" },
     related: ["superhote", "reservation-directe", "synchronisation"],

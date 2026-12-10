@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { emptyEconomics } from "./engine/economics";
-import { floorFingerprint, floorsState, reconciliationState, shadowMinDays, shadowState } from "./activation-gates";
+import { floorFingerprint, floorsState, reconciliationState, withReconciliationRequirement, shadowMinDays, shadowState } from "./activation-gates";
 import type { EconomicModel } from "./engine/types";
 
 const econ = (over: Partial<EconomicModel> = {}): EconomicModel => ({ ...emptyEconomics(), cleaningFeeChargedCents: 5000, cleaningCostCents: 4000, linenCostCents: 1000, nightlyVariableCostCents: 500, hardContributionPerNightCents: 3000, strategyContributionPerNightCents: 4000, channels: { AIRBNB: { commissionPct: 15.5, paymentFeePct: 0 } } as never, ...over });
@@ -69,5 +69,16 @@ describe("rapprochement d'un échantillon", () => {
     expect(reconciliationState(row({ sampleSize: 10, maxGapPct: 1.1 })).status).toBe("GAP");
     expect(reconciliationState(row({ sampleSize: 10, maxGapPct: 1 })).status).toBe("OK");
     expect(reconciliationState(row({})).status).toBe("NONE");
+  });
+  it("logement non pilote : « aucun rapprochement » devient « non requis », distinct de « exigé mais absent »", () => {
+    const none = reconciliationState(null);
+    expect(withReconciliationRequirement(none, true).status).toBe("NONE");
+    expect(withReconciliationRequirement(none, false).status).toBe("NOT_REQUIRED");
+  });
+  it("logement non pilote : un rapprochement réellement fait garde son état", () => {
+    const row = (payload: object) => ({ payload, validatedByName: "Rosy", createdAt: "2026-11-20T10:00:00Z" });
+    for (const [p, status] of [[{ sampleSize: 9, maxGapPct: 0 }, "TOO_SMALL"], [{ sampleSize: 10, maxGapPct: 1.1 }, "GAP"], [{ sampleSize: 10, maxGapPct: 1 }, "OK"]] as const) {
+      expect(withReconciliationRequirement(reconciliationState(row(p)), false).status).toBe(status);
+    }
   });
 });

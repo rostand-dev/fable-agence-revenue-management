@@ -47,7 +47,7 @@ async function dataStates(f: Fiche): Promise<States> {
   const active = listings.filter((l) => l.status === "ACTIVE").length;
   const toReview = sourcesToReview(f);
   const done = quality?.items.filter((i) => i.ok).length ?? 0;
-  const validated = quality?.items.filter((i) => i.key === "floors" || i.key === "reconciliation") ?? [];
+  const validated = quality?.items.filter((i) => i.key === "floors" || (i.key === "reconciliation" && quality.reconciliationStatus !== "NOT_REQUIRED")) ?? []; // non pilote sans rapprochement : rien à valider de ce côté
   const ok = validated.filter((i) => i.ok).length;
   return {
     superhote: superhoteBadge(p.superhote, p.isDemo),

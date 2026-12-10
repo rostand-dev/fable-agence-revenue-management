@@ -37,7 +37,7 @@ test("Exploitant : classe un logement pilote puis le retire, l'API et le journal
   const bloc = page.getByTestId("pilot");
   await expect(bloc.getByRole("heading", { name: TITRE })).toBeVisible();
   await expect(page.getByTestId("pilot-state")).toContainText("non pilote");
-  await expect(bloc).toContainText("ne change pas encore la checklist de qualité");
+  await expect(bloc).toContainText("pour les autres, un simple conseil");
   await expectNoHorizontalOverflow(page, "validations : non pilote");
   await capture(page, "pilote-non-pilote");
 
@@ -50,7 +50,7 @@ test("Exploitant : classe un logement pilote puis le retire, l'API et le journal
   await expect(page.getByTestId("pilot-state")).toContainText("logement pilote");
   await expectNoHorizontalOverflow(page, "validations : pilote");
   await capture(page, "pilote-pilote");
-  // la checklist de qualité n'est pas encore touchée (lot 3)
+  // pilote : le rapprochement sur relevés est bloquant (lot 3) ; le détail du parcours est dans critere-pilote.spec.ts
   expect((await (await page.request.get(`/api/v1/properties/${id}/quality`)).json()).blockers).toContain("reconciliation");
 
   await bloc.getByRole("button", { name: "Retirer du pilote" }).click();

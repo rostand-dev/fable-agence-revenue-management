@@ -13,6 +13,7 @@ import type { QualityFix } from "@/lib/quality";
 import { PortfolioError } from "@/lib/services/portfolio";
 import { getQuality } from "@/lib/services/quality";
 import { RightsNotice } from "@/components/Rights";
+import { NotVerifiedBanner } from "@/components/NotVerifiedBanner";
 import { can } from "@/lib/rbac";
 
 export const metadata = { title: "Checklist de qualité" };
@@ -72,6 +73,7 @@ export default async function Qualite({ params }: { params: Promise<{ id: string
       </div>
       <RightsNotice need="property.manage" />
       <p data-testid="quality-status"><State role="neutre">{statusLabel}</State> <State role={q.canActivate ? "sain" : "violation"}>{q.canActivate ? "checklist satisfaite" : `${q.blockers.length} point${q.blockers.length > 1 ? "s" : ""} bloquant${q.blockers.length > 1 ? "s" : ""}`}</State></p>
+      {!q.reconciliationRequired && q.reconciliationStatus !== "OK" && !q.isDemo && <NotVerifiedBanner propertyId={id} items={q.items} status={q.reconciliationStatus} canImport={!q.isDemo} />}
       <section aria-labelledby="q-block">
         <h2 id="q-block">Points bloquants</h2>
         <ul role="list" className="stack" style={{ margin: 0, padding: 0 }}>{blocking.map(row)}</ul>

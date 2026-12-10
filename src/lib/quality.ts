@@ -40,6 +40,8 @@ export type QualityFacts = {
   shadow: ShadowState;
   floors: FloorsState;
   reconciliation: ReconciliationState;
+  /** Logement pilote (`properties.reconciliation_required`) : le rapprochement sur relevés est bloquant ; sinon c'est un conseil. */
+  reconciliationRequired: boolean;
   /** Résultat des contrôles de cohérence des réservations (`coherenceCheck`). */
   coherence: CoherenceReport;
 };
@@ -74,6 +76,7 @@ const frPct = (p: number | null) => String(p).replace(".", ",");
 const reconciliationDetail = (r: ReconciliationState) => {
   const n = r.sampleSize ?? 0;
   if (r.status === "OK") return `${n} réservations rapprochées, écart maximal ${frPct(r.maxGapPct)} % (${r.computed ? `calculé sur les relevés importés par ${r.by}` : `attesté par ${r.by}`} le ${frDate(r.at)}).`;
+  if (r.status === "NOT_REQUIRED") return "Non vérifié sur relevés : ce logement n'est pas un logement pilote, les contrôles automatiques de cohérence s'appliquent seuls. Importer ses relevés reste possible.";
   if (r.status === "TOO_SMALL") return `Échantillon trop petit : ${n} réservation${plural(n)}, au moins ${RECONCILIATION_MIN_SAMPLE} attendues.`;
   const missing = r.computed?.missing ?? [];
   if (r.status === "UNKNOWN" && missing.length) return `Relevé ${missing.map((m) => m.channel).join(" et ")} à importer : ${missing.map((m) => `${m.stays} séjour${plural(m.stays)} ${m.channel} terminé${plural(m.stays)} non vérifié${plural(m.stays)}`).join(", ")}.`;
@@ -116,7 +119,7 @@ export function evaluateQuality(f: QualityFacts): QualityReport {
     { key: "prices", label: "Prix de base et minimum cohérents", severity: "BLOCKING", ok: prices === null, fix: "pricelabs", detail: prices === null ? "Prix de base, minimum et maximum cohérents." : `Incohérence : ${prices}.` },
     { key: "shadow", label: f.shadow.minDays === 0 ? "Observation lancée" : `Observation d'au moins ${f.shadow.minDays} jour${f.shadow.minDays > 1 ? "s" : ""}`, severity: "BLOCKING", ok: f.shadow.status === "OK", fix: "validations", detail: shadowDetail(f.shadow) },
     { key: "floors", label: "Planchers validés", severity: "BLOCKING", ok: f.floors.status === "OK", fix: f.floors.status === "INCOMPLETE" ? "couts" : "validations", detail: floorsDetail(f.floors) },
-    { key: "reconciliation", label: "Réservations rapprochées (échantillon)", severity: "BLOCKING", ok: f.reconciliation.status === "OK", fix: "validations", detail: reconciliationDetail(f.reconciliation) },
+    { key: "reconciliation", label: f.reconciliationRequired ? "Réservations rapprochées (échantillon)" : "Réservations rapprochées sur relevés", severity: f.reconciliationRequired ? "BLOCKING" : "ADVISORY", ok: f.reconciliation.status === "OK", fix: "validations", detail: reconciliationDetail(f.reconciliation) },
     { key: "superhote", label: "SuperHote rattaché", severity: "ADVISORY", ok: f.superhoteLinked, fix: "superhote", detail: f.superhoteLinked ? "Réservations lues via SuperHote." : "Non rattaché : les réservations sont lues via PriceLabs, moins fiable." },
     { key: "provisional", label: "Valeurs économiques confirmées", severity: "ADVISORY", ok: f.provisionalCount === 0, fix: "couts", detail: f.provisionalCount === 0 ? "Aucune valeur provisoire." : `${f.provisionalCount} valeur${f.provisionalCount > 1 ? "s" : ""} provisoire${f.provisionalCount > 1 ? "s" : ""} à confirmer.` },
     ...(Object.keys(f.coherence) as CoherenceRule[]).map((rule): QualityItem => ({ key: COHERENCE_KEY[rule], label: COHERENCE_LABEL[rule], severity: "ADVISORY", ok: f.coherence[rule].count === 0, fix: "ecarts", detail: coherenceDetail(f.coherence[rule]), finding: f.coherence[rule] })),

@@ -15,6 +15,7 @@ import { getQuality } from "@/lib/services/quality";
 import { getStatements } from "@/lib/services/statements";
 import { getValidations } from "@/lib/services/validations";
 import { IfRight, RightsNotice } from "@/components/Rights";
+import { NotVerifiedBanner } from "@/components/NotVerifiedBanner";
 import { Statements } from "./_Statements";
 
 export const metadata = { title: "Validations avant activation" };
@@ -42,7 +43,7 @@ export default async function Validations({ params }: { params: Promise<{ id: st
       <p style={{ margin: "0 0 16px" }}><Link className="btn btn-ghost btn-sm" href={`/logements/${id}/qualite`}><Icon name="back" />Retour à la checklist</Link></p>
       <div className="page-head">
         <h1>Validations avant activation</h1>
-        {v.status === "ACTIVE" ? <p>Ce logement est actif. Si les coûts ou les commissions changent, les planchers sont à valider de nouveau ici ; le rapprochement et les relevés restent modifiables.</p> : <p>Trois conditions précèdent le passage à « Actif » : {minDays === 0 ? "l'observation lancée (aucun délai minimum configuré)" : `une observation d'au moins ${minDays} jour${minDays > 1 ? "s" : ""}`}, des planchers validés par une personne et un échantillon de réservations rapproché.</p>}
+        {v.status === "ACTIVE" ? <p>Ce logement est actif. Si les coûts ou les commissions changent, les planchers sont à valider de nouveau ici ; le rapprochement et les relevés restent modifiables.</p> : <p>Trois conditions précèdent le passage à « Actif » : {minDays === 0 ? "l'observation lancée (aucun délai minimum configuré)" : `une observation d'au moins ${minDays} jour${minDays > 1 ? "s" : ""}`}, des planchers validés par une personne et, pour un logement pilote, un échantillon de réservations rapproché.</p>}
       </div>
       <RightsNotice need="property.manage" />
       {!editable && <Banner role="tech" title={v.isDemo ? "Validations en lecture seule" : "Planchers pas encore validables"} style={{ marginBottom: 16 }}>{v.isDemo ? "Un logement de démonstration ne se valide pas." : "Les planchers se valident une fois l'observation lancée. Les relevés et les remboursements restent modifiables."}</Banner>}
@@ -87,13 +88,14 @@ export default async function Validations({ params }: { params: Promise<{ id: st
 
       <section aria-labelledby="va-reco" style={{ marginTop: 28 }}>
         <h2 id="va-reco">Rapprochement de réservations</h2>
-        <p data-testid="validation-reconciliation"><State role={frState(v.reconciliation.status === "OK")}>{v.reconciliation.status === "OK" ? "attesté" : v.reconciliation.status === "NONE" ? "non fait" : "insuffisant"}</State> {q.items.find((i) => i.key === "reconciliation")!.detail}</p>
+        <p data-testid="validation-reconciliation"><State role={v.reconciliation.status === "NOT_REQUIRED" ? "neutre" : frState(v.reconciliation.status === "OK")}>{v.reconciliation.status === "OK" ? "attesté" : v.reconciliation.status === "NOT_REQUIRED" ? "non exigé" : v.reconciliation.status === "NONE" ? "non fait" : "insuffisant"}</State> {q.items.find((i) => i.key === "reconciliation")!.detail}</p>
         {v.reconciliationDetail && <p className="section-note">Source : {v.reconciliationDetail.source}{v.reconciliationDetail.note ? ` · ${v.reconciliationDetail.note}` : ""}. Fait le {when(v.reconciliation.at)}.</p>}
+        {!v.reconciliationRequired && v.reconciliation.status !== "OK" && !v.isDemo && <NotVerifiedBanner propertyId={id} items={q.items} status={v.reconciliation.status} importHref="#releves-import" canImport={!v.isDemo} />}
         <p className="section-note">Le rapprochement est calculé à partir des relevés importés : il est attesté quand au moins {RECONCILIATION_MIN_SAMPLE} réservations sont comparées, toutes à ±{RECONCILIATION_MAX_GAP_PCT} %, sans réservation non comparable, et chaque plateforme (Airbnb, Booking.com) où le logement a des séjours terminés doit être comparée.</p>
         <div className="card" style={{ padding: 16, marginBottom: 16 }} role="group" aria-labelledby="va-pilot" data-testid="pilot">
           <h3 id="va-pilot" style={{ margin: "0 0 8px" }}>Logement pilote : rapprochement détaillé sur relevés exigé</h3>
           <p data-testid="pilot-state"><State role={v.reconciliationRequired ? "tech" : "neutre"}>{v.reconciliationRequired ? "logement pilote" : "non pilote"}</State> {v.reconciliationRequired ? "Le rapprochement détaillé sur relevés est exigé pour ce logement." : "Le rapprochement détaillé sur relevés n'est pas exigé par ce réglage."}</p>
-          <p className="section-note">Un logement pilote sert à valider la qualité des données sur un échantillon : son rapprochement séjour par séjour avec les relevés des plateformes est exigé. Pour les autres logements, des contrôles automatiques de cohérence suffiront. Ce réglage est enregistré et affiché ; il ne change pas encore la checklist de qualité.</p>
+          <p className="section-note">Un logement pilote sert à valider la qualité des données sur un échantillon : son rapprochement séjour par séjour avec les relevés des plateformes est exigé. Pour les autres logements, des contrôles automatiques de cohérence suffiront. Pour un logement pilote, le rapprochement est un point bloquant de la checklist ; pour les autres, un simple conseil.</p>
           {operator && !v.isDemo ? (
             <ActionForm action={setPilotAction} hidden={{ propertyId: id, pilot: v.reconciliationRequired ? "0" : "1" }}>
               <Submit icon={v.reconciliationRequired ? "cross" : "check"} pendingLabel="Enregistrement…" className="btn">{v.reconciliationRequired ? "Retirer du pilote" : "Classer comme logement pilote"}</Submit>

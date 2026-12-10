@@ -17,7 +17,7 @@ async function property(page: Page, info: TestInfo, source?: Parameters<typeof i
   const id = toRemove.property((await res.json()).id as string);
   const c = new Client({ connectionString: process.env.DATABASE_URL }); await c.connect();
   try {
-    await c.query("update properties set status = 'SHADOW', onboarding = $2::jsonb where id = $1", [id, JSON.stringify({ step: "verification", completedAt: new Date(Date.now() - 20 * 86_400_000).toISOString() })]);
+    await c.query("update properties set status = 'SHADOW', reconciliation_required = true, onboarding = $2::jsonb where id = $1", [id, JSON.stringify({ step: "verification", completedAt: new Date(Date.now() - 20 * 86_400_000).toISOString() })]);
     await insertSourceReservations(c, id, source);
   } finally { await c.end(); }
   return id;

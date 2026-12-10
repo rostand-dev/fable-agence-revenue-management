@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { calendarStateOf, evaluateQuality, pricesProblem, type QualityFacts } from "./quality";
 import { NO_COHERENCE_ALERT, type CoherenceReport } from "./reservations/coherence";
 
-const ok: QualityFacts = { identityOk: true, pricelabsLinked: true, calendar: { status: "OK", days: 90, at: new Date().toISOString() }, economicsMissing: 0, mappingStatus: "CONFIRMED", prices: { basePriceCents: 12000, minPriceCents: 8000, maxPriceCents: 20000 }, superhoteLinked: true, provisionalCount: 0, shadow: { status: "OK", days: 20, readyAt: null, minDays: 14 }, floors: { status: "OK", by: "Rosy", at: "2026-11-01T10:00:00Z" }, reconciliation: { status: "OK", sampleSize: 12, maxGapPct: 0.4, by: "Rosy", at: "2026-11-01T10:00:00Z" }, coherence: NO_COHERENCE_ALERT };
+const ok: QualityFacts = { reconciliationRequired: true, identityOk: true, pricelabsLinked: true, calendar: { status: "OK", days: 90, at: new Date().toISOString() }, economicsMissing: 0, mappingStatus: "CONFIRMED", prices: { basePriceCents: 12000, minPriceCents: 8000, maxPriceCents: 20000 }, superhoteLinked: true, provisionalCount: 0, shadow: { status: "OK", days: 20, readyAt: null, minDays: 14 }, floors: { status: "OK", by: "Rosy", at: "2026-11-01T10:00:00Z" }, reconciliation: { status: "OK", sampleSize: 12, maxGapPct: 0.4, by: "Rosy", at: "2026-11-01T10:00:00Z" }, coherence: NO_COHERENCE_ALERT };
 
 describe("checklist de qualité (US-024)", () => {
   it("dossier complet : activable, aucun avertissement", () => {
@@ -85,12 +85,44 @@ describe("contrôles de cohérence des réservations : conseils, jamais bloquant
       expect(item.finding?.lines, key).toHaveLength(1);
     }
   });
-  it("le critère bloquant de rapprochement n'est pas modifié", () => {
+  it("un logement pilote : le critère de rapprochement reste bloquant", () => {
     const r = evaluateQuality({ ...ok, reconciliation: { status: "NONE", sampleSize: null, maxGapPct: null, by: null, at: null }, coherence: finding("ZERO_AMOUNT", 1) });
     expect(r.blockers).toEqual(["reconciliation"]);
     expect(r.items.find((i) => i.key === "reconciliation")).toMatchObject({ severity: "BLOCKING", ok: false });
   });
   it("au singulier", () => {
     expect(evaluateQuality({ ...ok, coherence: finding("DIRECT_OVERLAP", 1) }).items.find((i) => i.key === "directOverlap")?.detail).toMatch(/^1 fiche « Direct » recouvre un séjour/);
+  });
+});
+
+describe("rapprochement sur relevés : bloquant pour un pilote, conseil sinon (US-054, lot 3)", () => {
+  const none = { status: "NONE", sampleSize: null, maxGapPct: null, by: null, at: null } as const;
+  const notRequired = { ...none, status: "NOT_REQUIRED" } as const;
+  const item = (r: ReturnType<typeof evaluateQuality>) => r.items.find((i) => i.key === "reconciliation")!;
+  it("pilote sans relevé : bloquant, activation refusée", () => {
+    const r = evaluateQuality({ ...ok, reconciliationRequired: true, reconciliation: none });
+    expect(r.canActivate).toBe(false);
+    expect(r.blockers).toEqual(["reconciliation"]);
+    expect(item(r)).toMatchObject({ severity: "BLOCKING", ok: false, label: "Réservations rapprochées (échantillon)" });
+  });
+  it("non pilote sans relevé : conseil « non vérifié », activation possible", () => {
+    const r = evaluateQuality({ ...ok, reconciliationRequired: false, reconciliation: notRequired });
+    expect(r.canActivate).toBe(true);
+    expect(r.blockers).toEqual([]);
+    expect(r.warnings).toEqual(["reconciliation"]);
+    expect(item(r)).toMatchObject({ severity: "ADVISORY", ok: false });
+    expect(item(r).detail).toMatch(/Non vérifié sur relevés/);
+  });
+  it("non pilote avec un relevé en écart : résultat affiché comme avant, mais jamais bloquant", () => {
+    const r = evaluateQuality({ ...ok, reconciliationRequired: false, reconciliation: { status: "GAP", sampleSize: 12, maxGapPct: 2.3, by: "Rosy", at: "2026-11-01T10:00:00Z" } });
+    expect(r.canActivate).toBe(true);
+    expect(item(r).detail).toMatch(/2,3|2\.3 %/);
+    const attested = evaluateQuality({ ...ok, reconciliationRequired: false, reconciliation: { status: "OK", sampleSize: 12, maxGapPct: 0.4, by: "Rosy", at: "2026-11-01T10:00:00Z" } });
+    expect(attested.warnings).toEqual([]);
+  });
+  it("les autres points bloquants restent bloquants pour un non pilote", () => {
+    const r = evaluateQuality({ ...ok, reconciliationRequired: false, reconciliation: notRequired, floors: { status: "NONE", by: null, at: null } });
+    expect(r.canActivate).toBe(false);
+    expect(r.blockers).toEqual(["floors"]);
   });
 });

@@ -74,7 +74,7 @@ export const properties = pgTable("properties", {
   bookingCollection: text("booking_collection"),
   /**
    * Logement pilote (US-054, lot 2) : le rapprochement détaillé sur relevés est exigé pour ce logement. Faux par défaut ; posé par l'exploitant de la
-   * plateforme seulement (adresses de LLM_ADMIN_EMAILS), jamais par migration. Stocké et affiché ; le critère de qualité « reconciliation » n'en dépend pas encore (lot 3).
+   * plateforme seulement (adresses de LLM_ADMIN_EMAILS), jamais par migration. Stocké et affiché ; le critère de qualité « reconciliation » en dépend : bloquant pour un pilote, conseil sinon (lot 3).
    */
   reconciliationRequired: boolean("reconciliation_required").notNull().default(false),
   profile: jsonb("profile").$type<Record<string, any>>().notNull().default({}),

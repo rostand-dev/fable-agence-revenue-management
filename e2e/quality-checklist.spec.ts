@@ -25,7 +25,7 @@ test("Checklist de qualité : activation bloquée tant que le mapping n'est pas 
   try {
     const pl = { apiKeyEnc: "x", listingId: "pl1", pms: "superhote", listingName: "Annonce", candidates: [{ id: "pl1", pms: "superhote", name: "Annonce", city: "Lille", bedrooms: 2 }], lastSync: { ok: true, at: new Date().toISOString(), days: 90 } };
     await insertSourceReservations(c, id);
-    await c.query("update properties set status = 'SHADOW', economics = $2::jsonb, strategy = $3::jsonb, pricelabs = $4::jsonb, onboarding = $5::jsonb where id = $1", [id, JSON.stringify(ECON), JSON.stringify({ basePriceCents: 12000, minPriceCents: 8000, maxPriceCents: 20000, minStay: 2 }), JSON.stringify(pl), JSON.stringify({ step: "verification", completedAt: new Date(Date.now() - 20 * 86_400_000).toISOString() })]);
+    await c.query("update properties set status = 'SHADOW', reconciliation_required = true, economics = $2::jsonb, strategy = $3::jsonb, pricelabs = $4::jsonb, onboarding = $5::jsonb where id = $1", [id, JSON.stringify(ECON), JSON.stringify({ basePriceCents: 12000, minPriceCents: 8000, maxPriceCents: 20000, minStay: 2 }), JSON.stringify(pl), JSON.stringify({ step: "verification", completedAt: new Date(Date.now() - 20 * 86_400_000).toISOString() })]);
   } finally { await c.end(); }
 
   // API : un seul point bloquant, pas activable ; l'activation est refusée

@@ -139,7 +139,7 @@ test("Logement réel : « À faire » mène aux écrans, « Gérer le logement �
     await expect(hub.locator(".hub-card")).toHaveCount(8);
     await expect(page.getByTestId("hub-card-mapping")).toContainText("Incomplet");
     await expect(page.getByTestId("hub-card-checklist")).toContainText(/\d+ sur \d+ vérifiés/);
-    await expect(page.getByTestId("hub-card-validations")).toContainText("0 sur 2 validées");
+    await expect(page.getByTestId("hub-card-validations")).toContainText("0 sur 1 validées");
     await expect(page.getByTestId("hub-card-pricelabs")).toContainText("PriceLabs non connecté");
     // sans comparaison ni annonce : aucun état inventé
     await expect(page.getByTestId("hub-card-ecarts").locator(".state")).toHaveCount(0);
