@@ -51,7 +51,6 @@ export const SANS_360 = [
   "seconde-lecture",
   "simulator",
   "strategy-builder",
-  "tableau-de-bord",
   "taches-arriere-plan",
   "taxe-sejour",
   "transitions",

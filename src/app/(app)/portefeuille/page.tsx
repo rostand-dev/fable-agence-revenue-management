@@ -2,17 +2,18 @@ import Link from "next/link";
 import { and, eq, inArray } from "drizzle-orm";
 import { Page } from "@/components/Page";
 import { PocketHome } from "@/components/PocketHome";
+import { Term } from "@/components/Term";
 import { Banner, Metric, State, Vq } from "@/components/ui";
 import { db, schema } from "@/db";
 import { requireUser } from "@/lib/auth";
-import { fmtDateTime, todayISO } from "@/lib/dates";
+import { fmtDate, fmtDateTime, todayISO } from "@/lib/dates";
 import { lastMonths } from "@/lib/engine/metrics";
 import { STATE_LABEL, type ActionState } from "@/lib/engine/stateMachine";
 import { PROVIDER_INFO, providerStatus, type ProviderStatus } from "@/lib/integrations/capabilities";
 import { PROPERTY_STATUS as STATUS } from "@/lib/labels";
-import { pct } from "@/lib/format";
+import { euro, pct } from "@/lib/format";
 import { lastReview, listOpportunities, listProperties } from "@/lib/queries";
-import { portfolioOccupation, summarizePortfolio } from "@/lib/portfolio-summary";
+import { groupByProperty, periodLastDay, portfolioNet, portfolioOccupation, summarizePortfolio } from "@/lib/portfolio-summary";
 import { loadProviderFacts } from "@/lib/services/capabilities";
 import { openAlertCount } from "@/lib/services/execution-alerts";
 import { ingestionErrorCount } from "@/lib/services/ingestion-errors";
@@ -47,7 +48,13 @@ export default async function Portefeuille() {
   const codes = new Map((waiting.length ? await db.select({ id: schema.opportunities.id, code: schema.opportunities.code }).from(schema.opportunities).where(and(eq(schema.opportunities.tenantId, user.tenantId), inArray(schema.opportunities.id, waiting.map((a) => a.opportunityId)))) : []).map((o) => [o.id, o.code]));
   // occupation des trois derniers mois complets, tous logements observés confondus
   const months = lastMonths(today, 3);
-  const occ = portfolioOccupation(props, resas as never, months);
+  const resasByProperty = groupByProperty(resas as never); // un seul regroupement pour l'occupation et le net
+  const occ = portfolioOccupation(props, resasByProperty, months);
+  // revenu net et Net RevPAN sur exactement les mêmes mois et les mêmes logements que l'occupation (fonctions de metrics/kpi.ts)
+  const net = portfolioNet(props, resasByProperty, months);
+  const periode = `du ${fmtDate(net.period.from)} au ${fmtDate(periodLastDay(net.period))}`;
+  const dash = <Vq>—</Vq>;
+  const netWhy = net.status === "NO_HISTORY" ? "Aucun historique de réservations lu" : net.status === "NONE" ? "Aucune nuit vendue sur la période" : net.status === "UNKNOWN" ? "Commission inconnue sur toutes les nuits vendues" : "";
   const capped = opps.length >= 200; // listOpportunities plafonne à 200 dossiers
   const kill = (["superhote", "pricelabs"] as const).some((p) => facts[p].killSwitch);
 
@@ -106,12 +113,19 @@ export default async function Portefeuille() {
 
       <section className="section" aria-labelledby="pf-logements">
         <h2 id="pf-logements">Logements</h2>
-        <p className="section-note">Classés : veto d'abord, puis urgence, puis nombre de situations ouvertes.</p>
+        <p className="section-note">Classés : veto d'abord, puis urgence, puis nombre de situations ouvertes. Revenu net : {periode}. « — » : inconnu (pas d'historique, aucune nuit vendue ou commission inconnue).</p>
         <div className="table-wrap"><table className="econ" data-testid="pf-logements">
-          <thead><tr><th scope="col">Logement</th><th scope="col">État</th><th scope="col" className="num">Ouvertes</th><th scope="col" className="num">Veto</th><th scope="col" className="num">Urgentes</th></tr></thead>
+          <thead><tr><th scope="col">Logement</th><th scope="col">État</th><th scope="col" className="num">Ouvertes</th><th scope="col" className="num">Veto</th><th scope="col" className="num">Urgentes</th><th scope="col" className="num">Revenu net · 3 mois</th></tr></thead>
           <tbody>{s.rows.map((r) => { const [label] = STATUS[r.status] ?? STATUS.ONBOARDING; return (
             <tr key={r.id}><th scope="row"><Link href={`/logements/${r.id}`}>{r.name}</Link>{r.isDemo && <span className="src">démonstration</span>}</th><td>{label}</td>
-              <td className="num">{r.open > 0 ? <Link href={`/?p=${r.id}`}>{r.open}</Link> : 0}</td><td className="num">{r.vetoes > 0 ? <Link href={`/?p=${r.id}&u=veto`}>{r.vetoes}</Link> : 0}</td><td className="num">{r.urgent > 0 ? <Link href={`/?p=${r.id}&u=urgent`}>{r.urgent}</Link> : 0}</td></tr>
+              <td className="num">{r.open > 0 ? <Link href={`/?p=${r.id}`}>{r.open}</Link> : 0}</td><td className="num">{r.vetoes > 0 ? <Link href={`/?p=${r.id}&u=veto`}>{r.vetoes}</Link> : 0}</td><td className="num">{r.urgent > 0 ? <Link href={`/?p=${r.id}&u=urgent`}>{r.urgent}</Link> : 0}</td>
+              <td className="num" data-testid="pf-net">{(() => {
+                const n = net.byProperty[r.id];
+                if (n?.netCents != null) return <>{euro(n.netCents)}{n.status === "PARTIAL" && <span className="muted"> · partiel</span>}</>;
+                // motif court en texte visible (lisible au toucher et au lecteur d'écran), jamais dans un simple title
+                const why = r.status === "ONBOARDING" ? "Logement en saisie : non observé" : !n ? "Aucun historique lu" : n.status === "NONE" ? "Aucune nuit vendue" : "Commission inconnue";
+                return <><span role="img" aria-label="Revenu net inconnu"><Vq>—</Vq></span><small className="muted" data-testid="pf-net-why" style={{ display: "block" }}>{why}</small></>;
+              })()}</td></tr>
           ); })}</tbody></table></div>
       </section>
 
@@ -119,8 +133,12 @@ export default async function Portefeuille() {
         <h2 id="pf-kpi">Performance récente</h2>
         <div className="synth synth-fit" data-testid="pf-kpi">
           <Metric label="Occupation · 3 derniers mois" value={occ.rate !== null ? pct(occ.rate) : <Vq>inconnue</Vq>} source={occ.rate !== null ? `${occ.nights} nuits vendues sur ${occ.available} disponibles · ${occ.properties} logement${occ.properties > 1 ? "s" : ""} avec historique` : "Aucun historique de réservations lu"} />
+          <Metric label={<><Term id="revenu-net">Revenu net</Term> · 3 derniers mois</>} value={net.netCents !== null ? <>{euro(net.netCents)}{net.status === "PARTIAL" && <span className="muted"> · partiel</span>}</> : dash}
+            source={net.netCents !== null ? `${periode} · ${net.properties} logement${net.properties > 1 ? "s" : ""}${net.status === "PARTIAL" ? ` · commission inconnue sur certaines nuits vendues (${net.incomplete} logement${net.incomplete > 1 ? "s" : ""}), net sous-évalué` : ""}` : `${periode} · ${netWhy}`} />
+          <Metric label={<><Term id="revpar">Net RevPAN</Term> · 3 derniers mois</>} value={net.netRevpanCents !== null ? euro(net.netRevpanCents) : dash}
+            source={net.netRevpanCents !== null ? `${periode} · revenu net total ÷ ${net.availableNights} nuits disponibles` : `${periode} · ${net.status === "PARTIAL" ? "Inconnu tant que le net n'est pas connu pour toutes les nuits vendues" : netWhy}`} />
         </div>
-        <p className="foot">Le détail par logement, le revenu net et sa tendance sont dans chaque fiche logement. <Link href="/bilan">Bilan mensuel</Link> · <Link href="/rapports">Rapports mensuels</Link></p>
+        <p className="foot">Période : {periode}, les trois derniers mois complets, la même pour l'occupation, le revenu net et le Net RevPAN. Revenu net = hébergement après remises, moins commissions et frais de paiement, hors ménage et taxes de séjour ; Net RevPAN = revenu net total ÷ nuits disponibles totales. Le détail par logement et la tendance sont dans chaque fiche logement. <Link href="/bilan">Bilan mensuel</Link> · <Link href="/rapports">Rapports mensuels</Link></p>
       </section>
 
       <section className="section" aria-labelledby="pf-integr">

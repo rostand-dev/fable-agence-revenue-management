@@ -583,9 +583,9 @@ Brut ÷ nuits disponibles (nuits de la période moins les nuits bloquées par le
 
 ### Revenu net d'hébergement (période)
 
-`kpi.net` · MonthKpi.netCents · Kpi.netRoomCents (metrics/kpi.ts)
+`kpi.net` · MonthKpi.netCents · Kpi.netRoomCents (metrics/kpi.ts) · PortfolioNet.netCents · PropertyNet.netCents (portfolio-summary.ts)
 
-Brut − commissions − frais de paiement, par nuit de séjour, sur les nuits dont la commission est connue.
+Brut − commissions − frais de paiement, par nuit de séjour, sur les nuits dont la commission est connue. Portefeuille (`PortfolioNet.netCents`) : somme des nets connus des logements observés sur les trois derniers mois complets.
 
 Signe : Négatif si les retenues dépassent le brut (brut plancher à 0).
 
@@ -596,9 +596,9 @@ Signe : Négatif si les retenues dépassent le brut (brut plancher à 0).
 
 ### Net ADR et Net RevPAN
 
-`kpi.net_adr` · MonthKpi.netAdrCents · netRevpanCents · Kpi.netAdrCents · netRevpanCents (metrics/kpi.ts)
+`kpi.net_adr` · MonthKpi.netAdrCents · netRevpanCents · Kpi.netAdrCents · netRevpanCents (metrics/kpi.ts) · PortfolioNet.netRevpanCents · PropertyNet.netRevpanCents (portfolio-summary.ts)
 
-Net ADR = net ÷ nuits vendues dont la commission est connue (null sans nuit connue) ; Net RevPAN = net ÷ nuits disponibles.
+Net ADR = net ÷ nuits vendues dont la commission est connue (null sans nuit connue) ; Net RevPAN = net ÷ nuits disponibles. Portefeuille (`PortfolioNet.netRevpanCents`) : net total ÷ nuits disponibles totales de tous les logements observés, jamais la moyenne des Net RevPAN des logements.
 
 `null` = inconnu.
 
