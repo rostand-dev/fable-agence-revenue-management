@@ -22,7 +22,7 @@ env:
 
 jobs:
   # Fichiers touchés par la PR : la landing n'est testée que si elle change (ou si la CI elle-même change), le test de restauration
-  # que si les scripts de sauvegarde, les migrations ou le schéma changent (ou la CI). Sur main, tout tourne.
+  # que si les scripts de sauvegarde, les migrations, le schéma ou le code (src/ : le seed de test importe des services) changent (ou la CI). Sur main, tout tourne.
   changements:
     name: Changements
     runs-on: ubuntu-latest
@@ -49,11 +49,11 @@ jobs:
             echo "landing=false" >> "$GITHUB_OUTPUT"
             echo "Landing non modifiée : son job est ignoré." >> "$GITHUB_STEP_SUMMARY"
           fi
-          if [ "$count" -ge 3000 ] || grep -qE '^(scripts/backup/|drizzle/|src/db/|docker-compose\.yml$|\.github/workflows/ci\.yml$|package(-lock)?\.json$)' <<<"$files"; then
+          if [ "$count" -ge 3000 ] || grep -qE '^(scripts/backup/|drizzle/|drizzle\.config\.ts$|src/|docker-compose\.yml$|\.github/workflows/ci\.yml$|package(-lock)?\.json$)' <<<"$files"; then
             echo "sauvegardes=true" >> "$GITHUB_OUTPUT"
           else
             echo "sauvegardes=false" >> "$GITHUB_OUTPUT"
-            echo "Sauvegardes, migrations et schéma inchangés : le test de restauration est ignoré." >> "$GITHUB_STEP_SUMMARY"
+            echo "Sauvegardes, migrations, code (src/) et schéma inchangés : le test de restauration est ignoré." >> "$GITHUB_STEP_SUMMARY"
           fi
 
   # Types TypeScript et tests purs (moteur, règles, cumul, correspondances d'intégrations, idempotence statique des migrations).
@@ -158,9 +158,14 @@ jobs:
           cache: npm
       - run: npm ci
       # Clients pg_dump et pg_restore en version 16 (celle du serveur) : un client plus ancien refuserait de lire une base 16.
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-16 openssl
+      # gnupg (chiffrement des sauvegardes) est déjà présent sur ubuntu-latest ; l'installer explicitement rend la dépendance visible et le job indépendant de l'image.
+      # Aucune sortie masquée : une erreur d'installation doit apparaître dans le journal. shellcheck est lui aussi fourni par l'image, installé par précaution.
+      - run: sudo apt-get update && sudo apt-get install -y postgresql-client-16 gnupg shellcheck
       - name: Syntaxe des scripts (sh)
         run: for f in scripts/backup/*.sh; do sh -n "$f"; done
+      # SC2010 (ls | grep) n'est pas désactivé : le code utilise des globs (list_backups) et ne doit plus la déclencher.
+      - name: Analyse statique des scripts (shellcheck)
+        run: shellcheck -s sh -x scripts/backup/*.sh
       - name: Migrations et jeu de données
         run: npx tsx scripts/backup/seed-test-data.ts
       - name: Sauvegarde, restauration, contrôles et cas d'échec

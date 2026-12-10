@@ -1,11 +1,13 @@
 #!/bin/sh
 # NuitSignal : test de restauration mensuel (US-121) : prend la sauvegarde la plus récente de BACKUP_DIR, vérifie qu'elle est assez fraîche
 # (RPO 24 h), la restaure dans une base jetable « nuitsignal_verification » avec tous les contrôles d'intégrité, puis supprime cette base.
-# À planifier une fois par mois (Coolify : Scheduled Tasks) ; code de sortie non nul au moindre problème. Ne touche jamais à la base en service.
+# À planifier une fois par mois (Coolify : Scheduled Tasks, avec un délai d'exécution supérieur à la durée du test : docs/sauvegardes.md) ; code de sortie non nul au moindre problème.
+# Ne touche jamais à la base en service. --strict-counts est fiable : backup.sh prend le manifeste et le dump dans le même instantané de la base.
 # Variables : BACKUP_ENCRYPTION_KEY, BACKUP_DIR (défaut /backups), BACKUP_MAX_AGE_HOURS (âge maximal de la dernière sauvegarde, défaut 26),
 # connexion libpq (PGHOST, PGUSER, PGPASSWORD ; POSTGRES_* en repli).
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=lib.sh source-path=SCRIPTDIR
 . "$here/lib.sh"
 require_key
 BACKUP_DIR=${BACKUP_DIR:-/backups}
@@ -13,7 +15,7 @@ MAX_AGE=${BACKUP_MAX_AGE_HOURS:-26}
 require_uint BACKUP_MAX_AGE_HOURS "$MAX_AGE"
 pg_defaults
 VERIF_DB=nuitsignal_verification
-latest=$(ls -1 "$BACKUP_DIR" 2>/dev/null | grep -E "$BACKUP_NAME_RE" | sort | tail -n 1 || true)
+latest=$(list_backups "$BACKUP_DIR" | tail -n 1)
 [ -n "$latest" ] || die "Aucune sauvegarde dans $BACKUP_DIR."
 f="$BACKUP_DIR/$latest"
 if [ -n "$(find "$f" -mmin +$((MAX_AGE * 60)))" ]; then

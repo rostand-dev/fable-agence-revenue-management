@@ -5,6 +5,7 @@
 # Code de sortie non nul si une table diffère ou manque. Coûteux sur une grosse base (lit chaque table en entier).
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=lib.sh source-path=SCRIPTDIR
 . "$here/lib.sh"
 [ $# -eq 2 ] || die "Usage : compare-databases.sh BASE_SOURCE BASE_RESTAUREE"
 pg_defaults

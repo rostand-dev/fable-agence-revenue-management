@@ -1,27 +1,30 @@
 #!/bin/sh
 # NuitSignal : restauration d'une sauvegarde chiffrée dans une base cible, puis contrôles d'intégrité (US-121, Blueprint §16.5 : RTO 8 h).
 #
-# Usage : restore.sh [--force] [--strict-counts] [--migrations-dir DOSSIER] --target-db NOM FICHIER.dump.enc
+# Usage : restore.sh [--force [--i-know-this-is-production]] [--strict-counts] [--migrations-dir DOSSIER] --target-db NOM FICHIER.dump.enc
 #   --target-db NOM          base cible (obligatoire, jamais déduite : on ne restaure pas « par défaut » sur la base en service). Créée si absente.
 #   --force                  autorise à écraser une base cible non vide (schémas public et drizzle supprimés avant restauration).
+#   --i-know-this-is-production  nécessaire EN PLUS pour viser la base en service (POSTGRES_DB ou PGDATABASE) : sans lui, refus même avec --force.
 #   --strict-counts          un comptage par table différent du manifeste fait échouer (sinon simple avertissement : la base
 #                            a pu recevoir des écritures entre le manifeste et l'export).
 #   --migrations-dir DOSSIER dossier drizzle/ du code déployé : le niveau de migrations restauré doit égaler son journal (meta/_journal.json).
 # Variables : BACKUP_ENCRYPTION_KEY (obligatoire) ; PGHOST, PGPORT, PGUSER, PGPASSWORD (connexion, POSTGRES_* en repli) ;
 #   RESTORE_ADMIN_DB (base de maintenance pour créer la cible, défaut postgres).
-# Étapes : somme SHA-256 -> déchiffrement et lecture du sommaire -> cible vide ? -> pg_restore -> contrôles. Code de sortie non nul si une étape ou un contrôle échoue.
+# Étapes : somme SHA-256 -> chiffrement attendu (fichier et manifeste) -> déchiffrement authentifié du fichier entier et lecture du sommaire -> cible vide ? -> pg_restore (statut du déchiffrement contrôlé) -> contrôles. Code de sortie non nul si une étape ou un contrôle échoue.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=lib.sh source-path=SCRIPTDIR
 . "$here/lib.sh"
 
-FORCE=0; STRICT=0; TARGET=""; FILE=""; MIGDIR=""
+FORCE=0; PROD_OK=0; STRICT=0; TARGET=""; FILE=""; MIGDIR=""
 while [ $# -gt 0 ]; do
   case $1 in
     --force) FORCE=1;;
+    --i-know-this-is-production) PROD_OK=1;;
     --strict-counts) STRICT=1;;
     --target-db) [ $# -ge 2 ] || die "--target-db demande un nom de base."; TARGET=$2; shift;;
     --migrations-dir) [ $# -ge 2 ] || die "--migrations-dir demande un dossier."; MIGDIR=$2; shift;;
-    -h|--help) sed -n '2,14p' "$0"; exit 0;;
+    -h|--help) sed -n '2,16p' "$0"; exit 0;;
     -*) die "Option inconnue : $1";;
     *) [ -z "$FILE" ] || die "Un seul fichier de sauvegarde attendu."; FILE=$1;;
   esac
@@ -33,14 +36,24 @@ case $TARGET in ''|*[!A-Za-z0-9_]*) die "Nom de base cible invalide (lettres, ch
 [ -f "$FILE" ] || die "Fichier introuvable : $FILE"
 
 require_key
-ensure_openssl
-require_tools pg_restore psql sha256sum md5sum
 pg_defaults
+# La base en service (POSTGRES_DB, ou PGDATABASE : pg_defaults la déduit de POSTGRES_DB) n'est jamais une cible par défaut, même avec --force.
+for _live in "${POSTGRES_DB:-}" "${PGDATABASE:-}"; do
+  if [ -n "$_live" ] && [ "$TARGET" = "$_live" ] && [ "$PROD_OK" != 1 ]; then
+    die "La cible « $TARGET » est la base en service (POSTGRES_DB/PGDATABASE) : refus, même avec --force. Restaurer dans une base neuve (--target-db ${TARGET}_restauree) ou, en connaissance de cause, ajouter --i-know-this-is-production."
+  fi
+done
+[ "$PROD_OK" != 1 ] || warn "--i-know-this-is-production : la base visée peut être celle en service."
+require_tools pg_restore psql sha256sum md5sum
+ensure_gpg
 ADMIN_DB=${RESTORE_ADMIN_DB:-postgres}
 start=$(date +%s)
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+cleanup() { gpg_cleanup; rm -rf "$work"; }
+trap cleanup EXIT
+trap 'exit 1' INT TERM HUP
 FAILS=0
+WIPED=0
 ok() { info "  OK      $*"; }
 ko() { log ECHEC "  $*" >&2; FAILS=$((FAILS + 1)); }
 
@@ -53,13 +66,21 @@ actual=$(sha256sum "$FILE" | cut -d' ' -f1)
 [ "$expected" = "$actual" ] || die "Somme SHA-256 différente (attendue $expected, calculée $actual) : fichier altéré ou incomplet, restauration refusée."
 info "Somme SHA-256 vérifiée ($actual)."
 
-# 2. Déchiffrement et lecture du sommaire : une mauvaise clé est détectée ici, avant de toucher à la base.
-if ! check_encrypted_dump "$FILE" "$work/toc" "$work/toc.err"; then
-  die "Déchiffrement ou lecture impossible (mauvaise clé BACKUP_ENCRYPTION_KEY ou fichier illisible) : $(head -c 300 "$work/toc.err")"
-fi
-info "Déchiffrement réussi, $(grep -c 'TABLE DATA' "$work/toc" || true) tables dans la sauvegarde."
+# 2. Chiffrement attendu, puis déchiffrement authentifié du fichier ENTIER et lecture du sommaire : une mauvaise clé ou un fichier modifié (même avec une
+# somme recalculée) est détecté ici, avant de toucher à la base. gpg ne vérifie l'intégrité qu'à la fin du flux : ce contrôle doit précéder pg_restore.
 manifest="$base.manifest"
-if [ -f "$manifest" ]; then info "Manifeste trouvé : $manifest"; else warn "Manifeste absent ($manifest) : les comparaisons avec l'état sauvegardé sont sautées."; fi
+check_cipher_file "$FILE" || die "Le fichier n'est pas une sauvegarde gpg AES-256 à intégrité protégée (ancien format openssl, ou fichier étranger) : restauration refusée."
+if [ -f "$manifest" ]; then
+  info "Manifeste trouvé : $manifest"
+  check_cipher_manifest "$manifest" "$work" || die "Le manifeste décrit un chiffrement différent de celui attendu ($(tr '\n' ' ' < "$work/cipher.found" | head -c 200)) : restauration refusée."
+  info "Chiffrement conforme au manifeste ($BACKUP_CIPHER, $BACKUP_CIPHER_ALGO, S2K $BACKUP_S2K_DIGEST x $BACKUP_S2K_COUNT, intégrité MDC)."
+else
+  warn "Manifeste absent ($manifest) : les comparaisons avec l'état sauvegardé sont sautées."
+fi
+if ! check_encrypted_dump "$FILE" "$work/toc" "$work/toc.err"; then
+  die "Déchiffrement ou lecture impossible (mauvaise clé BACKUP_ENCRYPTION_KEY, fichier modifié ou illisible) : $(head -c 300 "$work/toc.err")"
+fi
+info "Déchiffrement authentifié réussi, $(grep -c 'TABLE DATA' "$work/toc" || true) tables dans la sauvegarde."
 
 # 3. Base cible : créée si absente ; refus si elle n'est pas vide, sauf --force.
 exists=$(psqlq -d "$ADMIN_DB" -c "select count(*) from pg_database where datname = '$TARGET'") || die "Connexion au serveur impossible (PGHOST/PGUSER/PGPASSWORD ?)."
@@ -71,7 +92,8 @@ else
   if [ "$objects" -gt 0 ]; then
     [ "$FORCE" = 1 ] || die "La base $TARGET n'est pas vide ($objects objets) : restauration refusée. Choisir une base neuve, ou relancer avec --force pour l'écraser."
     warn "--force : la base $TARGET est vidée (schémas public et drizzle supprimés) avant restauration."
-    psqlq -d "$TARGET" -c 'set client_min_messages = warning; drop schema if exists public cascade; drop schema if exists drizzle cascade; create schema public;' || die "Vidage de $TARGET impossible."
+    WIPED=1
+    psqlq -d "$TARGET" -c 'set client_min_messages = warning; drop schema if exists public cascade; drop schema if exists drizzle cascade; create schema public;' || die "Vidage de $TARGET impossible (la base peut être partiellement vidée)."
   fi
 fi
 
@@ -79,9 +101,24 @@ fi
 psqlq -d "$ADMIN_DB" -c "do \$\$ begin if not exists (select from pg_roles where rolname = 'nuitsignal_app') then create role nuitsignal_app nologin nosuperuser nobypassrls; end if; exception when insufficient_privilege then raise notice 'nuitsignal_app non créé (CREATEROLE manquant)'; end \$\$" || warn "Rôle nuitsignal_app non vérifié."
 
 # 4. Restauration : en une transaction, arrêt à la première erreur (tout ou rien). Propriétaires non repris : la base cible appartient à l'utilisateur courant.
+# Les statuts de gpg ET de pg_restore passent par des fichiers (le « | » ne transmet que le dernier). Le fichier a déjà été authentifié en entier à l'étape 2 ;
+# un échec de gpg ici signifie qu'il a changé entre-temps : pg_restore a pu valider des données non authentifiées, la cible est donc vidée.
 info "Restauration dans $TARGET..."
-if ! ( rc=0; decrypt_stream < "$FILE" | pg_restore --dbname="$TARGET" --no-owner --exit-on-error --single-transaction || rc=$?; echo "$rc" > "$work/restore.status"; exit 0 ); then die "Restauration en échec."; fi
-[ "$(cat "$work/restore.status" 2>/dev/null || echo 1)" = 0 ] || die "pg_restore a échoué (code $(cat "$work/restore.status" 2>/dev/null || echo inconnu)) : la base $TARGET est restée vide ou inchangée (transaction annulée)."
+wipe_target() { psqlq -d "$TARGET" -c 'set client_min_messages = warning; drop schema if exists public cascade; drop schema if exists drizzle cascade; create schema public;' || warn "Vidage de $TARGET impossible : la supprimer à la main."; }
+if ! ( rc=0; decrypt_stream < "$FILE" 2> "$work/decrypt.err" || rc=$?; echo "$rc" > "$work/decrypt.status"; exit 0 ) \
+  | ( rc=0; pg_restore --dbname="$TARGET" --no-owner --exit-on-error --single-transaction || rc=$?; echo "$rc" > "$work/restore.status"; exit 0 ); then
+  die "Restauration en échec."
+fi
+if [ "$(cat "$work/decrypt.status" 2>/dev/null || echo 1)" != 0 ]; then
+  wipe_target
+  die "Le déchiffrement a échoué pendant la restauration (code $(cat "$work/decrypt.status" 2>/dev/null || echo inconnu)) : fichier modifié depuis le contrôle ? $(head -c 300 "$work/decrypt.err") La base $TARGET a été vidée par précaution : ne rien mettre en service."
+fi
+if [ "$(cat "$work/restore.status" 2>/dev/null || echo 1)" != 0 ]; then
+  if [ "$WIPED" = 1 ]; then
+    die "pg_restore a échoué (code $(cat "$work/restore.status" 2>/dev/null || echo inconnu)) : la base $TARGET a été VIDÉE par --force avant la restauration et ne contient plus rien (la transaction de restauration a été annulée) : l'ancien contenu est perdu, relancer la restauration."
+  fi
+  die "pg_restore a échoué (code $(cat "$work/restore.status" 2>/dev/null || echo inconnu)) : la base $TARGET est vide (transaction annulée)."
+fi
 psqlq -d "$TARGET" -c 'analyze' >/dev/null 2>&1 || true
 info "Restauration terminée en $(( $(date +%s) - start )) s. Contrôles d'intégrité :"
 
@@ -127,7 +164,7 @@ structure_report "$TARGET" > "$work/struct"
 if [ -f "$manifest" ]; then
   while IFS='|' read -r _ kind n h; do
     line=$(grep "^struct|$kind|" "$work/struct" | head -n 1)
-    if [ "$line" = "struct|$kind|$n|$h" ]; then ok "structure « $kind » identique ($n)."; else ko "structure « $kind » différente : sauvegarde $n, restauré ${line#struct|$kind|}."; fi
+    if [ "$line" = "struct|$kind|$n|$h" ]; then ok "structure « $kind » identique ($n)."; else ko "structure « $kind » différente : sauvegarde $n, restauré ${line#"struct|$kind|"}."; fi
   done <<EOF
 $(grep '^struct|' "$manifest")
 EOF
