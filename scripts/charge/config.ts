@@ -19,15 +19,23 @@ export const chargeEmail = (n: number) => `charge-${String(n).padStart(3, "0")}@
 /** Ports du banc : l'application de charge, le faux PriceLabs (derrière le compteur d'appels) et le faux LLM. Distincts de ceux des tests E2E (3000, 4010, 4011). */
 export const PORTS = { app: Number(process.env.CHARGE_APP_PORT) || 3100, pricelabs: Number(process.env.CHARGE_PL_PORT) || 4110, pricelabsAmont: Number(process.env.CHARGE_PL_UPSTREAM_PORT) || 4112, llm: Number(process.env.CHARGE_LLM_PORT) || 4111 };
 
+/** Hôtes locaux acceptés (forme renvoyée par `new URL().hostname`). */
+const HOTES_LOCAUX = ["localhost", "127.0.0.1", "[::1]"];
+
 /**
- * Adresse de la base de charge. Garde-fous : machine locale uniquement, et un nom de base qui contient « charge » (jamais la base de démo, de test ou de production).
+ * Adresse de la base de charge. Garde-fous : machine locale uniquement, et un nom de base qui contient « charge » (jamais la base de démo, de test ou de production) :
+ * le seed fait `drop schema public cascade`.
+ * Aucune chaîne de requête ni fragment n'est admis : `?host=`, `?hostaddr=`, `?dbname=` (et tout autre paramètre) sont lus par pg-connection-string
+ * et écrasent l'hôte ou la base de l'URL, ce qui contournerait le contrôle. Un seul hôte (pas de liste séparée par des virgules).
  * Sans CHARGE_DATABASE_URL, la valeur par défaut est la base locale de développement `nuitsignal_charge`.
  */
 export function chargeDatabaseUrl(env: Record<string, string | undefined> = process.env): string {
   const url = (env.CHARGE_DATABASE_URL ?? "").trim() || "postgresql://postgres:postgres@localhost:5432/nuitsignal_charge";
   let u: URL;
   try { u = new URL(url); } catch { throw new Error("CHARGE_DATABASE_URL illisible."); }
-  if (!["localhost", "127.0.0.1", "[::1]"].includes(u.hostname)) throw new Error(`Refus : la base de charge doit être locale (hôte « ${u.hostname} »).`);
+  if (!["postgresql:", "postgres:"].includes(u.protocol)) throw new Error("Refus : CHARGE_DATABASE_URL doit commencer par postgresql://.");
+  if (u.search || u.hash || url.includes("?") || url.includes("#")) throw new Error("Refus : CHARGE_DATABASE_URL ne doit comporter aucun paramètre (« ?host=… » écraserait l'hôte contrôlé). Utilisez postgresql://utilisateur:motdepasse@localhost:5432/nuitsignal_charge.");
+  if (!HOTES_LOCAUX.includes(u.hostname)) throw new Error(`Refus : la base de charge doit être locale (hôte « ${u.hostname} »).`);
   const base = decodeURIComponent(u.pathname.replace(/^\//, ""));
   if (!/charge/i.test(base)) throw new Error(`Refus : le nom de la base de charge doit contenir « charge » (reçu « ${base} »). La base de démo ou de test n'est jamais utilisée.`);
   return url;
@@ -55,6 +63,15 @@ export function chargeEnv(): Record<string, string> {
     // la session ne doit pas expirer pendant un passage long
     SESSION_IDLE_MINUTES: process.env.SESSION_IDLE_MINUTES?.trim() || "120",
     NODE_ENV: "production",
+    // rien ne sort de la machine : pas de clé Resend ni d'expéditeur (emailConfigured() lit les deux : vides = e-mails non envoyés, seulement journalisés)
+    RESEND_API_KEY: "",
+    EMAIL_FROM: "",
+    EMAIL_REPLY_TO: "",
+    // SuperHote : API vers une adresse locale inexistante (aucune connexion SuperHote n'est créée par le seed) ; pas d'adresse de webhook publique
+    SUPERHOTE_API_BASE: `http://127.0.0.1:${PORTS.llm}/superhote-absent`,
+    SUPERHOTE_WEBHOOK_BASE_URL: "",
+    DEMO_URL: "",
+    DEMO_SIGNUP_URL: "",
   };
 }
 

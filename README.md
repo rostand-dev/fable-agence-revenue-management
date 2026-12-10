@@ -230,7 +230,7 @@ npm run db:idempotent       # obligatoire juste après db:generate : rend la mig
 
 ### Test de charge (US-124)
 
-Banc de charge local (100 logements, parcours authentifiés, revue planifiée, quota PriceLabs) : `npm run charge:fumee` (≈ 35 s, profil pilote), `npm run charge:seed`, `npm run charge:run`. Méthode, seuils, résultats et dette : [docs/test-de-charge.md](docs/test-de-charge.md). Hors CI (trop long). `PRICELABS_MAX_CALLS_PER_MINUTE` (défaut 50) plafonne les appels PriceLabs par minute et par clé.
+Banc de charge local (100 logements, parcours authentifiés, revue planifiée, quota PriceLabs) : `npm run charge:fumee` (≈ 35 s, profil pilote), `npm run charge:seed`, `npm run charge:run`. Méthode, seuils, résultats et dette : [docs/test-de-charge.md](docs/test-de-charge.md). Hors CI (trop long). `PRICELABS_MAX_CALLS_PER_MINUTE` (défaut 50) plafonne les appels PriceLabs par minute, par clé et par processus.
 
 ### Intégration continue (GitHub Actions)
 

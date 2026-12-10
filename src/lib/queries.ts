@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, inArray, isNotNull, lt, sql } from "drizzle-orm";
+import { and, desc, eq, exists, gt, inArray, isNotNull, lt, sql } from "drizzle-orm";
 import { cache } from "react";
 import { db, schema } from "@/db";
 
@@ -49,6 +49,7 @@ export async function reservationsOverlapping(tenantId: string, from: ISODate, t
 
 /** Logements de l'espace qui ont au moins une réservation lue (quelle que soit sa date) : un logement sans aucune réservation n'a pas d'historique, il n'entre pas dans les moyennes. */
 export async function propertiesWithReservations(tenantId: string): Promise<Set<string>> {
-  const rows = await db.selectDistinct({ id: reservations.propertyId }).from(reservations).where(eq(reservations.tenantId, tenantId));
+  // un `exists` par logement (index reservations_prop) : s'arrête à la première réservation trouvée, sans parcourir ni dédoublonner l'historique entier de l'espace
+  const rows = await db.select({ id: properties.id }).from(properties).where(and(eq(properties.tenantId, tenantId), exists(db.select({ one: sql`1` }).from(reservations).where(and(eq(reservations.propertyId, properties.id), eq(reservations.tenantId, tenantId))))));
   return new Set(rows.map((r) => r.id));
 }

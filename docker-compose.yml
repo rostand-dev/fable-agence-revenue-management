@@ -59,7 +59,7 @@ services:
       # Verrou d'écriture chez PriceLabs (épic 9) : « true » autorise NuitSignal à modifier les prix d'un logement réel (prix minimum, de base, prix datés à prix fixe) ; tout autre valeur = fermé (défaut « false »).
       # Les logements de démonstration restent toujours simulés. À n'ouvrir qu'après la procédure de première écriture (docs/epic-9-execution-pricelabs.md). Facultatif.
       - PRICELABS_WRITE_ENABLED=${PRICELABS_WRITE_ENABLED:-false}
-      # Facultatif : plafond d'appels à l'API PriceLabs par minute et par clé API (défaut 50 ; PriceLabs accepte 60). Les appels au-delà attendent leur tour, rien n'est refusé. De 1 à 600 ; 0 supprime le plafond côté application (US-124).
+      # Facultatif : plafond d'appels à l'API PriceLabs par minute, par clé API et par processus (défaut 50 ; PriceLabs accepte 60 ; plusieurs instances du serveur cumulent leurs plafonds). Les appels au-delà attendent leur tour, rien n'est refusé. De 1 à 600 ; 0 supprime le plafond côté application (US-124).
       - PRICELABS_MAX_CALLS_PER_MINUTE=${PRICELABS_MAX_CALLS_PER_MINUTE:-50}
       # Facultatif : cadence, en minutes, de la surveillance des alertes d'exécution PriceLabs (défaut 5, de 1 à 7 ; seuil de blocage 8 min + cadence ≤ 15 min exigés par le blueprint).
       - EXECUTION_WATCH_MINUTES=${EXECUTION_WATCH_MINUTES:-5}

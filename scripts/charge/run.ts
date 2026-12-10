@@ -23,7 +23,9 @@ const BASE = `http://127.0.0.1:${PORTS.app}`;
 const UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36 charge-test";
 
 // ───────────────────────── seuils (documentés et justifiés dans docs/test-de-charge.md) ─────────────────────────
-export const SEUILS = { pageP95Ms: 1500, apiP95Ms: 500, healthP95Ms: 500, max5xx: 0, fondFenetreMin: 15 };
+export const SEUILS = { pageP95Ms: 1500, apiP95Ms: 500, healthP95Ms: 500, max5xx: 0, fondFenetreMin: 15,
+  /** Mode fond : au plus 60 appels PriceLabs sur 60 s glissantes, par clé API (le quota de PriceLabs) ; aucune réponse 429 ; aucune lecture de logement en échec. */
+  fondMaxParMinuteParCle: 60, fondMax429: 0, fondMaxLecturesEnEchec: 0 };
 
 // ───────────────────────── processus et ressources ─────────────────────────
 const children: ChildProcess[] = [];
@@ -319,8 +321,18 @@ async function fondScenario(out: Record<string, unknown>, appPid: number, pool: 
     parcoursPendantFond: vusDuring ? aggregate(obs, (Date.now() - t0) / 1000) : null,
   };
   console.log("\n[fond] " + JSON.stringify(out.fond, null, 2));
-  const ok = dur !== null && dur / 60 <= SEUILS.fondFenetreMin;
-  return ok ? 0 : 1;
+  const f = out.fond as { debitMaxGlissant60sParCle: Record<string, number>; statuts: Record<string, number>; lecturesEnEchec: number };
+  const echecs: string[] = [];
+  if (dur === null) echecs.push("passage non terminé dans le délai de l'essai");
+  else if (dur / 60 > SEUILS.fondFenetreMin) echecs.push(`passage complet en ${(dur / 60).toFixed(1)} min (seuil ${SEUILS.fondFenetreMin} min)`);
+  const pire = Math.max(0, ...Object.values(f.debitMaxGlissant60sParCle));
+  if (pire > SEUILS.fondMaxParMinuteParCle) echecs.push(`débit glissant ${pire} appels/60 s sur une clé (seuil ${SEUILS.fondMaxParMinuteParCle})`);
+  const n429 = f.statuts["429"] ?? 0;
+  if (n429 > SEUILS.fondMax429) echecs.push(`${n429} réponse(s) 429 de PriceLabs (seuil ${SEUILS.fondMax429})`);
+  if (f.lecturesEnEchec > SEUILS.fondMaxLecturesEnEchec) echecs.push(`${f.lecturesEnEchec} lecture(s) de logement en échec (seuil ${SEUILS.fondMaxLecturesEnEchec})`);
+  (out.fond as Record<string, unknown>).verdict = echecs.length ? "ÉCHEC" : "OK"; (out.fond as Record<string, unknown>).echecs = echecs;
+  console.log(`[fond] verdict : ${echecs.length ? "ÉCHEC" : "OK"}${echecs.map((e) => "\n  ✗ " + e).join("")}`);
+  return echecs.length ? 1 : 0;
 }
 
 main().catch((e) => { console.error("[charge] échec :", e instanceof Error ? e.message : e); stopAll(); process.exit(2); });
