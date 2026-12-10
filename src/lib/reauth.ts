@@ -24,3 +24,17 @@ export async function confirmPasswordIfNeeded(u: CurrentUser, fd: FormData): Pro
   await db.update(schema.sessions).set({ passwordVerifiedAt: new Date() }).where(eq(schema.sessions.id, u.sessionId));
   return null;
 }
+
+/**
+ * Mot de passe exigé À CHAQUE FOIS (données personnelles : export du compte, suppression), même sur une session ouverte par mot de passe :
+ * un appareil laissé ouvert ne suffit pas à emporter ou à détruire un compte. Même limitation de tentatives que pour les clés API.
+ * `field` : champ du formulaire qui porte le mot de passe. Retourne null si le mot de passe est correct.
+ */
+export async function verifyPasswordNow(u: CurrentUser, password: string, what: string): Promise<{ error: string; field: string } | null> {
+  if (!password) return { error: `Pour ${what}, saisissez votre mot de passe.`, field: "password" };
+  if (!(await allowAttempt("reauth-user", rateKey("user", u.id), 10))) return { error: "Trop de tentatives. Réessayez dans une heure.", field: "password" };
+  const [row] = await db.select({ hash: schema.users.passwordHash }).from(schema.users).where(eq(schema.users.id, u.id));
+  if (!row || !verifyPassword(password, row.hash)) return { error: "Mot de passe incorrect.", field: "password" };
+  await db.update(schema.sessions).set({ passwordVerifiedAt: new Date() }).where(eq(schema.sessions.id, u.sessionId));
+  return null;
+}

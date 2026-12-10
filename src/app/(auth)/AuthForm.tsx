@@ -6,7 +6,7 @@ import { Submit } from "@/components/forms";
 import { Icon } from "@/components/Icon";
 import { PendingFields } from "@/components/pending";
 
-export function AuthForm({ mode, action, expired, idleMinutes, reset, confirmation, rememberDays }: { mode: "login" | "signup"; action: (s: AuthState, fd: FormData) => Promise<AuthState>; expired?: boolean; idleMinutes?: number; reset?: boolean; confirmation?: boolean; rememberDays?: number }) {
+export function AuthForm({ mode, action, expired, idleMinutes, reset, confirmation, rememberDays, deletion }: { deletion?: boolean; mode: "login" | "signup"; action: (s: AuthState, fd: FormData) => Promise<AuthState>; expired?: boolean; idleMinutes?: number; reset?: boolean; confirmation?: boolean; rememberDays?: number }) {
   const [state, formAction] = useActionState(action, {});
   const signup = mode === "signup";
   if (signup && state.ok) return (
@@ -22,6 +22,7 @@ export function AuthForm({ mode, action, expired, idleMinutes, reset, confirmati
       <p className="muted" style={{ margin: "0 0 18px" }}>{signup ? (confirmation ? "Un e-mail de confirmation vous sera envoyé. Deux logements de démonstration sont installés pour découvrir l'agence." : "Deux logements de démonstration sont installés pour découvrir l'agence. Vous ajouterez les vôtres ensuite.") : "Retrouvez vos opportunités et vos décisions."}</p>
       {expired && <div className="banner banner-attention" role="status" style={{ marginBottom: 16 }}><Icon name="alert" /><div><p className="banner-title">Session expirée</p><p className="muted" style={{ margin: 0 }}>Vous avez été déconnecté(e) après {idleMinutes ?? 15} minutes d'inactivité.</p></div></div>}
       {reset && <div className="banner banner-sain" role="status" style={{ marginBottom: 16 }}><Icon name="check" /><div><p className="banner-title">Mot de passe modifié</p><p className="muted" style={{ margin: 0 }}>Connectez-vous avec votre nouveau mot de passe.</p></div></div>}
+      {deletion && <div className="banner banner-tech" role="status" style={{ marginBottom: 16 }} data-testid="suppression-demandee"><Icon name="info" /><div><p className="banner-title">Suppression demandée</p><p className="muted" style={{ margin: 0 }}>Vous êtes déconnecté(e) et un e-mail de confirmation vous a été envoyé. Votre compte sera supprimé définitivement dans 30 jours. Pour annuler, il suffit de vous reconnecter ici.</p></div></div>}
       <form action={formAction} className="stack" style={{ ["--gap" as any]: "16px" }} noValidate>
         <PendingFields>
         {signup && (

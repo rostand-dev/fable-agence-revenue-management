@@ -9,9 +9,9 @@ import { AuthForm } from "../AuthForm";
 
 export const metadata = { title: "Connexion" };
 export const dynamic = "force-dynamic";
-export default async function Page({ searchParams }: { searchParams: Promise<{ expire?: string; reinit?: string }> }) {
+export default async function Page({ searchParams }: { searchParams: Promise<{ expire?: string; reinit?: string; suppression?: string }> }) {
   if (demoReadonly()) redirect("/demo"); // démo publique : pas de compte à saisir
   if (await getUser()) redirect("/");
-  const { expire, reinit } = await searchParams;
-  return <AuthFrame><AuthForm mode="login" action={loginAction} expired={expire === "1"} idleMinutes={idleMinutesFromEnv()} reset={reinit === "1"} rememberDays={rememberDaysFromEnv()} /></AuthFrame>;
+  const { expire, reinit, suppression } = await searchParams;
+  return <AuthFrame><AuthForm mode="login" action={loginAction} expired={expire === "1"} idleMinutes={idleMinutesFromEnv()} reset={reinit === "1"} deletion={suppression === "demandee"} rememberDays={rememberDaysFromEnv()} /></AuthFrame>;
 }

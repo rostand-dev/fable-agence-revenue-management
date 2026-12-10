@@ -126,6 +126,12 @@ export const AUDIT_TYPES = {
   "account.login_remembered": { category: "ACCESS", label: "Connexion automatique (appareil reconnu)" },
   "account.logout_everywhere": { category: "ACCESS", label: "Déconnexion de tous les appareils" },
   "access.denied": { category: "ACCESS", label: "Action refusée (droits insuffisants)" },
+  // données personnelles (US-123) : droits de la personne titulaire du compte, puis conservation
+  "account.data_exported": { category: "ACCESS", label: "Export des données du compte" },
+  "account.deletion_requested": { category: "ACCESS", label: "Suppression du compte demandée" },
+  "account.deletion_cancelled": { category: "ACCESS", label: "Suppression du compte annulée" },
+  "account.purged": { category: "SYSTEM", label: "Compte purgé définitivement" },
+  "retention.pseudonymized": { category: "SYSTEM", label: "Identités de voyageurs pseudonymisées (conservation)" },
   // système
   "review.completed": { category: "SYSTEM", label: "Revue terminée" },
   "demo.seeded": { category: "SYSTEM", label: "Démonstration installée" },

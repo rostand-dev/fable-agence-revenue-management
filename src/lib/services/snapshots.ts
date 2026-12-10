@@ -4,6 +4,7 @@ import { db, newId, schema } from "@/db";
 import type { TenantTx } from "@/db/tenant";
 import { freshnessOf, type Freshness } from "../freshness";
 import { PortfolioError } from "./portfolio";
+import { scrubTravellerPayload } from "../privacy/pseudonymize";
 
 /**
  * Snapshots immuables des lectures externes (US-043, blueprint §7.4, §8.1, §12.4).
@@ -41,7 +42,10 @@ export async function latestPayload(tx: TenantTx, propertyId: string, kind: Snap
 }
 
 /** Enregistre un snapshot dans la transaction de l'appelant. Identique au précédent : ligne sans payload qui le pointe (la fraîcheur avance, rien n'est dupliqué). */
-export async function recordSnapshot(tx: TenantTx, s: NewSnapshot): Promise<{ id: string; unchanged: boolean }> {
+export async function recordSnapshot(tx: TenantTx, s0: NewSnapshot): Promise<{ id: string; unchanged: boolean }> {
+  // US-123 : un snapshot est en ajout seul, il ne pourra plus être corrigé. Si une source glissait un jour l'identité d'un voyageur dans sa réponse, elle est donc pseudonymisée
+  // AVANT l'écriture (clés d'identité seulement : le reste de la réponse est conservé tel quel). Aucune réponse actuelle de PriceLabs n'en porte : sans effet aujourd'hui.
+  const s: NewSnapshot = { ...s0, payload: scrubTravellerPayload(s0.payload, { secret: process.env.APP_SECRET }).value };
   const hash = contentHash(s.payload);
   // l'observation est datée sous le verrou du logement : deux lectures concurrentes s'écrivent dans l'ordre réel, jamais à rebours
   const observedAt = new Date(Math.max(s.observedAt.getTime(), Date.now()));

@@ -8,6 +8,8 @@ import { syncPriceLabs } from "./pricelabs-sync";
 import { runDailyReview } from "./review";
 import { resolveFlag, type FlagRow } from "../flags/catalog";
 import { refreshSuperhoteReservations } from "./superhote-sync";
+import { tenantsPendingDeletion } from "./account-deletion";
+import { runRetentionIfDue } from "./retention";
 
 const { properties, reservations, agentRuns } = schema;
 type Prop = typeof properties.$inferSelect;
@@ -96,7 +98,11 @@ export async function runDue(now = new Date()): Promise<{ read: number; reviewed
   try {
     // US-104 : promotions dont les séjours sont passés, avant les lectures et revues (longues) ; sa propre erreur n'arrête pas le passage
     try { await expirePromotions(now); } catch (e) { console.error("[expiration]", e instanceof Error ? e.message : e); }
-    const props = await db.select().from(properties);
+    // US-123 : conservation des données (une fois par jour, rapport à blanc tant que RETENTION_MODE n'est pas « active ») ; son échec n'arrête pas le passage
+    try { await runRetentionIfDue(now); } catch (e) { console.error("[conservation]", e instanceof Error ? e.message : e); }
+    // US-123 : pendant le délai de grâce d'une suppression de compte, plus aucune lecture ni revue de ses logements
+    const pendingDeletion = await tenantsPendingDeletion().catch(() => new Set<string>());
+    const props = (await db.select().from(properties)).filter((p) => !pendingDeletion.has(p.tenantId));
     // un seul chargement des drapeaux coupés pour tout le passage
     const off = await db.select().from(schema.featureFlags).where(eq(schema.featureFlags.enabled, false));
     const byTenant = new Map<string, FlagRow[]>();

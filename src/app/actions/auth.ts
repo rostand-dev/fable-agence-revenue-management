@@ -16,6 +16,7 @@ import { confirmSignupEmail } from "@/lib/email/templates/confirm-signup";
 import { accountExistsEmail } from "@/lib/email/templates/account-exists";
 import { resetPasswordEmail } from "@/lib/email/templates/reset-password";
 import { passwordChangedEmail } from "@/lib/email/templates/password-changed";
+import { cancelDeletionOnLogin } from "@/lib/services/account-deletion";
 
 export type AuthState = { error?: string; ok?: string; values?: Record<string, string> };
 const Sign = z.object({ name: z.string().trim().min(2, "Indiquez votre nom."), email: z.string().trim().toLowerCase().email("Adresse e-mail invalide."), password: z.string().min(10, "Le mot de passe doit compter au moins 10 caractères.") });
@@ -108,6 +109,8 @@ export async function loginAction(_: AuthState, fd: FormData): Promise<AuthState
   await recordAudit(db, { tenantId: u.tenantId, actor: userActor(u.id), type: "account.login", entity: "User", entityId: u.id, summary: `${u.name} se connecte.` });
   await createSession(u.id, { passwordVerified: true });
   if (fd.get("remember") === "on") await issueRememberToken(u.id); // case « Rester connecté », décochée par défaut
+  // US-123 : se reconnecter pendant le délai de grâce d'une suppression de compte l'annule (l'e-mail d'annulation part tout de suite)
+  if (await cancelDeletionOnLogin(u.id).catch(() => false)) redirect("/?suppression=annulee");
   redirect("/");
 }
 

@@ -19,6 +19,8 @@ const operator = { open: "Réservé à l'exploitant de la plateforme (LLM_ADMIN_
 export const ACTION_RIGHTS: Record<string, Right> = {
   // actions/auth.ts
   signupAction: own, confirmSignupAction: own, loginAction: own, logoutAction: own, logoutEverywhereAction: own, requestPasswordResetAction: own, resetPasswordAction: own,
+  // actions/account.ts (US-123) : droits de la personne sur son propre compte, quel que soit son rôle ; le mot de passe est redemandé
+  requestAccountDeletionAction: own, cancelAccountDeletionAction: { open: "Annulation par le lien reçu par e-mail, sans session : le jeton à usage limité fait foi, et il ne permet que d'annuler une suppression." },
   // actions/costs.ts, seasons.ts
   saveCostsAction: property, saveSeasonsAction: property,
   // actions/reports.ts
@@ -57,6 +59,7 @@ export const ACTION_RIGHTS: Record<string, Right> = {
 export const ROUTE_RIGHTS: Record<string, Right> = {
   "POST api/chat": { open: "Question posée à un agent : consultation, aucune décision ni réglage n'est modifié." },
   "POST api/jobs": { open: "Marque comme annoncée la fin d'une tâche de la personne connectée : aucune donnée métier, seules ses propres tâches sont touchées." },
+  "POST api/compte/export": { open: "Export des données du compte de la personne connectée : mot de passe redemandé, isolé par propriétaire, consigné au journal ; refusé sur la démo en lecture seule." },
   "POST api/session/end": own,
   "POST api/session/touch": own,
   "POST api/webhooks/superhote/[endpointId]": { open: "Sans session : l'authenticité vient de la signature HMAC de SuperHote." },

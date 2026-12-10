@@ -53,12 +53,12 @@ describe("catalogue des droits d'écriture", () => {
     // ajouter une ligne ici est un choix : l'écriture est contrôlée par son service, ou volontairement ouverte
     const unguarded = (t: typeof ACTION_RIGHTS) => Object.entries(t).filter(([, r]) => !("permission" in r)).map(([n]) => n).sort();
     expect(unguarded(ACTION_RIGHTS)).toEqual([
-      "acknowledgeAlertAction", "approveAction", "benchModelAction", "chatAction", "confirmSignupAction", "decidePriceAction", "declarePromotionAction", "deferAction", "deletePropertyAction",
-      "draftReportAction", "endPromotionAction", "executeAction", "interruptStuckAction", "loginAction", "logoutAction", "logoutEverywhereAction", "rejectAction", "reopenAction",
+      "acknowledgeAlertAction", "approveAction", "benchModelAction", "cancelAccountDeletionAction", "chatAction", "confirmSignupAction", "decidePriceAction", "declarePromotionAction", "deferAction", "deletePropertyAction",
+      "draftReportAction", "endPromotionAction", "executeAction", "interruptStuckAction", "loginAction", "logoutAction", "logoutEverywhereAction", "rejectAction", "reopenAction", "requestAccountDeletionAction",
       "requestPasswordResetAction", "resetPasswordAction", "reviewAction", "rollbackAction", "saveReportAction", "setPilotAction", "signupAction", "toggleRunbookStepAction", "unacknowledgeAlertAction", "updatePromotionAction", "verifyAction", "verifyPromotionAction",
     ]);
     expect(unguarded(ROUTE_RIGHTS)).toEqual([
-      "POST api/chat", "POST api/jobs", "POST api/session/end", "POST api/session/touch", "POST api/v1/opportunities/[id]/approve", "POST api/v1/opportunities/[id]/reject", "POST api/webhooks/superhote/[endpointId]",
+      "POST api/chat", "POST api/compte/export", "POST api/jobs", "POST api/session/end", "POST api/session/touch", "POST api/v1/opportunities/[id]/approve", "POST api/v1/opportunities/[id]/reject", "POST api/webhooks/superhote/[endpointId]",
     ]);
   });
 

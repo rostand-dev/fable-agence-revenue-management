@@ -1073,3 +1073,43 @@ export const platformAlerts = pgTable("platform_alerts", {
   index("platform_alerts_key").on(t.dedupeKey, t.openedAt),
   uniqueIndex("platform_alerts_open_dedupe").on(t.dedupeKey).where(sql`status <> 'RESOLVED'`),
 ]);
+
+/**
+ * US-123 : journal des passages de la tâche de conservation des données (pseudonymisation des voyageurs, purge des comptes supprimés).
+ * Une ligne par passage ; `report` ne contient que des comptes par catégorie, jamais une donnée personnelle. Sert à la fréquence de la tâche (une par 24 h,
+ * sous verrou) et à l'écran de l'exploitant. `mode` : REPORT (rapport à blanc, rien n'est modifié) ou ACTIVE (RETENTION_MODE=active).
+ */
+export const retentionRuns = pgTable("retention_runs", {
+  id: id(),
+  startedAt: ts("started_at").notNull().defaultNow(),
+  /** Dernier signe de vie du passage (battement de cœur) : un passage « en cours » sans signe depuis longtemps s'est arrêté. */
+  heartbeatAt: ts("heartbeat_at").notNull().defaultNow(),
+  finishedAt: ts("finished_at"),
+  /** REPORT | ACTIVE */
+  mode: text("mode").notNull().default("REPORT"),
+  ok: boolean("ok").notNull().default(false),
+  report: jsonb("report").$type<Record<string, any>>().notNull().default({}),
+  error: text("error"),
+}, (t) => [index("retention_runs_started").on(t.startedAt)]);
+
+/**
+ * US-123 : demande de suppression d'un compte (droit à l'effacement). Pas de clé étrangère : la ligne survit à la purge comme preuve (identifiants opaques,
+ * aucune donnée personnelle). Délai de grâce de 30 jours (`purge_at`) ; annulable en se reconnectant (`LOGIN`) ou par le lien de l'e-mail (`LINK`, seul le hash du jeton est conservé).
+ * Une seule demande en attente par utilisateur (index unique partiel).
+ */
+export const accountDeletions = pgTable("account_deletions", {
+  id: id(),
+  tenantId: text("tenant_id").notNull(),
+  userId: text("user_id").notNull(),
+  requestedAt: ts("requested_at").notNull().defaultNow(),
+  purgeAt: ts("purge_at").notNull(),
+  cancelTokenHash: text("cancel_token_hash"),
+  cancelledAt: ts("cancelled_at"),
+  /** LOGIN | LINK */
+  cancelledVia: text("cancelled_via"),
+  purgedAt: ts("purged_at"),
+}, (t) => [
+  uniqueIndex("account_deletions_pending").on(t.userId).where(sql`cancelled_at is null and purged_at is null`),
+  index("account_deletions_due").on(t.purgeAt),
+  uniqueIndex("account_deletions_token").on(t.cancelTokenHash).where(sql`cancel_token_hash is not null`),
+]);
