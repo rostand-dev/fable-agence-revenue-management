@@ -2,6 +2,7 @@ import { getUser } from "@/lib/auth";
 import { historyCsv, measuresCsv } from "@/lib/reports/csv";
 import { parseHistoryFilters, slug } from "@/lib/reports/filters";
 import { listMeasures, listReportHistory, propertyName, recordExport, ReportError } from "@/lib/services/reports";
+import { withRequestLog } from "@/lib/observability/request-log";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -12,7 +13,7 @@ const NO_STORE = { "Cache-Control": "no-store" };
  * (?etat=CERTIFIED|DRAFT, ?annee=AAAA, ?resultat=POSITIVE|NEUTRAL|NEGATIVE|INCONCLUSIVE ; une valeur invalide est ignorée).
  * Lecture authentifiée, isolée par propriétaire d'espace, tracée au journal.
  */
-export async function GET(req: Request) {
+export const GET = withRequestLog(async function GET(req: Request) {
   const user = await getUser();
   if (!user) return Response.json({ error: "Session expirée : reconnectez-vous." }, { status: 401, headers: NO_STORE });
   const q = new URL(req.url).searchParams;
@@ -31,4 +32,4 @@ export async function GET(req: Request) {
     console.error("[rapports/historique]", e instanceof Error ? e.message : e);
     return Response.json({ error: "Erreur technique : l'export n'a pas pu être produit." }, { status: 500, headers: NO_STORE });
   }
-}
+});

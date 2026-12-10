@@ -36,6 +36,8 @@ describe("protection de la Preview", () => {
   it("seul le contrôle de santé reste ouvert", () => {
     expect(previewAuthDecision("/api/health", null, ENV)).toBe("allow");
     expect(previewAuthDecision("/api/health/", null, ENV)).toBe("allow");
+    expect(previewAuthDecision("/api/health/live", null, ENV)).toBe("allow");
+    expect(previewAuthDecision("/api/health/live/", null, ENV)).toBe("allow");
     expect(previewAuthDecision("/api/health/x", null, ENV)).toBe("challenge");
     expect(previewAuthDecision("/api/session/touch", null, ENV)).toBe("challenge");
     expect(previewAuthDecision("/demo", null, ENV)).toBe("challenge");

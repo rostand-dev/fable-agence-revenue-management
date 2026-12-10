@@ -1020,3 +1020,56 @@ export const llmQualifications = pgTable("llm_qualifications", {
   /** Compte ayant lancé le banc (aucune donnée de logement n'y est envoyée) ; « system » pour une suspension automatique */
   evaluatedBy: text("evaluated_by"),
 }, (t) => [primaryKey({ columns: [t.modelId, t.task] })]);
+
+/**
+ * Battement de cœur des tâches planifiées (US-120) : une ligne par passage (planificateur, surveillance d'exécution, synchro LLM, surveillance d'exploitation).
+ * Table plate, sans propriétaire : ce sont des tâches de la plateforme. Purgée au-delà de `HEARTBEAT_RETENTION_DAYS` (lib/observability/heartbeat.ts).
+ */
+export const jobHeartbeats = pgTable("job_heartbeats", {
+  id: id(),
+  /** Nom de la tâche (clé de JOBS dans lib/observability/jobs.ts) */
+  job: text("job").notNull(),
+  startedAt: ts("started_at").notNull().defaultNow(),
+  finishedAt: ts("finished_at"),
+  durationMs: integer("duration_ms"),
+  /** RUNNING | OK | ERROR */
+  status: text("status").notNull().default("RUNNING"),
+  /** Compteurs du passage (lectures faites, alertes ouvertes…), jamais de donnée personnelle */
+  result: jsonb("result").$type<Record<string, unknown>>(),
+  /** Message d'erreur masqué (PII) et tronqué */
+  error: text("error"),
+}, (t) => [index("job_heartbeats_job_started").on(t.job, t.startedAt)]);
+
+/**
+ * Alertes d'exploitation (US-120) : adressées à l'exploitant de la plateforme (LLM_ADMIN_EMAILS), pas à un propriétaire, donc sans tenant_id.
+ * Une seule alerte non résolue par clé (`job:scheduler`, `ingestion-queue`, `integration:superhote`, `http-5xx`…) ; résolue d'elle-même au retour à la normale.
+ */
+export const platformAlerts = pgTable("platform_alerts", {
+  id: id(),
+  dedupeKey: text("dedupe_key").notNull(),
+  /** JOB_LATE | INGESTION_QUEUE | INTEGRATION_FAILING | HTTP_5XX */
+  kind: text("kind").notNull(),
+  /** CRITICAL | WARNING */
+  severity: text("severity").notNull(),
+  title: text("title").notNull(),
+  /** Texte lisible : compteurs seulement, jamais de nom de propriétaire, de clé ni de donnée de voyageur */
+  detail: text("detail").notNull(),
+  /** OPEN | RESOLVED */
+  status: text("status").notNull().default("OPEN"),
+  openedAt: ts("opened_at").notNull().defaultNow(),
+  /** Dernière évaluation qui a confirmé l'anomalie */
+  lastSeenAt: ts("last_seen_at").notNull().defaultNow(),
+  resolvedAt: ts("resolved_at"),
+  resolution: text("resolution"),
+  /** Dernier e-mail accepté par Resend ; null tant qu'aucun n'est parti */
+  notifiedAt: ts("notified_at"),
+  /** E-mails acceptés pour cette alerte (le premier, puis un rappel par jour au plus) */
+  notifyCount: integer("notify_count").notNull().default(0),
+  /** Tentatives d'envoi sans succès depuis le dernier envoi accepté (plafonnées) */
+  notifyAttempts: integer("notify_attempts").notNull().default(0),
+  notifyAttemptedAt: ts("notify_attempted_at"),
+}, (t) => [
+  index("platform_alerts_status").on(t.status, t.openedAt),
+  index("platform_alerts_key").on(t.dedupeKey, t.openedAt),
+  uniqueIndex("platform_alerts_open_dedupe").on(t.dedupeKey).where(sql`status <> 'RESOLVED'`),
+]);

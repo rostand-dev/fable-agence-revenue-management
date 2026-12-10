@@ -14,6 +14,15 @@ describe("navigation", () => {
     const hrefs = flat(buildNav(props(1)).flatMap((g) => g.items)).map((n) => n.href);
     for (const h of ["/portefeuille", "/", "/logements", "/historique", "/alertes", "/equipe", "/methode", "/glossaire", "/bilan", "/rapports", "/proprietaires", "/integrations", "/modeles", "/modeles/cles", "/modeles/agents", "/modeles/budget", "/modeles/catalogue", "/parametres", "/parametres/compte", "/parametres/priorisation", "/parametres/demo"]) expect(hrefs).toContain(h);
   });
+  it("« Santé de la plateforme » n'existe que pour l'exploitant (US-120), sous Paramètres, réservé à l'ordinateur", () => {
+    const find = (operator: boolean) => flat(buildNav(props(1), null, true, operator).flatMap((g) => g.items)).find((n) => n.id === "sante");
+    expect(find(false)).toBeUndefined();
+    expect(buildNav(props(1)).flatMap((g) => g.items).some((n) => flat([n]).some((x) => x.href === "/parametres/sante"))).toBe(false);
+    expect(find(true)).toMatchObject({ href: "/parametres/sante", label: "Santé de la plateforme", desk: true });
+    expect(ancestorIds(buildNav(props(1), null, true, true), "sante")).toEqual(["parametres"]);
+    expect(currentNodeId("/parametres/sante", null)).toBe("sante");
+    expect(deskScreen("/parametres/sante")).toMatchObject({ back: "/", section: "Paramètres" });
+  });
   it("identifiants uniques", () => {
     const ids = flat(buildNav(props(12), "p1").flatMap((g) => g.items)).map((n) => n.id);
     expect(new Set(ids).size).toBe(ids.length);

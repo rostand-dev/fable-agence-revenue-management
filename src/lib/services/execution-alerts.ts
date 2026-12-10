@@ -6,6 +6,7 @@ import { emailConfigured, sendEmail } from "../email/resend";
 import { rolesWith } from "../rbac";
 import { requestHash } from "../integrations/pricelabs-write";
 import { readBackPriceLabsWrite, type SafePlan } from "./pricelabs-write";
+import { trackJob } from "../observability/heartbeat";
 
 // US-094 : alertes d'exécution PriceLabs. Une alerte naît au moment de l'échec (donc bien avant les 15 minutes du blueprint) ou à la surveillance planifiée
 // (dérive, exécution bloquée). Une seule alerte non résolue par clé de dédoublonnage ; elle se résout d'elle-même quand la situation redevient conforme.
@@ -323,13 +324,13 @@ async function locked<T>(key: LockKey, fn: () => Promise<T>): Promise<T | null> 
  * et du passage lent (dérive, relances), dont les appels réseau ne peuvent donc jamais le faire sauter. Un passage à la fois par serveur ; plusieurs serveurs sans risque
  * (une seule alerte par clé).
  */
-export const runExecutionWatchTick = (now = new Date()): Promise<FastWatchResult | null> => locked("__nsWatchBusy", () => runFastWatch(now));
+export const runExecutionWatchTick = (now = new Date()): Promise<FastWatchResult | null> => locked("__nsWatchBusy", () => trackJob("execution-watch", () => runFastWatch(now)));
 
 /**
  * Passage lent : relance des e-mails et dérive, deux verrous distincts exécutés en parallèle (une dérive lente ne retarde pas une relance), chacun borné par WATCH_SLOW_BUDGET_MS.
  * Un passage encore en cours fait sauter le suivant du même verrou, sans conséquence : seule la détection rapide porte le délai de 15 minutes.
  */
 export async function runExecutionSlowTick(now = new Date(), budgetMs = WATCH_SLOW_BUDGET_MS): Promise<{ renotified: number | null; drift: DriftWatchResult | null }> {
-  const [renotified, drift] = await Promise.all([locked("__nsWatchRetryBusy", () => retryPendingNotifications(now, budgetMs)), locked("__nsWatchDriftBusy", () => runDriftWatch(now, budgetMs))]);
+  const [renotified, drift] = await Promise.all([locked("__nsWatchRetryBusy", () => trackJob("execution-notify", async () => ({ renotified: await retryPendingNotifications(now, budgetMs) })).then((r) => r.renotified)), locked("__nsWatchDriftBusy", () => trackJob("execution-drift", () => runDriftWatch(now, budgetMs)))]);
   return { renotified, drift };
 }

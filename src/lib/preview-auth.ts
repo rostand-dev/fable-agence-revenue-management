@@ -14,8 +14,8 @@ export type PreviewAuthConfig =
 /** Longueur minimale du mot de passe de la Preview (elle est publique sur Internet). */
 export const PREVIEW_PASSWORD_MIN = 12;
 
-/** Seule route toujours accessible sans mot de passe : le contrôle de santé (Docker, Coolify, CI), qui ne renvoie rien de sensible. */
-export const PREVIEW_PUBLIC_PATHS = ["/api/health"];
+/** Seules routes toujours accessibles sans mot de passe : les contrôles de santé (Docker, Coolify, CI), qui ne renvoient rien de sensible (compteurs seulement). */
+export const PREVIEW_PUBLIC_PATHS = ["/api/health", "/api/health/live"];
 
 export function previewAuthConfig(env: PreviewAuthEnv = process.env): PreviewAuthConfig {
   const user = (env.PREVIEW_BASIC_AUTH_USER ?? "").trim(), password = env.PREVIEW_BASIC_AUTH_PASSWORD ?? "";

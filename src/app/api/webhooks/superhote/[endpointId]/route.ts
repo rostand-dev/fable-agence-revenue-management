@@ -1,5 +1,6 @@
 import { MAX_WEBHOOK_BYTES } from "@/lib/integrations/superhote-webhook";
 import { receiveWebhook } from "@/lib/services/superhote-webhook";
+import { withRequestLog } from "@/lib/observability/request-log";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -25,7 +26,7 @@ async function readBounded(req: Request): Promise<Buffer | null> {
   return Buffer.concat(chunks, total);
 }
 
-export async function POST(req: Request, ctx: { params: Promise<{ endpointId: string }> }) {
+export const POST = withRequestLog(async function POST(req: Request, ctx: { params: Promise<{ endpointId: string }> }) {
   const { endpointId } = await ctx.params;
   const raw = await readBounded(req);
   if (!raw) return Response.json({ error: "Corps trop volumineux." }, { status: 413, headers: { "Cache-Control": "no-store" } });
@@ -36,4 +37,4 @@ export async function POST(req: Request, ctx: { params: Promise<{ endpointId: st
     console.error("[superhote-webhook] réception impossible :", e instanceof Error ? e.message : e);
     return Response.json({ error: "Réception momentanément impossible." }, { status: 503, headers: { "Cache-Control": "no-store" } });
   }
-}
+});

@@ -53,6 +53,7 @@ const LOGEMENT = "/logements/[^/]+";
 /** Source unique des écrans réservés à l'ordinateur : le menu (champ `desk`) et l'encart s'en déduisent. Un écran absent d'ici s'affiche normalement sur téléphone. */
 export const DESK_RULES: DeskRule[] = [
   { path: /^\/parametres(\/(compte|priorisation|demo))?$/, section: "Paramètres", why: "Les réglages demandent de la place et de l'attention." },
+  { path: /^\/parametres\/sante$/, section: "Paramètres", why: "L'état des tâches, les alertes et la disponibilité se lisent mieux sur un grand écran." },
   { path: /^\/proprietaires$/, section: "Paramètres", why: "La gestion des propriétaires demande de la place et de l'attention." },
   { path: /^\/integrations(\/erreurs)?$/, section: "Paramètres", why: "Le réglage des connexions et le diagnostic des erreurs demandent de la place et de l'attention." },
   { path: /^\/modeles(\/(cles|agents|budget|catalogue))?$/, section: "IA & modèles", why: "La saisie des clés et le choix des modèles demandent de la place et de l'attention." },
@@ -132,8 +133,8 @@ export const PATH_HEADER = "x-ns-chemin";
 /** Bascule entre version allégée et version complète (route GET /vue). À utiliser avec un lien `<a>` : un `<Link>` la préchargerait et changerait de mode tout seul. */
 export const viewHref = (mode: "poche" | "complet", retour: string) => `/vue?mode=${mode}&retour=${encodeURIComponent(retour)}`;
 
-/** `properties` : du plus ancien au plus récent. `canAdd` : le rôle permet d'ajouter un logement. */
-export function buildNav(properties: NavProperty[], currentPropertyId: string | null = null, canAdd = true): NavGroup[] {
+/** `properties` : du plus ancien au plus récent. `canAdd` : le rôle permet d'ajouter un logement. `operator` : exploitant de la plateforme (LLM_ADMIN_EMAILS), seul à voir « Santé de la plateforme » (US-120). */
+export function buildNav(properties: NavProperty[], currentPropertyId: string | null = null, canAdd = true, operator = false): NavGroup[] {
   const { shown, truncated } = menuProperties(properties, currentPropertyId);
   const logements: NavNode[] = shown.map((p) => ({
     id: `property:${p.id}`, label: p.name || "Logement sans nom", href: `/logements/${p.id}`,
@@ -171,6 +172,7 @@ export function buildNav(properties: NavProperty[], currentPropertyId: string | 
         ] },
         { id: "priorisation", label: "Priorisation des dossiers", href: "/parametres/priorisation" },
         { id: "demonstration", label: "Démonstration", href: "/parametres/demo" },
+        ...(operator ? [{ id: "sante", label: "Santé de la plateforme", href: "/parametres/sante" }] : []),
       ] },
     ] },
   ];
@@ -199,7 +201,7 @@ export function currentNodeId(path: string, tab: string | null): string | null {
     return sectionNodeId(pid, section?.key ?? "apercu");
   }
   const leaves: [string, string][] = [["/portefeuille", "tableau-de-bord"], ["/alertes", "alertes"], ["/bilan", "bilan"], ["/rapports", "rapports"], ["/historique", "historique"],
-    ["/equipe", "equipe"], ["/methode", "methode"], ["/glossaire", "glossaire"], ["/parametres/compte", "compte"], ["/parametres/priorisation", "priorisation"], ["/parametres/demo", "demonstration"], ["/parametres", "parametres"], ["/proprietaires", "proprietaires"], ["/integrations", "integrations"], ["/modeles/cles", "ia-cles"], ["/modeles/agents", "ia-agents"], ["/modeles/budget", "ia-budget"], ["/modeles/catalogue", "ia-catalogue"], ["/modeles", "modeles"]];
+    ["/equipe", "equipe"], ["/methode", "methode"], ["/glossaire", "glossaire"], ["/parametres/compte", "compte"], ["/parametres/priorisation", "priorisation"], ["/parametres/demo", "demonstration"], ["/parametres/sante", "sante"], ["/parametres", "parametres"], ["/proprietaires", "proprietaires"], ["/integrations", "integrations"], ["/modeles/cles", "ia-cles"], ["/modeles/agents", "ia-agents"], ["/modeles/budget", "ia-budget"], ["/modeles/catalogue", "ia-catalogue"], ["/modeles", "modeles"]];
   return leaves.find(([base]) => within(path, base))?.[1] ?? null;
 }
 

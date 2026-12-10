@@ -1,5 +1,6 @@
 import { apiUser, fromError, isResponse, json } from "@/lib/api/v1";
 import { simulateForProperty } from "@/lib/services/simulator";
+import { withRequestLog } from "@/lib/observability/request-log";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -10,8 +11,8 @@ export const runtime = "nodejs";
  * Réponse : la cascade expliquée étape par étape (qui se referme sur la contribution), les planchers de la saison du séjour, les règles de cumul
  * et un verdict OK, WARN, NEEDS_HUMAN (règle de cumul inconnue ou registre périmé) ou REJECT (sous le plancher absolu ou au-delà du plafond de cumul).
  */
-export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
+export const GET = withRequestLog(async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const u = await apiUser(); if (isResponse(u)) return u;
   const { id } = await params;
   try { return json(await simulateForProperty(u.tenantId, id, new URL(req.url).searchParams)); } catch (e) { return fromError(e); }
-}
+});

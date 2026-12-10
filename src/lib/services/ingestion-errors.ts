@@ -13,7 +13,7 @@ import { MAX_ATTEMPTS, processDelivery } from "./superhote-webhook";
 
 const { webhookDeliveries, properties } = schema;
 /** Une livraison inscrite ou en cours depuis plus longtemps est considérée comme interrompue. */
-const STUCK_MS = 60_000;
+export const STUCK_MS = 60_000;
 const LIST_LIMIT = 100, REPLAY_ALL_LIMIT = 20;
 
 export type DeliveryRow = {
@@ -49,6 +49,19 @@ export async function listIngestionErrors(tenantId: string, now = new Date()): P
     else if (p.sh?.lastReconcile?.suspicious) readFailures.push({ propertyId: p.id, propertyName: p.name, at: String(p.sh.lastReconcile.at ?? ""), error: "SuperHote n'a renvoyé aucune réservation alors que le logement en a : la lecture est ignorée, rien n'a été annulé.", kind: "SUSPICIOUS" });
   }
   return { deliveries, total: n, abandoned: dead, readFailures };
+}
+
+/**
+ * File des échecs d'ingestion de TOUTE la plateforme, en compteurs seuls (US-120 : santé et alertes d'exploitation, sans détail par propriétaire).
+ * `pending` : livraisons en échec ou interrompues, abandonnées comprises ; `abandoned` : celles qui ont épuisé leurs tentatives (lettres mortes).
+ */
+export async function platformIngestionBacklog(now = new Date()): Promise<{ pending: number; abandoned: number }> {
+  const stuck = lt(sql`coalesce(${webhookDeliveries.claimedAt}, ${webhookDeliveries.receivedAt})`, new Date(+now - STUCK_MS));
+  const [r] = await db.select({
+    pending: sql<number>`count(*)::int`,
+    abandoned: sql<number>`count(*) filter (where ${webhookDeliveries.status} = 'FAILED' and ${webhookDeliveries.attempts} >= ${MAX_ATTEMPTS})::int`,
+  }).from(webhookDeliveries).where(or(eq(webhookDeliveries.status, "FAILED"), and(inArray(webhookDeliveries.status, ["PROCESSING", "RECEIVED"]), stuck)));
+  return { pending: r?.pending ?? 0, abandoned: r?.abandoned ?? 0 };
 }
 
 /** Nombre d'échecs à traiter (pastille de l'écran). */

@@ -10,7 +10,7 @@ import { useRefusal } from "./Rights";
 import { logoutAction } from "@/app/actions/auth";
 import { ancestorIds, buildNav, currentNodeId, FOLDED_NODES, hasPriceBadge, KILL_SWITCH_HREF, pocketMenu, propertyIdOf, viewHref, type NavBadge, type NavGroup, type NavNode, type NavProperty } from "@/lib/nav";
 
-/** `pricesDecide` : ce compte valide les prix (exploitant) ; les autres voient la pastille en gris, « en attente de l'exploitant ». */
+/** `pricesDecide` : ce compte est l’exploitant de la plateforme (LLM_ADMIN_EMAILS) : il valide les prix (les autres voient la pastille en gris, « en attente de l’exploitant ») et voit « Santé de la plateforme » dans le menu. */
 type Counts = { open: number; alerts: number; prices: number; pricesDecide: boolean };
 const NavCtx = createContext<Counts & { pocket: boolean; demo: boolean; exitHref: string; properties: NavProperty[]; openSheet: (group: string, from: HTMLElement) => void }>({ open: 0, alerts: 0, prices: 0, pricesDecide: false, pocket: false, demo: false, exitHref: "/demo", properties: [], openSheet: () => {} });
 const STORAGE_KEY = "nuitsignal.menu.ouvert";
@@ -28,7 +28,7 @@ function Count({ badge, counts, className = "rail-count" }: { badge?: NavBadge; 
 function RailTree({ properties, tab, counts }: { properties: NavProperty[]; tab: string | null; counts: Counts }) {
   const path = usePathname();
   const canAdd = useRefusal("property.manage") === null;
-  const groups = buildNav(properties, propertyIdOf(path), canAdd);
+  const groups = buildNav(properties, propertyIdOf(path), canAdd, counts.pricesDecide);
   const current = currentNodeId(path, tab);
   const trail = ancestorIds(groups, current);
   // sur une fiche, la branche du logement affiché montre ses sections
@@ -182,7 +182,7 @@ export function Shell({ open, alerts = 0, prices = 0, pricesDecide = false, prop
 
   const counts = { open, alerts, prices, pricesDecide };
   const canAdd = useRefusal("property.manage") === null;
-  const groups = buildNav(properties, propertyIdOf(path), canAdd);
+  const groups = buildNav(properties, propertyIdOf(path), canAdd, counts.pricesDecide);
   const current = currentNodeId(path, null);
   const trail = ancestorIds(groups, current);
   // la rubrique elle-même compte aussi : l'accueil des Paramètres est une page, pas un ancêtre
@@ -272,7 +272,7 @@ export function Shell({ open, alerts = 0, prices = 0, pricesDecide = false, prop
 export function TabletNav() {
   const path = usePathname();
   const { openSheet, pocket, ...counts } = useContext(NavCtx);
-  const groups = buildNav([], null);
+  const groups = buildNav([], null, true, counts.pricesDecide);
   const current = currentNodeId(path, null);
   // sur une fiche logement, c'est « Logements » qui reste allumé
   const active = propertyIdOf(path) || path === "/logements/nouveau" ? "logements" : ancestorIds(groups, current)[0] ?? current;
