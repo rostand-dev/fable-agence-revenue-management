@@ -499,7 +499,7 @@ export async function interruptStuck(actor: Actor, actionId: string) {
   await requirePermission(actor, "action.rollback", "RevenueAction", actionId);
   const a = await getAction(actor.tenantId, actionId);
   if (a.status !== "EXECUTING") throw new DecisionError("Cette action n'est plus en exécution : rechargez la page.");
-  if (+new Date() - +a.updatedAt < STUCK_AFTER_MS) throw new DecisionError("Cette action est en exécution depuis moins de 15 minutes : laissez-lui le temps de se terminer.");
+  if (+new Date() - +a.updatedAt < STUCK_AFTER_MS) throw new DecisionError(`Cette action est en exécution depuis moins de ${Math.round(STUCK_AFTER_MS / 60_000)} minutes : laissez-lui le temps de se terminer.`);
   const message = "Exécution interrompue (arrêt du serveur ?), marquée comme telle par une personne. L'écriture a pu partir chez PriceLabs : vérifiez la grille, ou lancez le retour arrière qui remet les valeurs d'avant.";
   await db.transaction(async (tx) => {
     await move(tx, a.id, actor.tenantId, "EXECUTING", "FAILED", { execution: { error: message } });

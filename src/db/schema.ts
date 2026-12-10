@@ -778,6 +778,10 @@ export const executionAlerts = pgTable("execution_alerts", {
   /** OPEN | ACKNOWLEDGED | RESOLVED */
   status: text("status").notNull().default("OPEN"),
   notifiedAt: ts("notified_at"),
+  /** Envois d'e-mail tentés (le premier compris) : une alerte ouverte jamais notifiée est renotifiée à chaque passage de la surveillance, jusqu'à MAX_NOTIFY_ATTEMPTS */
+  notifyAttempts: integer("notify_attempts").notNull().default(0),
+  /** Dernière tentative d'envoi : espace deux tentatives d'au moins une minute et réserve la relance à un seul serveur */
+  notifyAttemptedAt: ts("notify_attempted_at"),
   acknowledgedBy: text("acknowledged_by"),
   acknowledgedAt: ts("acknowledged_at"),
   resolvedAt: ts("resolved_at"),

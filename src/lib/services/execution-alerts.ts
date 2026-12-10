@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { todayISO } from "../dates";
 import { db, newId, schema } from "@/db";
 import { recordAudit } from "../audit/log";
@@ -9,6 +9,8 @@ import { readBackPriceLabsWrite, type SafePlan } from "./pricelabs-write";
 
 // US-094 : alertes d'exécution PriceLabs. Une alerte naît au moment de l'échec (donc bien avant les 15 minutes du blueprint) ou à la surveillance planifiée
 // (dérive, exécution bloquée). Une seule alerte non résolue par clé de dédoublonnage ; elle se résout d'elle-même quand la situation redevient conforme.
+// Exigence du blueprint : notification en 15 minutes au plus. Pour les alertes de la surveillance, le pire cas est STUCK_AFTER_MS (ou PENDING_AFTER_MS) + cadence
+// de la surveillance (executionWatchEveryMs) : 8 + 7 = 15 minutes au maximum, 8 + 5 = 13 avec la cadence par défaut (voir docs/epic-9-execution-pricelabs.md).
 const { executionAlerts, revenueActions, externalWrites, properties, users } = schema;
 export type Alert = typeof executionAlerts.$inferSelect;
 
@@ -26,10 +28,26 @@ export const ALERT_KINDS = {
 export type AlertKind = keyof typeof ALERT_KINDS;
 export const isAlertKind = (k: string): k is AlertKind => k in ALERT_KINDS;
 
-/** Une action restée « en exécution » plus longtemps est considérée comme bloquée (arrêt brutal du serveur, par exemple). */
-export const STUCK_AFTER_MS = 15 * 60_000;
-/** Une ligne de journal « en préparation » plus ancienne que cela n'a jamais été envoyée ou n'a jamais reçu de réponse. */
-export const PENDING_AFTER_MS = 10 * 60_000;
+/** Une action restée « en exécution » plus longtemps est considérée comme bloquée (arrêt brutal du serveur, par exemple). Seuil + cadence de la surveillance ≤ 15 minutes. */
+export const STUCK_AFTER_MS = 8 * 60_000;
+/** Une ligne de journal « en préparation » plus ancienne que cela n'a jamais été envoyée ou n'a jamais reçu de réponse. Seuil + cadence de la surveillance ≤ 15 minutes. */
+export const PENDING_AFTER_MS = 8 * 60_000;
+/** Délai maximal toléré par le blueprint entre l'événement et la notification. */
+export const ALERT_DEADLINE_MS = 15 * 60_000;
+/** Nombre maximal d'envois d'e-mail par alerte (le premier compris) : au-delà, l'alerte reste visible dans l'application mais n'est plus renvoyée. */
+export const MAX_NOTIFY_ATTEMPTS = 5;
+/** Délai minimal entre deux envois pour une même alerte (laisse aussi l'envoi initial se terminer avant toute relance). */
+export const NOTIFY_RETRY_AFTER_MS = 60_000;
+
+/**
+ * Cadence de la surveillance planifiée, en minutes : variable d'environnement EXECUTION_WATCH_MINUTES (facultative).
+ * Défaut 5, de 1 à 7 : au-delà, seuil de blocage (8 min) + cadence dépasserait les 15 minutes du blueprint ; une valeur invalide ou absente revient à 5.
+ * Lue au démarrage du serveur (redéployer après modification).
+ */
+export function executionWatchEveryMs(env: string | undefined = process.env.EXECUTION_WATCH_MINUTES): number {
+  const n = Number(env);
+  return (Number.isInteger(n) && n >= 1 && n <= 7 ? n : 5) * 60_000;
+}
 /** Une action écrite est relue chez PriceLabs au plus une fois par cette durée. */
 export const DRIFT_EVERY_MS = 6 * 3600_000;
 /** Plafond de relectures par passage du planificateur : PriceLabs limite les appels (60 par minute). */
@@ -56,7 +74,7 @@ export async function raiseAlert(i: RaiseInput): Promise<Alert | null> {
       const detail = clip(i.detail, 1200);
       if (!cur || cur.detail === detail) return null;
       const reopen = cur.status === "ACKNOWLEDGED";
-      const [upd] = await db.update(executionAlerts).set({ detail, title: clip(i.title, 200), ...(reopen ? { status: "OPEN", acknowledgedBy: null, acknowledgedAt: null, notifiedAt: null } : {}) }).where(eq(executionAlerts.id, cur.id)).returning();
+      const [upd] = await db.update(executionAlerts).set({ detail, title: clip(i.title, 200), ...(reopen ? { status: "OPEN", acknowledgedBy: null, acknowledgedAt: null, notifiedAt: null, notifyAttempts: 0, notifyAttemptedAt: null } : {}) }).where(eq(executionAlerts.id, cur.id)).returning();
       if (reopen && upd) { await notifyAlert(upd).catch(() => {}); return upd; }
       return null;
     }
@@ -70,18 +88,44 @@ export async function raiseAlert(i: RaiseInput): Promise<Alert | null> {
   }
 }
 
-/** E-mail aux rôles qui peuvent décider, si l'envoi est configuré. Aucun secret ni donnée de voyageur : seulement le titre et le détail de l'alerte. */
-async function notifyAlert(a: Alert): Promise<void> {
-  if (!emailConfigured()) return;
+/**
+ * E-mail aux rôles qui peuvent décider, si l'envoi est configuré. Aucun secret ni donnée de voyageur : seulement le titre et le détail de l'alerte.
+ * Sans Resend (RESEND_API_KEY ou EMAIL_FROM absents), rien n'est tenté ni compté : l'alerte reste ouverte et visible dans l'écran « Alertes » et la pastille du menu.
+ * Chaque envoi réserve d'abord une tentative en base (atomique, une seule à la fois par alerte, plafonnée à MAX_NOTIFY_ATTEMPTS) ;
+ * notifiedAt n'est posé que si Resend a accepté au moins un message : sinon la surveillance relance (retryPendingNotifications).
+ */
+async function notifyAlert(a: Alert, now = new Date()): Promise<boolean> {
+  if (!emailConfigured()) return false;
+  const claimed = await db.update(executionAlerts).set({ notifyAttempts: sql`${executionAlerts.notifyAttempts} + 1`, notifyAttemptedAt: now })
+    .where(and(eq(executionAlerts.id, a.id), eq(executionAlerts.status, "OPEN"), isNull(executionAlerts.notifiedAt), lt(executionAlerts.notifyAttempts, MAX_NOTIFY_ATTEMPTS),
+      or(isNull(executionAlerts.notifyAttemptedAt), lte(executionAlerts.notifyAttemptedAt, new Date(+now - NOTIFY_RETRY_AFTER_MS))))).returning({ id: executionAlerts.id });
+  if (!claimed.length) return false;
   const to = await db.select({ email: users.email }).from(users).where(and(eq(users.tenantId, a.tenantId), inArray(users.role, rolesWith("action.rollback"))));
-  if (!to.length) return;
+  if (!to.length) return false;
   const base = (process.env.APP_URL ?? "").replace(/\/$/, "");
   const link = base ? `${base}/alertes` : "";
   const subject = `[NuitSignal] ${a.severity === "CRITICAL" ? "Alerte critique" : "Alerte"} : ${ALERT_KINDS[a.kind as AlertKind]?.label ?? a.kind}`;
   const text = `${a.title}\n\n${a.detail}\n${link ? `\nVoir et traiter l'alerte : ${link}\n` : ""}`;
   const html = `<p><strong>${esc(a.title)}</strong></p><p>${esc(a.detail)}</p>${link ? `<p><a href="${esc(link)}">Voir et traiter l'alerte</a></p>` : ""}`;
+  // la clé d'idempotence est la même à chaque relance : un message déjà accepté par Resend n'est pas envoyé deux fois
   const sent = await Promise.all(to.map((r) => sendEmail({ to: r.email, subject, html, text, idempotencyKey: `${a.id}:${r.email}` })));
-  if (sent.some(Boolean)) await db.update(executionAlerts).set({ notifiedAt: new Date() }).where(eq(executionAlerts.id, a.id));
+  if (!sent.some(Boolean)) return false;
+  await db.update(executionAlerts).set({ notifiedAt: now }).where(eq(executionAlerts.id, a.id));
+  return true;
+}
+
+/**
+ * Relance des alertes ouvertes jamais notifiées (Resend refusé ou indisponible lors de l'envoi initial) : à chaque passage de la surveillance,
+ * dans la limite de MAX_NOTIFY_ATTEMPTS envois par alerte. Une alerte déjà notifiée, prise en compte ou résolue n'est jamais renvoyée.
+ * Sans Resend configuré : aucune tentative.
+ */
+export async function retryPendingNotifications(now = new Date()): Promise<number> {
+  if (!emailConfigured()) return 0;
+  const rows = await db.select().from(executionAlerts).where(and(eq(executionAlerts.status, "OPEN"), isNull(executionAlerts.notifiedAt), lt(executionAlerts.notifyAttempts, MAX_NOTIFY_ATTEMPTS),
+    or(isNull(executionAlerts.notifyAttemptedAt), lte(executionAlerts.notifyAttemptedAt, new Date(+now - NOTIFY_RETRY_AFTER_MS))))).orderBy(asc(executionAlerts.createdAt)).limit(50);
+  let n = 0;
+  for (const a of rows) { try { if (await notifyAlert(a, now)) n++; } catch (e) { console.error("[alertes] relance impossible", a.id, e instanceof Error ? e.message : e); } }
+  return n;
 }
 
 /** Résout les alertes non résolues d'une action (toutes, ou seulement certains types) : la situation est redevenue conforme ou a été traitée. */
@@ -146,19 +190,19 @@ export async function openAlertCount(tenantId: string): Promise<number> {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------
-// Surveillance planifiée (appelée par le planificateur toutes les 15 minutes)
+// Surveillance planifiée (tâche indépendante du planificateur des lectures, toutes les executionWatchEveryMs() : 5 minutes par défaut)
 // ---------------------------------------------------------------------------------------------------------------------------------------------------
-export type WatchResult = { stuck: number; pending: number; driftChecked: number; drift: number; resolved: number };
+export type WatchResult = { stuck: number; pending: number; renotified: number; driftChecked: number; drift: number; resolved: number };
 
 /** Actions bloquées en exécution, lignes de journal jamais parties, puis dérive des écritures déjà faites. Une erreur sur un élément n'arrête pas les autres. */
 export async function runExecutionWatch(now = new Date()): Promise<WatchResult> {
-  const out: WatchResult = { stuck: 0, pending: 0, driftChecked: 0, drift: 0, resolved: 0 };
+  const out: WatchResult = { stuck: 0, pending: 0, renotified: 0, driftChecked: 0, drift: 0, resolved: 0 };
 
   // 1) action restée « en exécution »
   const stuck = await db.select().from(revenueActions).where(and(eq(revenueActions.status, "EXECUTING"), lte(revenueActions.updatedAt, new Date(+now - STUCK_AFTER_MS))));
   for (const a of stuck) {
     const r = await raiseAlert({ tenantId: a.tenantId, propertyId: a.propertyId, actionId: a.id, kind: "STUCK", dedupeKey: `STUCK:${a.id}`,
-      title: `« ${a.label} » est restée en exécution depuis plus de 15 minutes`,
+      title: `« ${a.label} » est restée en exécution depuis plus de ${Math.round(STUCK_AFTER_MS / 60_000)} minutes`,
       detail: "L'exécution ne s'est jamais terminée (arrêt du serveur ?). L'écriture a pu partir chez PriceLabs : vérifiez la grille dans PriceLabs, puis marquez l'action comme interrompue pour pouvoir lancer un retour arrière." });
     if (r) out.stuck++;
   }
@@ -178,6 +222,9 @@ export async function runExecutionWatch(now = new Date()): Promise<WatchResult> 
   out.resolved += await close(sql`${executionAlerts.kind} = 'STUCK' and ${executionAlerts.actionId} in (select id from revenue_actions where status <> 'EXECUTING')`, "L'action n'est plus en exécution.");
   out.resolved += await close(sql`${executionAlerts.kind} = 'STUCK_WRITE' and ${executionAlerts.writeId} in (select id from external_writes where status <> 'PENDING')`, "La ligne du journal n'est plus en préparation.");
   out.resolved += await close(sql`${executionAlerts.actionId} in (select id from revenue_actions where status in ('REJECTED','CANCELLED','EXPIRED','ROLLED_BACK','CLOSED'))`, "L'action est arrivée à un état final.");
+
+  // 3 bis) relance des alertes ouvertes jamais notifiées, avant la dérive (relectures PriceLabs, plus lentes) pour ne pas retarder les e-mails
+  try { out.renotified = await retryPendingNotifications(now); } catch (e) { console.error("[alertes] relance", e instanceof Error ? e.message : e); }
 
   // 4) dérive : relecture des écritures déjà faites, au plus une action par logement et par passage (PriceLabs limite les appels)
   const dueCut = new Date(+now - DRIFT_EVERY_MS), today = todayISO(now), seen = new Set<string>();
@@ -223,3 +270,17 @@ export async function runExecutionWatch(now = new Date()): Promise<WatchResult> 
 
 /** Tri stable des alertes pour l'affichage : critiques d'abord. */
 export const bySeverity = (a: Alert, b: Alert) => (a.severity === b.severity ? +b.createdAt - +a.createdAt : a.severity === "CRITICAL" ? -1 : 1);
+
+const gw = globalThis as unknown as { __nsWatchBusy?: boolean };
+/**
+ * Un passage de la surveillance, avec son propre verrou : indépendant du planificateur des lectures et revues (runDue), dont les passages longs
+ * (lectures PriceLabs, revues) ou le verrou « occupé » retarderaient sinon les alertes. Un passage à la fois par serveur ; plusieurs serveurs sans risque
+ * (une seule alerte par clé, relectures et relances réservées en base).
+ */
+export async function runExecutionWatchTick(now = new Date()): Promise<WatchResult | null> {
+  if (gw.__nsWatchBusy) return null;
+  gw.__nsWatchBusy = true;
+  try { return await runExecutionWatch(now); }
+  catch (e) { console.error("[alertes]", e instanceof Error ? e.message : e); return null; }
+  finally { gw.__nsWatchBusy = false; }
+}

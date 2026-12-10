@@ -127,14 +127,45 @@ Plan (écrit avant l'implémentation).
 **Ce qui est livré**
 - **Table `execution_alerts`** (migration 0027, idempotente, isolation par propriétaire) : type, gravité, action / logement / écriture concernés, texte, clé de dédoublonnage (une seule alerte non résolue par clé), statut OUVERTE / PRISE EN COMPTE / RÉSOLUE, date d'envoi de l'e-mail.
 - **Alerte immédiate** (donc dans les 15 minutes) aux points d'échec : écriture refusée (WRITE_FAILED), écriture envoyée sans confirmation (WRITE_UNCONFIRMED), retour arrière en échec (ROLLBACK_FAILED), précondition non remplie (PRECONDITION_FAILED), vérification en écart (DRIFT).
-- **Surveillance planifiée** (planificateur existant, toutes les 15 min) : action restée en exécution > 15 min (STUCK), ligne de journal « en préparation » > 10 min, et **contrôle de dérive** : relecture chez PriceLabs des actions écrites (exécutées, vérifiées, en mesure) toutes les 6 h au plus, écart → alerte DRIFT, retour à la conformité → alerte résolue.
+- **Surveillance planifiée** (tâche à part, toutes les 5 min par défaut, voir « Délais de notification » ci-dessous) : action restée en exécution > 8 min (STUCK), ligne de journal « en préparation » > 8 min, et **contrôle de dérive** : relecture chez PriceLabs des actions écrites (exécutées, vérifiées, en mesure) toutes les 6 h au plus, écart → alerte DRIFT, retour à la conformité → alerte résolue.
 - **Résolution automatique** : retour arrière réussi, vérification conforme, relecture conforme, action sortie de l'exécution.
-- **E-mail** aux rôles qui peuvent décider (propriétaire, administrateur, revenue manager) via Resend, seulement si `RESEND_API_KEY` et `EMAIL_FROM` sont renseignées ; sinon l'alerte reste visible dans l'application. Aucun secret ni donnée de voyageur dans le message.
+- **E-mail** aux rôles qui peuvent décider (propriétaire, administrateur, revenue manager) via Resend, seulement si `RESEND_API_KEY` et `EMAIL_FROM` sont renseignées ; sinon l'alerte reste visible dans l'application (voir « Relance et absence de Resend »). Aucun secret ni donnée de voyageur dans le message.
 - **Écran « Alertes »** (responsive, menu + pastille du nombre d'alertes ouvertes) : à traiter / prises en compte / résolues, lien vers le dossier, bouton « Prendre en compte » et, pour une action bloquée, « Marquer comme interrompue » (l'action passe en échec, le retour arrière devient possible). Alertes de l'action rappelées sur sa fiche.
 - **Audit** : `alert.raised`, `alert.acknowledged` (+ `action.failed` pour la reprise).
 
 **Hors périmètre** : envoi vers Slack ou SMS ; reprise automatique d'une exécution bloquée (toujours décidée par une personne).
 
-**Variables d'environnement** : aucune nouvelle ; la description de `RESEND_API_KEY` / `EMAIL_FROM` mentionne désormais les alertes.
+**Variables d'environnement** : `EXECUTION_WATCH_MINUTES` (voir ci-dessous) ; la description de `RESEND_API_KEY` / `EMAIL_FROM` mentionne les alertes.
+
+### Délais de notification (exigence : 15 minutes au plus)
+
+Constat avant correction : la surveillance était appelée en fin de `runDue` (planificateur des lectures et revues, `setInterval` de 15 min). Une action bloquée n'était donc alertée qu'à 15 min de seuil + jusqu'à 15 min de cadence = **30 min au pire** (écriture « en préparation » : 10 + 15 = 25 min), et plus encore si un passage long de lectures PriceLabs / revues précédait la surveillance, ou si un passage était encore en cours (verrou « occupé » : le passage suivant était sauté). Les alertes d'échec immédiat n'ont jamais eu ce problème.
+
+Correction : la surveillance (`runExecutionWatchTick`, `src/lib/services/execution-alerts.ts`) est une **tâche indépendante** lancée par `src/instrumentation-node.ts` toutes les `executionWatchEveryMs()` (5 min par défaut), avec son propre verrou ; elle n'est plus derrière `runDue`, ni derrière les drapeaux `sync.scheduled` / `review.scheduled` (couper les lectures ou revues ne coupe pas les alertes). Seuils ramenés à 8 min. Une seule alerte non résolue par clé reste garantie par l'index unique : aucun e-mail en double, même avec plusieurs serveurs.
+
+Pire cas entre l'événement et l'e-mail, Resend disponible (défaut : cadence 5 min) :
+
+| Type d'alerte | Événement | Détection | Pire cas événement → e-mail |
+|---|---|---|---|
+| WRITE_FAILED, WRITE_UNCONFIRMED, ROLLBACK_FAILED, PRECONDITION_FAILED, PROMO_MISMATCH, DRIFT à la vérification | échec dans la requête | immédiate, dans la requête | 0 min (au plus le délai d'attente de Resend, 10 s) |
+| STUCK (action restée en exécution) | dernier changement d'état (`updatedAt`) | seuil 8 min, puis prochain passage | 8 + 5 = **13 min** |
+| STUCK_WRITE (ligne de journal « en préparation ») | dernière mise à jour de la ligne | seuil 8 min, puis prochain passage | 8 + 5 = **13 min** |
+| DRIFT (relecture planifiée) | constat de l'écart par la relecture | dans le passage de la relecture | 0 min après le constat ; relecture au plus tard à son échéance (6 h après la précédente) + 5 min |
+| UNREADABLE (relecture impossible) | échec de la relecture | dans le passage de la relecture | 0 min après le constat ; nouvel essai 1 h plus tard |
+| Tout type, premier envoi refusé par Resend | refus | relance au passage suivant | + 5 min (et 1 min minimum entre deux envois), soit 13 + 5 = 18 min pour STUCK |
+
+Bornes : `EXECUTION_WATCH_MINUTES` accepte 1 à 7 ; au maximum, 8 + 7 = 15 min. Le test `execution-alerts.db.test.ts` (« délai de notification : 15 minutes au plus ») rejoue la surveillance à horloge simulée, à plusieurs phases de la grille de passages, et vérifie ces bornes.
+
+Limites assumées, à connaître :
+- **Dérive** : NuitSignal ne voit une modification faite chez PriceLabs qu'en relisant (PriceLabs limite les appels à 60 par minute). Le délai « 15 minutes » court donc depuis le **constat** de l'écart ; entre la modification chez PriceLabs et le constat, il peut s'écouler jusqu'à 6 h (`DRIFT_EVERY_MS`, 8 relectures par passage). Raccourcir cette période est une décision de charge d'appels, pas de code d'alerte.
+- **Serveur arrêté** : aucune surveillance ne tourne ; la première passe a lieu 10 s après le redémarrage, l'alerte part alors avec le retard de l'arrêt.
+- **Resend en panne** : la garantie de 15 minutes vaut Resend disponible ; l'alerte est dans tous les cas visible dans l'application dès sa création.
+
+### Relance et absence de Resend
+
+- Colonnes `notify_attempts` et `notify_attempted_at` (migration `0044`, idempotente). Chaque envoi réserve d'abord une tentative en base (atomique : un seul serveur envoie), puis `notifiedAt` n'est posé que si Resend a accepté au moins un message.
+- À chaque passage de la surveillance (`retryPendingNotifications`), une alerte **OUVERTE** dont `notifiedAt` est nul est renotifiée, au plus **5 envois** par alerte (`MAX_NOTIFY_ATTEMPTS`, premier compris), au moins 1 min entre deux envois. Une alerte déjà notifiée, prise en compte ou résolue n'est jamais renvoyée ; une alerte rouverte par un nouveau motif repart de zéro. La clé d'idempotence Resend (`<alerte>:<destinataire>`) évite un doublon si un message est parti sans que la réponse soit revenue.
+- **Resend non configuré** (`RESEND_API_KEY` ou `EMAIL_FROM` absent) : aucune tentative n'est faite ni comptée ; l'alerte est créée, reste OUVERTE, visible dans l'écran « Alertes » et la pastille du menu. Si Resend est configuré plus tard, les alertes encore ouvertes et jamais notifiées sont envoyées au passage suivant. Comportement vérifié par test (« Resend non configuré »).
+- **Variable `EXECUTION_WATCH_MINUTES`** (facultative, 5 par défaut, entier de 1 à 7, valeur invalide = 5, lue au démarrage) : décrite dans `.env.example`, `docker-compose.yml` (`${EXECUTION_WATCH_MINUTES:-5}`, jamais vide pour Coolify), README et le code (`executionWatchEveryMs`).
 
 *(Les sections des autres US sont ajoutées au fil de l'épic.)*
