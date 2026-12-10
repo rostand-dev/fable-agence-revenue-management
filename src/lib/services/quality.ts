@@ -18,13 +18,14 @@ import { PortfolioError, type PortfolioActor } from "./portfolio";
 const { properties, reservations } = schema;
 type Ex = Pick<typeof db, "select">;
 
-export type QualityView = QualityReport & { name: string; status: string; isDemo: boolean; minDays: number };
+export type QualityView = QualityReport & { name: string; status: string; isDemo: boolean; superhoteLinked: boolean; minDays: number };
 
 /**
  * Contrôles de cohérence des réservations d'un logement de cet espace (lecture seule). Les fiches que le propriétaire a écartées
  * (confirmation d'après relevé, migration 0040) ne déclenchent aucune alerte ; les annulées non plus.
  */
 export async function loadCoherence(ex: Ex, tenantId: string, propertyId: string): Promise<CoherenceReport> {
+  // cleaningCents reste lu : `setAsideBy` (stillReplaces) compare le ménage de la fiche à celui enregistré dans la confirmation pour savoir si elle est toujours écartée.
   const rows = await ex.select({
     externalId: reservations.externalId, channel: reservations.channel, status: reservations.status, checkIn: reservations.checkIn, checkOut: reservations.checkOut,
     grossRoomCents: reservations.grossRoomCents, cleaningCents: reservations.cleaningCents, bookedAt: reservations.bookedAt, source: reservations.source, amountsFromStatement: reservations.amountsFromStatement,
@@ -58,7 +59,7 @@ async function evaluate(ex: Ex, tenantId: string, propertyId: string, lock = fal
 
 export async function getQuality(tenantId: string, propertyId: string): Promise<QualityView> {
   const { p, report, minDays } = await evaluate(db, tenantId, propertyId);
-  return { ...report, name: p.name, status: p.status, isDemo: p.isDemo, minDays };
+  return { ...report, name: p.name, status: p.status, isDemo: p.isDemo, superhoteLinked: !!p.superhote?.rentalId, minDays };
 }
 
 /**

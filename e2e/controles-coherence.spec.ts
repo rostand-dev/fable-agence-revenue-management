@@ -81,8 +81,15 @@ test("Contrôles de cohérence : alertes conseil dans la checklist de qualité, 
   await expectNoHorizontalOverflow(page, "/qualite avec alertes");
   await shot(page, info, "qualite-alertes");
 
-  // lien vers l'écran des écarts de réservations
-  await row.getByRole("link", { name: "Voir les écarts de réservations" }).click();
+  // sans SuperHote rattaché, l'écran des écarts n'a rien à comparer : aucun lien
+  await expect(row.getByRole("link", { name: "Comparer SuperHote et PriceLabs" })).toHaveCount(0);
+  await expect(page.getByTestId("quality-zeroAmount").getByRole("link", { name: "Comparer SuperHote et PriceLabs" })).toHaveCount(0);
+
+  // SuperHote rattaché : le lien apparaît et mène à l'écran des écarts de réservations
+  const c3 = new Client({ connectionString: process.env.DATABASE_URL }); await c3.connect();
+  try { await c3.query(`update properties set superhote = '{"rentalId":"coh-rental"}'::jsonb where id = $1`, [id]); } finally { await c3.end(); }
+  await page.goto(`/logements/${id}/qualite`);
+  await row.getByRole("link", { name: "Comparer SuperHote et PriceLabs" }).click();
   await expect(page).toHaveURL(new RegExp(`/logements/${id}/ecarts-reservations$`));
   await expect(page.getByRole("heading", { level: 1, name: /SuperHote face à PriceLabs/ })).toBeVisible();
   await expectNoHorizontalOverflow(page, "/ecarts-reservations");

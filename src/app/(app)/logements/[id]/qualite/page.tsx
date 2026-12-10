@@ -23,7 +23,7 @@ const FIX = (id: string, k: QualityFix) => ({
   couts: { href: `/logements/${id}/couts`, label: "Compléter les coûts" },
   mapping: { href: `/logements/${id}/mapping`, label: "Confirmer le mapping" },
   validations: { href: `/logements/${id}/validations`, label: "Ouvrir les validations" },
-  ecarts: { href: `/logements/${id}/ecarts-reservations`, label: "Voir les écarts de réservations" },
+  ecarts: { href: `/logements/${id}/ecarts-reservations`, label: "Comparer SuperHote et PriceLabs" },
 })[k];
 
 const CHANNEL: Record<string, string> = { AIRBNB: "Airbnb", BOOKING: "Booking.com", DIRECT: "Direct", INCONNU: "Inconnu" };
@@ -58,7 +58,8 @@ export default async function Qualite({ params }: { params: Promise<{ id: string
             {i.finding.more > 0 && <p><small>{i.finding.more} autre{i.finding.more > 1 ? "s" : ""} réservation{i.finding.more > 1 ? "s" : ""} en cause, non détaillée{i.finding.more > 1 ? "s" : ""}.</small></p>}
           </div>
         )}
-        {!i.ok && (can(user.role, "property.manage") || (i.fix !== "dossier" && i.fix !== "couts")) && <Link className="btn btn-ghost btn-sm" href={fix.href}><Icon name="sliders" />{fix.label}</Link>}
+        {!i.ok && (can(user.role, "property.manage") || (i.fix !== "dossier" && i.fix !== "couts")) && (i.fix !== "ecarts" || (!q.isDemo && q.superhoteLinked)) && // l'écran des écarts compare SuperHote et PriceLabs : introuvable pour un logement de démonstration, vide sans SuperHote
+           <Link className="btn btn-ghost btn-sm" href={fix.href}><Icon name="sliders" />{fix.label}</Link>}
       </li>
     );
   };

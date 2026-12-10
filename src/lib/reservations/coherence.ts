@@ -31,7 +31,7 @@ export type CoherenceFinding = {
   rule: CoherenceRule;
   /** Fiches « Direct » en cause (DIRECT_OVERLAP, DIRECT_BULK), nuits comptées en trop (DOUBLE_NIGHTS), réservations à 0 € (ZERO_AMOUNT). */
   count: number;
-  /** Au plus COHERENCE_MAX_LINES réservations, par arrivée. */
+  /** Au plus COHERENCE_MAX_LINES réservations, de l'arrivée la plus récente à la plus ancienne. */
   lines: CoherenceLine[];
   /** Réservations en cause non détaillées. */
   more: number;
@@ -41,7 +41,8 @@ export type CoherenceFinding = {
 export type CoherenceReport = Record<CoherenceRule, CoherenceFinding>;
 
 const lineOf = (r: CoherenceResa): CoherenceLine => ({ externalId: r.externalId, channel: r.channel, status: r.status, checkIn: r.checkIn, checkOut: r.checkOut, amountCents: r.grossRoomCents, bookedAt: r.bookedAt });
-const byStay = (a: CoherenceResa, b: CoherenceResa) => a.checkIn.localeCompare(b.checkIn) || a.externalId.localeCompare(b.externalId);
+/** Du séjour le plus récent au plus ancien : le détail, limité, montre d'abord ce qui est le plus utile à corriger. */
+const byStay = (a: CoherenceResa, b: CoherenceResa) => b.checkIn.localeCompare(a.checkIn) || a.externalId.localeCompare(b.externalId);
 function finding(rule: CoherenceRule, count: number, involved: CoherenceResa[], days?: CoherenceFinding["days"]): CoherenceFinding {
   const rows = [...new Map(involved.map((r) => [r.externalId, r])).values()].sort(byStay);
   return { rule, count, lines: rows.slice(0, COHERENCE_MAX_LINES).map(lineOf), more: Math.max(0, rows.length - COHERENCE_MAX_LINES), ...(days ? { days } : {}) };

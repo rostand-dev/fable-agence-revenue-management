@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { db, newId, schema } from "@/db";
 import { DIRECT_BULK_THRESHOLD } from "@/lib/reservations/coherence";
@@ -59,7 +59,7 @@ describe("contrôles de cohérence dans la qualité du logement", () => {
       replaced: { externalId: "d1", grossRoomCents: 30000, cleaningCents: null }, confirmedBy: t.userId, confirmedByName: "Test",
     });
     expect((await item(t, "directOverlap")).ok).toBe(true);
-    await db.update(schema.reservations).set({ grossRoomCents: 25000 }).where(eq(schema.reservations.externalId, "d1")); // la source l'a modifiée : elle compte de nouveau
+    await db.update(schema.reservations).set({ grossRoomCents: 25000 }).where(and(eq(schema.reservations.tenantId, t.tenantId), eq(schema.reservations.propertyId, t.id), eq(schema.reservations.externalId, "d1"))); // la source l'a modifiée : elle compte de nouveau
     expect((await item(t, "directOverlap")).ok).toBe(false);
   });
 

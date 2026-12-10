@@ -127,6 +127,13 @@ describe("fiches « Direct » créées en masse le même jour", () => {
     expect(f.lines).toHaveLength(COHERENCE_MAX_LINES);
     expect(f.more).toBe(49 - COHERENCE_MAX_LINES);
   });
+  it("le détail limité garde les séjours les plus récents, du plus récent au plus ancien ; le décompte reste exact", () => {
+    const rows = Array.from({ length: 12 }, (_, i) => direct({ externalId: `s${i}`, bookedAt: "2025-12-03", checkIn: `2026-${String(i + 1).padStart(2, "0")}-05`, checkOut: `2026-${String(i + 1).padStart(2, "0")}-07` }));
+    const f = coherenceCheck(rows).DIRECT_BULK;
+    expect(f.count).toBe(12);
+    expect(f.lines.map((l) => l.externalId)).toEqual(["s11", "s10", "s9", "s8", "s7", "s6", "s5", "s4", "s3", "s2"]);
+    expect(f.more).toBe(2);
+  });
   it("des fiches réparties sur plusieurs jours ne déclenchent rien ; deux jours en masse sont tous deux signalés", () => {
     const spread = Array.from({ length: 30 }, (_, i) => direct({ bookedAt: `2025-12-${String(i + 1).padStart(2, "0")}` }));
     expect(coherenceCheck(spread).DIRECT_BULK.count).toBe(0);
