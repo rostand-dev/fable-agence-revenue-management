@@ -13,6 +13,7 @@ export function jobsCatalog(env: Env = process.env): JobDef[] {
     { name: "execution-notify", label: "Surveillance d'exécution (relances d'e-mail)", everyMs: watch, enabled: true, critical: false },
     { name: "execution-drift", label: "Surveillance d'exécution (dérive PriceLabs)", everyMs: watch, enabled: true, critical: false },
     { name: "llm-sync", label: "Synchronisation du registre des modèles LLM", everyMs: 60 * 60_000, enabled: syncIntervalHours(env) > 0, critical: false },
+    { name: "retention", label: "Conservation des données personnelles (RGPD)", everyMs: 60 * 60_000, enabled: true, critical: false },
     { name: "ops-watch", label: "Surveillance d'exploitation", everyMs: OPS_WATCH_EVERY_MS, enabled: true, critical: false },
   ];
 }

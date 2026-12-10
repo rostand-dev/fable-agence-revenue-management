@@ -42,22 +42,22 @@ export const POLICY_BLOCKS: Block[] = [
   {
     "t": "h",
     "level": 2,
-    "text": "Ce que nous ne conservons pas : l'identité de vos voyageurs"
+    "text": "Ce que nous ne collectons pas : l'identité de vos voyageurs"
   },
   {
     "t": "p",
     "inline": [
       {
         "t": "text",
-        "v": "NuitSignal n'a pas besoin de connaître vos voyageurs. Nous ne conservons "
+        "v": "NuitSignal n'a pas besoin de connaître vos voyageurs. Nous ne "
       },
       {
         "t": "strong",
-        "v": "ni nom, ni e-mail, ni téléphone, ni adresse de voyageur"
+        "v": "collectons volontairement"
       },
       {
         "t": "text",
-        "v": ". Seuls les dates, le nombre de nuits, le canal de réservation et les montants sont conservés. Si une donnée identifiante venait malgré tout à être enregistrée, elle serait "
+        "v": " ni nom, ni e-mail, ni téléphone, ni adresse de voyageur. Seuls les dates, le nombre de nuits, le canal de réservation et les montants sont enregistrés. Si une source en transmettait malgré tout (dans un champ imprévu ou un texte libre), nous la neutralisons à l'enregistrement quand nous la reconnaissons ; si une donnée identifiante venait malgré tout à être enregistrée, elle serait "
       },
       {
         "t": "strong",
@@ -331,7 +331,7 @@ export const POLICY_BLOCKS: Block[] = [
         [
           {
             "t": "text",
-            "v": "Selon le fournisseur : à confirmer ; Agnes AI traite hors de l'Union européenne (Singapour, États-Unis)"
+            "v": "Selon le fournisseur : à confirmer (pour Agnes AI, la région est à confirmer : sa politique évoque Singapour et les États-Unis)"
           }
         ]
       ]

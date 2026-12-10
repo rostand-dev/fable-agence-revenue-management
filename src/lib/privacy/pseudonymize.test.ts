@@ -68,6 +68,16 @@ describe("pseudonymisation d'une charge utile", () => {
     const clean = { id: 1, checkin: "2022-03-01", nights: 2, total_price: 100 };
     expect(scrubTravellerPayload(clean, { secret: SECRET })).toEqual({ value: clean, changed: 0 });
   });
+  it("au-delà de la profondeur analysée, la valeur est masquée au lieu de passer telle quelle (et le masque est stable)", () => {
+    let deep: any = { guest_email: "cache@exemple.fr", note: "Marie Dupont" };
+    for (let i = 0; i < 20; i++) deep = { n: deep };
+    const r = scrubTravellerPayload({ montant: 12, imbrique: deep }, { secret: SECRET });
+    expect(JSON.stringify(r.value)).not.toMatch(/cache@exemple|Marie|Dupont/);
+    expect(JSON.stringify(r.value)).toContain("[donnée personnelle masquée]");
+    expect(r.changed).toBeGreaterThan(0);
+    expect((r.value as any).montant).toBe(12);
+    expect(scrubTravellerPayload(r.value, { secret: SECRET }).changed).toBe(0); // idempotent
+  });
   it("maskText : nettoie aussi les e-mails et téléphones d'un texte libre, pas sans l'option", () => {
     const txt = { error: "échec pour marie@exemple.fr, tél. +33 6 12 34 56 78" };
     expect(scrubTravellerPayload(txt, { secret: SECRET }).changed).toBe(0);

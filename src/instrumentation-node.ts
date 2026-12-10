@@ -1,5 +1,6 @@
 import { ensureMigrated } from "@/db";
 import { runDue } from "@/lib/services/scheduler";
+import { runRetentionTick } from "@/lib/services/retention";
 import { executionWatchEveryMs, runExecutionSlowTick, runExecutionWatchTick } from "@/lib/services/execution-alerts";
 import { startJobs } from "@/lib/services/jobs";
 import { ensureDemoAccount } from "@/lib/services/demo-account";
@@ -48,6 +49,10 @@ export async function start() {
   setInterval(watch, executionWatchEveryMs());
   setTimeout(watchSlow, 12_000);
   setInterval(watchSlow, executionWatchEveryMs());
+  // US-123 : conservation des données personnelles, tâche à part du planificateur (battement `retention`) : un contrôle par heure, un vrai passage par jour au plus (verrou en base)
+  const retention = () => trackJob("retention", () => runRetentionTick()).catch((e) => console.error("[conservation]", e instanceof Error ? e.message : e));
+  setTimeout(retention, 90_000);
+  setInterval(retention, 60 * 60_000);
   // Registre LLM (prix et disponibilité des modèles) : une passe au démarrage puis un contrôle horaire ; ne synchronise que si la dernière passe est assez ancienne (LLM_SYNC_INTERVAL_HOURS, 0 = désactivé).
   const llmSync = () => (syncIntervalHours() > 0 ? trackJob("llm-sync", () => runLlmSyncIfDue().then(() => runObservedSuspension())) : Promise.resolve()).catch((e) => console.error("[registre LLM]", e));
   setTimeout(llmSync, 45_000);

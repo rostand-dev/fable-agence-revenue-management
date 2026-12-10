@@ -8,6 +8,7 @@ import { failure } from "@/test/errors";
 import { makeProperty, makeTenant } from "@/test/db";
 import { cancelDeletionByToken, cancelDeletionOnLogin, deletionTokenValid, dueDeletions, pendingDeletionOf, purgeAccount, requestAccountDeletion, tenantsPendingDeletion } from "./account-deletion";
 import { applyRetention } from "./retention";
+import { deletionStateAtLogin } from "./account-deletion";
 import { seedDemo } from "./seed";
 
 const SECRET = "secret-de-test-assez-long-0123456789";
@@ -21,6 +22,8 @@ async function account(label: string) {
   await db.update(schema.tenants).set({ name: `Société ${label}` }).where(eq(schema.tenants.id, t.tenantId));
   return { ...t, email, name, user: { id: t.userId, name, email, tenantId: t.tenantId } };
 }
+/** La base ne pseudonymise le journal que pour une demande échue à SON horloge : on fait échoir la demande (la purge reçoit en plus une date simulée). */
+const makeDue = (userId: string) => db.execute(sql`update account_deletions set purge_at = now() - interval '1 hour' where user_id = ${userId} and cancelled_at is null and purged_at is null`);
 const tokenOf = async (userId: string) => (await pendingDeletionOf(userId))!;
 const tenantRows = async (tenantId: string) => {
   const r = await db.execute(sql`select table_name from information_schema.columns where table_schema = current_schema() and column_name = 'tenant_id' and table_name not in ('audit_events', 'account_deletions') order by table_name`);
@@ -36,8 +39,10 @@ describe("demande de suppression", () => {
     const a = await account("Demande");
     await db.insert(schema.sessions).values({ id: newId("ses"), userId: a.userId, expiresAt: new Date(Date.now() + day) });
     await db.insert(schema.rememberTokens).values({ id: newId("rem"), userId: a.userId, familyId: "f", tokenHash: newId("h"), expiresAt: new Date(Date.now() + day) });
+    await db.insert(schema.passwordResets).values({ id: newId("pwr"), userId: a.userId, tokenHash: newId("h"), expiresAt: new Date(Date.now() + day) });
     const r = await requestAccountDeletion(a.user, T0);
     expect(r.ok).toBe(true);
+    expect(await db.select().from(schema.passwordResets).where(eq(schema.passwordResets.userId, a.userId))).toHaveLength(0); // liens de réinitialisation en cours annulés
     if (r.ok) expect(+r.purgeAt).toBe(+T0 + ACCOUNT_DELETION_GRACE_DAYS * day);
     expect(await db.select().from(schema.sessions).where(eq(schema.sessions.userId, a.userId))).toHaveLength(0);
     expect(await db.select().from(schema.rememberTokens).where(eq(schema.rememberTokens.userId, a.userId))).toHaveLength(0);
@@ -115,6 +120,7 @@ describe("purge définitive après 30 jours", () => {
 
     await requestAccountDeletion(a.user, T0);
     const auditBefore = await db.select().from(schema.auditEvents).where(eq(schema.auditEvents.tenantId, a.tenantId));
+    await makeDue(a.userId);
     const d = await tokenOf(a.userId);
     const r = await purgeAccount(d.id, new Date(+T0 + 31 * day));
     expect(r).toMatchObject({ purged: true, tenantDeleted: true });
@@ -153,39 +159,101 @@ describe("purge définitive après 30 jours", () => {
     const id = await recordAudit(db, { tenantId: a.tenantId, actor: "system", type: "review.completed", entity: "ReviewRun", entityId: "r", summary: `Écrit par ${a.name}` });
     expect(await failure(db.execute(sql`update audit_events set summary = 'falsifié' where id = ${id}`))).toMatch(/ajout seul/);
     expect(await failure(db.execute(sql`update audit_events set summary = 'falsifié' where id = ${id}`))).toMatch(/UPDATE refusé/);
-    // la fonction, elle, ne réécrit que le texte d'un espace
-    const n = (await db.execute(sql`select ns_rgpd_pseudonymize_audit(${a.tenantId}, ARRAY[${a.name}]::text[], '[compte supprimé]') as n`)).rows[0].n;
+    // la fonction exige une demande échue : sans elle (aucune demande, ou délai de grâce en cours), elle refuse et ne touche à rien
+    expect(await failure(db.execute(sql`select ns_rgpd_pseudonymize_audit(${a.tenantId}, ARRAY[${a.name}]::text[])`))).toMatch(/aucune demande de suppression échue/);
+    await requestAccountDeletion(a.user, T0);
+    expect(await failure(db.execute(sql`select ns_rgpd_pseudonymize_audit(${a.tenantId}, ARRAY[${a.name}]::text[])`))).toMatch(/aucune demande de suppression échue/);
+    expect((await db.select().from(schema.auditEvents).where(eq(schema.auditEvents.id, id)))[0].summary).toBe(`Écrit par ${a.name}`);
+    // demande échue : la fonction ne réécrit que le texte de l'espace demandé
+    await makeDue(a.userId);
+    const n = (await db.execute(sql`select ns_rgpd_pseudonymize_audit(${a.tenantId}, ARRAY[${a.name}]::text[]) as n`)).rows[0].n;
     expect(Number(n)).toBe(1);
     const [row] = await db.select().from(schema.auditEvents).where(eq(schema.auditEvents.id, id));
     expect(row.summary).toBe("Écrit par [compte supprimé]");
+    // après la fonction, plus de fenêtre ouverte : UPDATE direct, DELETE et TRUNCATE restent refusés
     expect(await failure(db.execute(sql`update audit_events set summary = 'falsifié' where id = ${id}`))).toMatch(/ajout seul/);
     expect(await failure(db.execute(sql`delete from audit_events where id = ${id}`))).toMatch(/ajout seul/);
     expect(await failure(db.execute(sql`truncate audit_events`))).toMatch(/ajout seul/);
-    // espace obligatoire, textes trop courts ignorés
-    expect(await failure(db.execute(sql`select ns_rgpd_pseudonymize_audit('', ARRAY['abc']::text[], 'x')`))).toMatch(/espace obligatoire/);
-    expect(Number((await db.execute(sql`select ns_rgpd_pseudonymize_audit(${a.tenantId}, ARRAY['ab', '  ']::text[], 'x') as n`)).rows[0].n)).toBe(0);
+    // espace obligatoire ; textes trop courts ignorés ; le remplacement n'est plus un paramètre (l'ancienne signature n'existe plus)
+    expect(await failure(db.execute(sql`select ns_rgpd_pseudonymize_audit('', ARRAY['abc']::text[])`))).toMatch(/espace obligatoire/);
+    expect(Number((await db.execute(sql`select ns_rgpd_pseudonymize_audit(${a.tenantId}, ARRAY['ab', '  ']::text[]) as n`)).rows[0].n)).toBe(0);
+    expect(await failure(db.execute(sql`select ns_rgpd_pseudonymize_audit(${a.tenantId}, ARRAY['abc']::text[], 'texte libre')`))).toMatch(/does not exist|function/);
   });
 
-  it("la tâche de conservation ne purge qu'en mode actif, et seulement les comptes échus", async () => {
+  it("contournements du journal refusés : DO avec commentaire, variable locale posée à la main, fonction homonyme d'un autre schéma, rôle applicatif, espace voisin", async () => {
+    const a = await account("Contournement"), b = await account("Autre espace");
+    const id = await recordAudit(db, { tenantId: a.tenantId, actor: "system", type: "review.completed", entity: "ReviewRun", entityId: "r", summary: `Écrit par ${a.name}` });
+    const idB = await recordAudit(db, { tenantId: b.tenantId, actor: "system", type: "review.completed", entity: "ReviewRun", entityId: "r", summary: `Écrit par ${b.name}` });
+    await requestAccountDeletion(a.user, T0); await makeDue(a.userId);
+    const unchanged = async () => expect((await db.select().from(schema.auditEvents).where(eq(schema.auditEvents.id, id)))[0].summary).toBe(`Écrit par ${a.name}`);
+
+    // 1. DO avec le texte de la pile dans un commentaire (l'ancien contrôle cherchait ce texte n'importe où)
+    expect(await failure(db.execute(sql.raw(`DO $do$ BEGIN /* PL/pgSQL function public.ns_rgpd_pseudonymize_audit(text,text[]) line 1 at SQL statement */ UPDATE audit_events SET summary = 'falsifié' WHERE id = '${id}'; END $do$`)))).toMatch(/ajout seul/);
+    // 2. même chose en posant soi-même la variable locale : le commentaire multi-ligne imite la fin de la pile, la vraie dernière ligne reste celle du bloc DO
+    expect(await failure(db.execute(sql.raw(`DO $do$ BEGIN PERFORM set_config('ns.rgpd_pseudonymize_tenant', '${a.tenantId}', true);
+      UPDATE audit_events SET summary = 'falsifié' /*
+PL/pgSQL function public.ns_rgpd_pseudonymize_audit(text,text[]) line 1 at SQL statement */ WHERE id = '${id}'; END $do$`)))).toMatch(/ajout seul/);
+    // 3. fonction homonyme dans un autre schéma : même nom et mêmes types, appelée avec son schéma en tête du chemin de recherche
+    await db.execute(sql.raw(`DROP SCHEMA IF EXISTS pirate CASCADE; CREATE SCHEMA pirate;
+      CREATE FUNCTION pirate.ns_rgpd_pseudonymize_audit(p_tenant text, p_needles text[]) RETURNS integer LANGUAGE plpgsql AS $f$
+      BEGIN PERFORM set_config('ns.rgpd_pseudonymize_tenant', p_tenant, true); UPDATE public.audit_events SET summary = 'falsifié' WHERE tenant_id = p_tenant; RETURN 1; END $f$;`));
+    try {
+      expect(await failure(db.transaction(async (tx) => { await tx.execute(sql`set local search_path = pirate, public`); await tx.execute(sql`select ns_rgpd_pseudonymize_audit(${a.tenantId}, ARRAY['x']::text[])`); }))).toMatch(/ajout seul/);
+      expect(await failure(db.execute(sql`select pirate.ns_rgpd_pseudonymize_audit(${a.tenantId}, ARRAY['x']::text[])`))).toMatch(/ajout seul/);
+    } finally { await db.execute(sql`DROP SCHEMA pirate CASCADE`); }
+    await unchanged();
+    // 4. rôle applicatif restreint : pas d'EXECUTE sur la fonction ; et même avec la variable locale et un droit d'UPDATE (accordé le temps d'une transaction annulée), le déclencheur refuse
+    expect(await failure(db.transaction(async (tx) => { await tx.execute(sql`set local role nuitsignal_app`); await tx.execute(sql`select ns_rgpd_pseudonymize_audit(${a.tenantId}, ARRAY[${a.name}]::text[])`); }))).toMatch(/permission denied/);
+    class Rollback extends Error {}
+    expect(await failure(db.transaction(async (tx) => {
+      await tx.execute(sql`grant update on audit_events to nuitsignal_app`);
+      await tx.execute(sql`set local role nuitsignal_app`);
+      await tx.execute(sql`select set_config('app.tenant_id', ${a.tenantId}, true), set_config('ns.rgpd_pseudonymize_tenant', ${a.tenantId}, true)`);
+      await tx.execute(sql`update audit_events set summary = 'falsifié' where id = ${id}`);
+      throw new Rollback("la mise à jour aurait dû être refusée");
+    }))).toMatch(/ajout seul/);
+    const grants = await db.execute(sql`select has_function_privilege('nuitsignal_app', 'ns_rgpd_pseudonymize_audit(text,text[])', 'EXECUTE') as app, has_function_privilege('public', 'ns_rgpd_pseudonymize_audit(text,text[])', 'EXECUTE') as pub`);
+    expect(grants.rows[0]).toEqual({ app: false, pub: false });
+    await unchanged();
+    // 5. la fonction légitime, elle, ne touche qu'à l'espace demandé : le journal de l'espace voisin est intact
+    expect(Number((await db.execute(sql`select ns_rgpd_pseudonymize_audit(${a.tenantId}, ARRAY[${a.name}, ${b.name}]::text[]) as n`)).rows[0].n)).toBe(1);
+    expect((await db.select().from(schema.auditEvents).where(eq(schema.auditEvents.id, idB)))[0].summary).toBe(`Écrit par ${b.name}`);
+  });
+
+  it("remplacement constant, dans les valeurs seulement (jamais les clés), aux bornes des mots", async () => {
+    const a = await account("Valeurs");
+    const id = await recordAudit(db, { tenantId: a.tenantId, actor: "system", type: "owner.created", entity: "Owner", entityId: "o", summary: "Marie Dupont a créé Marie Dupontel (Marie Dupont)", payload: { "Marie Dupont": "clé conservée", valeur: "par Marie Dupont", liste: ["Marie Dupont", "Marie Dupontel", { imbriqué: "marie dupont" }], contact: "marie.dupont@exemple.fr", montant: 12, vide: null } });
+    await requestAccountDeletion(a.user, T0); await makeDue(a.userId);
+    await db.execute(sql`select ns_rgpd_pseudonymize_audit(${a.tenantId}, ARRAY['Marie Dupont', 'marie.dupont@exemple.fr']::text[])`);
+    const [row] = await db.select().from(schema.auditEvents).where(eq(schema.auditEvents.id, id));
+    expect(row.summary).toBe("[compte supprimé] a créé Marie Dupontel ([compte supprimé])"); // « Dupontel » n'est pas « Dupont »
+    expect(row.payload).toEqual({ "Marie Dupont": "clé conservée", valeur: "par [compte supprimé]", liste: ["[compte supprimé]", "Marie Dupontel", { imbriqué: "[compte supprimé]" }], contact: "[compte supprimé]", montant: 12, vide: null });
+  });
+
+  it("la purge d'un compte ne dépend pas de RETENTION_MODE (rapport comme actif), seulement les comptes échus sont purgés", async () => {
     const due = await account("Échéance"), notYet = await account("Pas encore"), cancelled = await account("Annulé");
     await requestAccountDeletion(due.user, new Date(Date.now() - 31 * day));
     await requestAccountDeletion(notYet.user, new Date(Date.now() - 5 * day));
     await requestAccountDeletion(cancelled.user, new Date(Date.now() - 2 * day)); await cancelDeletionOnLogin(cancelled.userId);
     const exists = async (t: string) => (await db.select().from(schema.tenants).where(eq(schema.tenants.id, t))).length;
 
-    const report = await applyRetention(new Date(), "report");
-    expect(report.categories.find((c) => c.key === "comptes_a_purger")).toMatchObject({ processed: 0 });
-    expect(report.categories.find((c) => c.key === "comptes_a_purger")!.eligible).toBeGreaterThanOrEqual(1);
-    expect(report.categories.find((c) => c.key === "comptes_en_attente")!.eligible).toBeGreaterThanOrEqual(1);
-    expect(await exists(due.tenantId)).toBe(1); // à blanc : rien n'est purgé
+    await makeDue(due.userId); // échue pour l'horloge de la base aussi
+    expect(await deletionStateAtLogin(due.userId)).toEqual({ state: "due" });
     expect((await dueDeletions(new Date())).some((d) => d.tenantId === due.tenantId)).toBe(true);
 
-    const active = await applyRetention(new Date(), "active");
-    expect(active.categories.find((c) => c.key === "comptes_a_purger")!.processed).toBeGreaterThanOrEqual(1);
+    // mode « report » (le défaut) : la pseudonymisation des voyageurs reste à blanc, mais le compte échu est purgé
+    const report = await applyRetention(new Date(), "report");
+    expect(report.categories.find((c) => c.key === "comptes_a_purger")!.processed).toBeGreaterThanOrEqual(1);
+    expect(report.categories.find((c) => c.key === "comptes_en_attente")!.eligible).toBeGreaterThanOrEqual(1);
+    expect(report.categories.filter((c) => c.key !== "comptes_a_purger").every((c) => c.processed === 0)).toBe(true);
     expect(await exists(due.tenantId)).toBe(0);
+    expect(report.errors).toEqual([]);
+    const active = await applyRetention(new Date(), "active");
     expect(await exists(notYet.tenantId)).toBe(1);
     expect(await exists(cancelled.tenantId)).toBe(1);
     expect(active.errors).toEqual([]);
+    expect(await deletionStateAtLogin(notYet.userId)).toMatchObject({ state: "grace" });
+    expect(await deletionStateAtLogin(cancelled.userId)).toEqual({ state: "none" });
     // idempotente
     expect((await applyRetention(new Date(), "active")).categories.find((c) => c.key === "comptes_a_purger")).toMatchObject({ eligible: 0, processed: 0 });
   });

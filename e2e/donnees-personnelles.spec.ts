@@ -84,15 +84,58 @@ test.describe("Compte : export et suppression", () => {
     await page.goto("/parametres/compte");
     await page.waitForURL(/\/connexion/);
 
-    // se reconnecter annule la suppression
+    // se reconnecter annule la suppression, mais la personne en est d'abord avertie et doit confirmer
     const u = await tenantOf(tenant);
     await page.getByLabel("Adresse e-mail").fill(u.email);
     await page.getByLabel("Mot de passe").fill(PASSWORD);
     await page.getByRole("button", { name: "Se connecter" }).click();
+    const avertissement = page.getByTestId("connexion-annule-suppression");
+    await expect(avertissement).toContainText("Vous connecter annule cette suppression");
+    expect((await sql("select cancelled_at from account_deletions where tenant_id = $1", [tenant])).rows[0].cancelled_at).toBeNull(); // rien n'est annulé avant la confirmation
+    await expectNoHorizontalOverflow(page, "connexion pendant le délai de grâce");
+    await capture(page, "connexion-delai-de-grace");
+    await page.getByLabel("Mot de passe").fill(PASSWORD);
+    await page.getByRole("button", { name: "Me connecter et annuler la suppression" }).click();
     await page.waitForURL((url) => !url.pathname.startsWith("/connexion"));
     await expect(annonce(page, "suppression de votre compte est annulée")).toBeVisible();
     await expect.poll(async () => (await sql("select cancelled_via from account_deletions where tenant_id = $1", [tenant])).rows[0]?.cancelled_via).toBe("LOGIN");
     expect(erreurs, "erreurs de console").toEqual([]);
+  });
+
+  test("suppression échue : la connexion est refusée entre l'échéance et la purge, la demande n'est pas annulée", async ({ page, context }) => {
+    const erreurs = surveiller(page);
+    const u = await tenantOf(tenant);
+    await sql("insert into account_deletions (id, tenant_id, user_id, purge_at) values ($1, $2, $3, now() - interval '1 hour')", [`del_e2e_${randomBytes(4).toString("hex")}`, tenant, u.id]);
+    await context.clearCookies(); // la personne n'a plus de session : elle se reconnecte
+    await page.goto("/connexion");
+    await page.getByLabel("Adresse e-mail").fill(u.email);
+    await page.getByLabel("Mot de passe").fill(PASSWORD);
+    await page.getByRole("button", { name: "Se connecter" }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "Compte en cours de suppression définitive" })).toBeVisible();
+    await expect(page).toHaveURL(/\/connexion/);
+    await expectNoHorizontalOverflow(page, "connexion refusée (suppression échue)");
+    await capture(page, "connexion-refusee-suppression-echue");
+    expect((await sql("select cancelled_at from account_deletions where tenant_id = $1", [tenant])).rows[0].cancelled_at).toBeNull();
+    await page.goto("/parametres/compte");
+    await page.waitForURL(/\/connexion/); // aucune session ouverte
+    expect(erreurs, "erreurs de console").toEqual([]);
+  });
+
+  test("export et suppression réservés au propriétaire du compte : un administrateur voit le motif, la route refuse (403)", async ({ page }) => {
+    const erreurs = surveiller(page);
+    await sql("update users set role = 'TENANT_ADMIN' where tenant_id = $1", [tenant]);
+    await page.goto("/parametres/compte");
+    const section = page.getByTestId("donnees-personnelles");
+    await expect(page.getByTestId("donnees-reservees")).toContainText("Réservé au propriétaire du compte");
+    await expect(section.getByRole("button", { name: "Supprimer mon compte" })).toHaveCount(0);
+    await expect(page.getByTestId("export-donnees")).toHaveCount(0);
+    await expectNoHorizontalOverflow(page, "compte (administrateur)");
+    await capture(page, "compte-donnees-reservees-proprietaire");
+    const res = await page.request.post("/api/compte/export", { form: { password: PASSWORD } });
+    expect(res.status()).toBe(403);
+    expect((await res.json()).error.message).toContain("propriétaire du compte");
+    await expect.poll(async () => Number((await sql("select count(*)::int as n from audit_events where tenant_id = $1 and type = 'access.denied'", [tenant])).rows[0].n)).toBeGreaterThanOrEqual(1);
+    expect(erreurs.filter((e) => !/status of 403/.test(e)), "erreurs de console").toEqual([]);
   });
 
   test("suppression : annulation par le lien de l'e-mail (aperçu sans effet, puis clic)", async ({ page, context }) => {

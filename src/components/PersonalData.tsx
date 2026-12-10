@@ -22,7 +22,7 @@ export function ExportDataForm() {
       if (!res.ok) {
         const text = await res.text();
         let msg = text;
-        try { msg = (JSON.parse(text) as { error?: string }).error ?? text; } catch { /* texte brut (démo en lecture seule) */ }
+        try { const e = (JSON.parse(text) as { error?: string | { message?: string } }).error; msg = (typeof e === "string" ? e : e?.message) ?? text; } catch { /* texte brut (démo en lecture seule) */ }
         setState({ error: msg || "L'export a échoué. Réessayez dans un instant." });
         return;
       }
@@ -56,7 +56,7 @@ export function ExportDataForm() {
 /** Demande de suppression du compte : mot de passe puis saisie du mot SUPPRIMER. Réussie, la personne est déconnectée et renvoyée vers la connexion. */
 export function DeleteAccountForm({ graceDays }: { graceDays: number }) {
   return (
-    <ActionForm action={requestAccountDeletionAction} writes style={{ maxWidth: 520 }} replay={false}>
+    <ActionForm need="account.data" action={requestAccountDeletionAction} writes style={{ maxWidth: 520 }} replay={false}>
       <div className="field">
         <label htmlFor="delete-password">Votre mot de passe</label>
         <input id="delete-password" name="password" type="password" autoComplete="current-password" required />

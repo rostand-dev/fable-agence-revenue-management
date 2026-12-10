@@ -250,6 +250,8 @@ export const webhookDeliveries = pgTable("webhook_deliveries", {
   claimedAt: ts("claimed_at"),
   receivedAt: ts("received_at").notNull().defaultNow(),
   processedAt: ts("processed_at"),
+  /** US-123 : date à laquelle la tâche de conservation (mode actif) a examiné et, si besoin, pseudonymisé cette livraison terminée ; elle n'est plus relue ensuite. */
+  retentionCheckedAt: ts("retention_checked_at"),
 }, (t) => [uniqueIndex("webhook_deliveries_unique").on(t.endpointId, t.deliveryId), index("webhook_deliveries_status").on(t.tenantId, t.status, t.receivedAt), index("webhook_deliveries_tenant").on(t.tenantId)]);
 
 export const calendarDays = pgTable("calendar_days", {
@@ -1077,7 +1079,7 @@ export const platformAlerts = pgTable("platform_alerts", {
 /**
  * US-123 : journal des passages de la tâche de conservation des données (pseudonymisation des voyageurs, purge des comptes supprimés).
  * Une ligne par passage ; `report` ne contient que des comptes par catégorie, jamais une donnée personnelle. Sert à la fréquence de la tâche (une par 24 h,
- * sous verrou) et à l'écran de l'exploitant. `mode` : REPORT (rapport à blanc, rien n'est modifié) ou ACTIVE (RETENTION_MODE=active).
+ * sous verrou) et à l'écran de l'exploitant. `mode` : REPORT (rapport à blanc : les voyageurs ne sont pas modifiés ; la purge des comptes échus a lieu quand même) ou ACTIVE (RETENTION_MODE=active).
  */
 export const retentionRuns = pgTable("retention_runs", {
   id: id(),

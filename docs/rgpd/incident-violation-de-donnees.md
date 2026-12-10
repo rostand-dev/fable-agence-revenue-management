@@ -24,7 +24,7 @@ Une **violation de données personnelles** est une destruction, perte, altérati
 
 ## Ce que le produit apporte déjà
 
-- **Ce qui limite l'impact** : aucune identité de voyageur stockée ; clés API chiffrées ; mots de passe en scrypt ; jetons hachés ; journaux masqués.
+- **Ce qui limite l'impact** : aucune identité de voyageur collectée volontairement ; clés API chiffrées ; mots de passe en scrypt ; jetons hachés ; journaux masqués.
 - **Ce qui aide à enquêter** : journal d'audit en ajout seul (connexions, refus de droits, exports de données, suppressions), historique des livraisons, `retention_runs`.
 - **Alertes** : les alertes d'exécution PriceLabs sont notifiées par e-mail ; il n'existe pas encore d'alerte de sécurité dédiée (échecs de connexion en rafale, export massif) : **à définir**.
 

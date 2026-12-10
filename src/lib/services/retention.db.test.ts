@@ -5,7 +5,7 @@ import { recordAudit } from "@/lib/audit/log";
 import { isPseudonym, pseudonym } from "@/lib/privacy/pseudonymize";
 import { failure } from "@/test/errors";
 import { makeProperty, makeTenant } from "@/test/db";
-import { applyRetention, claimRetentionRun, latestRetentionRuns, runRetention } from "./retention";
+import { applyRetention, claimRetentionRun, latestRetentionRuns, runRetention, runRetentionTick } from "./retention";
 
 const SECRET = "secret-de-test-assez-long-0123456789";
 const NOW = new Date("2026-12-10T10:00:00Z"); // date limite : séjours partis au plus tard le 2023-12-10
@@ -36,7 +36,7 @@ describe("tâche de conservation : rapport à blanc puis activation", () => {
     expect(r.mode).toBe("REPORT");
     expect(r.cutoff).toBe("2023-12-10");
     expect(category(r, "webhook_deliveries").eligible).toBeGreaterThanOrEqual(2); // la livraison de A (2022) et celle de B (2021) ; ni la récente ni la propre
-    expect(r.categories.every((c) => c.processed === 0)).toBe(true);
+    expect(r.categories.filter((c) => c.key !== "comptes_a_purger").every((c) => c.processed === 0)).toBe(true); // la purge des comptes échus ne dépend pas du mode
     expect(JSON.stringify(await db.select().from(schema.webhookDeliveries).where(sql`id in (${oldId}, ${recentId}, ${otherId}, ${pristine})`))).toBe(before);
     expect(Number((await db.execute(sql`select count(*)::int as n from audit_events`)).rows[0].n)).toBe(auditBefore);
   });
@@ -45,7 +45,7 @@ describe("tâche de conservation : rapport à blanc puis activation", () => {
     const r = await applyRetention(NOW, "report");
     const text = JSON.stringify(r);
     expect(text).not.toMatch(/Marie|Dupont|Durand|exemple\.fr|@/);
-    for (const c of r.categories) { expect(Number.isInteger(c.eligible)).toBe(true); expect(Object.keys(c).sort()).toEqual(["eligible", "key", "kind", "label", "processed"]); }
+    for (const c of r.categories) { expect(Number.isInteger(c.eligible)).toBe(true); expect(Object.keys(c).filter((k) => k !== "checkedAt").sort()).toEqual(["eligible", "key", "kind", "label", "processed"]); }
   });
 
   it("mode actif : identité pseudonymisée sur les séjours échus seulement ; montants, dates, nuits, canal conservés", async () => {
@@ -162,6 +162,78 @@ describe("tables en ajout seul : contrôlées, jamais modifiées, protections in
   });
 });
 
+describe("mémoire et durée bornées", () => {
+  it("livraisons : lues par pages (plus d'une page), pseudonymisées par lots, marquées une fois examinées et plus relues ; rien n'est marqué en rapport à blanc", async () => {
+    process.env.APP_SECRET = SECRET;
+    const { tenantId } = await makeTenant("pages");
+    const total = 1_130; // plus de deux pages de 500
+    const mkRow = (i: number) => { const id = `whd_p_${String(i).padStart(5, "0")}_${Math.random().toString(36).slice(2, 7)}`; return { id, tenantId, deliveryId: id, event: "reservation.created", status: i % 10 === 0 ? "FAILED" : "PROCESSED", payload: { id: i, checkout: "2020-01-05", total_price: 100, guest_name: `Voyageur ${i}` } }; };
+    const rows = Array.from({ length: total }, (_, i) => mkRow(i));
+    for (let i = 0; i < rows.length; i += 400) await db.insert(schema.webhookDeliveries).values(rows.slice(i, i + 400));
+    const mine = sql`tenant_id = ${tenantId}`;
+    const count = async (where: ReturnType<typeof sql>) => Number((await db.execute(sql`select count(*)::int as n from webhook_deliveries where ${mine} and ${where}`)).rows[0].n);
+
+    const blank = await applyRetention(NOW, "report");
+    expect(category(blank, "webhook_deliveries").eligible).toBeGreaterThanOrEqual(total);
+    expect(await count(sql`retention_checked_at is not null`)).toBe(0);
+    expect(await count(sql`payload->>'guest_name' like 'Voyageur %'`)).toBe(total); // à blanc : rien de modifié
+
+    const first = await applyRetention(NOW, "active");
+    expect(category(first, "webhook_deliveries").processed).toBeGreaterThanOrEqual(total);
+    expect(await count(sql`payload->>'guest_name' like 'Voyageur %'`)).toBe(0);
+    expect(await count(sql`retention_checked_at is not null`)).toBe(total - rows.filter((r) => r.status === "FAILED").length); // les terminées seulement
+    // deuxième passage : seules les livraisons en échec (pas terminées) sont relues, et elles sont déjà pseudonymisées : rien à faire
+    const second = await applyRetention(NOW, "active");
+    expect(category(second, "webhook_deliveries")).toMatchObject({ eligible: 0, processed: 0 });
+  }, 120_000);
+
+  it("relevés : le filtre est en SQL (seuls les relevés concernés sont lus), par pages d'au plus 50 ; idempotent", async () => {
+    process.env.APP_SECRET = SECRET;
+    const { tenantId, userId } = await makeTenant("relevés nombreux");
+    const n = 130;
+    const props = Array.from({ length: n }, (_, i) => ({ id: newId("prop"), tenantId, name: `Logement ${i}`, city: "Paris", kind: "T2", status: "ACTIVE" }));
+    await db.insert(schema.properties).values(props);
+    const line = (checkOut: string, label: string) => ({ channel: "AIRBNB", reference: "HM1", listing: "A", checkIn: checkOut, checkOut, cancelled: false, amountCents: 100, commissionCents: 3, paymentFeeCents: null, taxWithheldCents: null, payoutCents: 97, adjustments: [{ label, cents: -5 }], issues: [] });
+    await db.insert(schema.statementImports).values(props.map((p, i) => ({ id: newId("stm"), tenantId, propertyId: p.id, channel: "AIRBNB", lines: [line(i % 2 ? "2021-01-01" : "2026-11-01", "Régularisation Jean Dupont") as any], ignored: {}, importedBy: userId, importedByName: "X" })));
+    const concerned = n / 2;
+    const blank = await applyRetention(NOW, "report");
+    expect(category(blank, "statement_imports").eligible).toBeGreaterThanOrEqual(concerned);
+    const run = await applyRetention(NOW, "active");
+    expect(category(run, "statement_imports").processed).toBeGreaterThanOrEqual(concerned);
+    const labels = (await db.select({ l: schema.statementImports.lines }).from(schema.statementImports).where(eq(schema.statementImports.tenantId, tenantId))).map((r) => r.l[0].adjustments[0].label);
+    expect(labels.filter((l) => isPseudonym(l))).toHaveLength(concerned);
+    expect(labels.filter((l) => l === "Régularisation Jean Dupont")).toHaveLength(n - concerned); // séjours récents : intacts
+    expect(category(await applyRetention(NOW, "active"), "statement_imports")).toMatchObject({ eligible: 0, processed: 0 });
+  }, 120_000);
+
+  it("contrôles des tables en ajout seul : par tranches, et la valeur est reprise pendant 7 jours (un seul comptage réel par semaine)", async () => {
+    process.env.APP_SECRET = SECRET;
+    const first = await runRetention(new Date());
+    const c1 = first.report!.categories.find((c) => c.key === "audit_events")!;
+    expect(c1.checkedAt).toBeDefined();
+    const again = await runRetention(new Date(Date.now() + 5_000));
+    const c2 = again.report!.categories.find((c) => c.key === "audit_events")!;
+    expect(c2.checkedAt).toBe(c1.checkedAt); // repris, pas recompté
+    expect(c2.eligible).toBe(c1.eligible);
+    // au-delà de 7 jours : recompté
+    const later = await applyRetention(new Date(Date.now() + 8 * 86_400_000), "report", { previous: { audit_events: { eligible: 999, checkedAt: c1.checkedAt! } } });
+    expect(category(later, "audit_events").eligible).not.toBe(999);
+  });
+
+  it("tâche `retention` : un passage par jour, une erreur levée (battement en erreur) si le passage échoue", async () => {
+    await db.delete(schema.retentionRuns); // le verrou quotidien dépend des passages précédents
+    try {
+      expect(await runRetentionTick(new Date())).toMatchObject({ ran: 1, errors: 0 });
+      expect(await runRetentionTick(new Date())).toEqual({ ran: 0, purged: 0, errors: 0 }); // déjà fait aujourd'hui
+      await db.delete(schema.retentionRuns);
+      const saved = process.env.APP_SECRET; delete process.env.APP_SECRET;
+      process.env.RETENTION_MODE = "active";
+      try { await expect(runRetentionTick(new Date())).rejects.toThrow(/passage en échec/); }
+      finally { process.env.APP_SECRET = saved; delete process.env.RETENTION_MODE; }
+    } finally { await db.delete(schema.retentionRuns); }
+  });
+});
+
 describe("passages planifiés : verrou, battement de cœur, mode, échec sûr", () => {
   it("un passage est enregistré (début, battement de cœur, fin, rapport) ; en l'absence de RETENTION_MODE : rapport seul", async () => {
     process.env.APP_SECRET = SECRET;
@@ -196,7 +268,7 @@ describe("passages planifiés : verrou, battement de cœur, mode, échec sûr", 
     expect(await claimRetentionRun(new Date(+later + 25 * 3_600_000), "report")).not.toBeNull();
   });
 
-  it("actif sans clé de pseudonymisation : échec net, rien n'est modifié, l'échec est enregistré", async () => {
+  it("actif sans clé de pseudonymisation : échec enregistré, aucune donnée de voyageur modifiée", async () => {
     const id = await delivery((await makeTenant("sans clé")).tenantId, { id: 7, checkout: "2020-01-01", guest_name: "Garde Moi" });
     const saved = process.env.APP_SECRET; delete process.env.APP_SECRET;
     try {

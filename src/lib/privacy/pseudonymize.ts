@@ -65,7 +65,12 @@ export function scrubTravellerPayload<T>(input: T, opts: ScrubOptions = {}): Scr
     return opts.secret ? pseudonym(String(v), kind, opts.secret) : PII_MASK;
   };
   const walk = (v: unknown, depth: number, insideIdentity: boolean, kind: PseudonymKind): unknown => {
-    if (depth > MAX_DEPTH) return v;
+    // Au-delà de la profondeur analysée, on ne laisse RIEN passer : la valeur est remplacée par le masque (une identité ne doit pas se cacher dans un objet très imbriqué).
+    if (depth > MAX_DEPTH) {
+      if (v === null || v === undefined || (typeof v === "string" && alreadyScrubbed(v))) return v;
+      changed++;
+      return PII_MASK;
+    }
     if (typeof v === "string") {
       if (insideIdentity) return leaf(v, kind);
       if (!opts.maskText) return v;

@@ -45,7 +45,8 @@ export const daysUntilPurge = (purgeAt: Date, now: Date): number => Math.max(0, 
 
 export type RetentionMode = "report" | "active";
 /**
- * RETENTION_MODE : « report » (défaut) ne modifie rien et dresse le rapport ; « active » pseudonymise et purge réellement.
+ * RETENTION_MODE : « report » (défaut) ne pseudonymise rien et dresse le rapport ; « active » pseudonymise réellement l'identité des voyageurs. N'agit PAS sur la purge d'un compte dont la suppression
+ * est demandée par la personne : elle a lieu à l'échéance dans les deux modes.
  * Absente, vide ou inconnue : rapport seul. Une valeur inconnue est signalée (`invalid`) pour être consignée, jamais interprétée comme une activation.
  */
 export function retentionMode(raw: string | undefined = process.env.RETENTION_MODE): { mode: RetentionMode; invalid: boolean } {

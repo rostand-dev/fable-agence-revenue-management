@@ -1,5 +1,5 @@
 {
-  "id": "6102563d-9b0c-45e2-9a11-a5ef47d891b9",
+  "id": "f7459cdf-e8ec-4fcd-863c-7a67bacbb8e6",
   "prevId": "a9ca8a13-f3c8-46b9-9dca-670843983f1f",
   "version": "7",
   "dialect": "postgresql",
@@ -7293,6 +7293,12 @@
         },
         "processed_at": {
           "name": "processed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "retention_checked_at": {
+          "name": "retention_checked_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false

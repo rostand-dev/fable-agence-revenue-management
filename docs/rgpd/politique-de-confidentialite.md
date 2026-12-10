@@ -8,9 +8,9 @@ NuitSignal est une agence de revenue management assistée par IA pour les propri
 
 L'éditeur de NuitSignal (société, adresse et contact : à compléter avant la mise en service). Pour les données de réservation que vous nous confiez, nous agissons pour votre compte : vous restez responsable de vos propres clients.
 
-## Ce que nous ne conservons pas : l'identité de vos voyageurs
+## Ce que nous ne collectons pas : l'identité de vos voyageurs
 
-NuitSignal n'a pas besoin de connaître vos voyageurs. Nous ne conservons **ni nom, ni e-mail, ni téléphone, ni adresse de voyageur**. Seuls les dates, le nombre de nuits, le canal de réservation et les montants sont conservés. Si une donnée identifiante venait malgré tout à être enregistrée, elle serait **pseudonymisée 3 ans après la date de départ du séjour** ; les montants, dates, nuits et canal restent conservés.
+NuitSignal n'a pas besoin de connaître vos voyageurs. Nous ne **collectons volontairement** ni nom, ni e-mail, ni téléphone, ni adresse de voyageur. Seuls les dates, le nombre de nuits, le canal de réservation et les montants sont enregistrés. Si une source en transmettait malgré tout (dans un champ imprévu ou un texte libre), nous la neutralisons à l'enregistrement quand nous la reconnaissons ; si une donnée identifiante venait malgré tout à être enregistrée, elle serait **pseudonymisée 3 ans après la date de départ du séjour** ; les montants, dates, nuits et canal restent conservés.
 
 ## Les données que nous traitons
 
@@ -30,7 +30,7 @@ NuitSignal n'a pas besoin de connaître vos voyageurs. Nous ne conservons **ni n
 | Notre hébergeur (serveur et base de données) | Faire fonctionner NuitSignal | Union européenne souhaitée, à confirmer |
 | Resend | Envoyer nos e-mails | À confirmer |
 | SuperHote et PriceLabs | Lire vos réservations et vos prix, avec vos propres accès | Selon vos contrats avec eux |
-| Le fournisseur de modèle de langage que **vous** choisissez (Anthropic, OpenAI, Mistral, Agnes AI, 1min.AI) | Rédiger les synthèses et répondre dans le chat | Selon le fournisseur : à confirmer ; Agnes AI traite hors de l'Union européenne (Singapour, États-Unis) |
+| Le fournisseur de modèle de langage que **vous** choisissez (Anthropic, OpenAI, Mistral, Agnes AI, 1min.AI) | Rédiger les synthèses et répondre dans le chat | Selon le fournisseur : à confirmer (pour Agnes AI, la région est à confirmer : sa politique évoque Singapour et les États-Unis) |
 
 Nous n'avons aucune clé de modèle de langage : c'est **vous** qui saisissez la vôtre, et vos données ne partent que chez les fournisseurs dont vous avez saisi la clé. Aucune identité de voyageur n'est envoyée, et les e-mails, téléphones, IBAN, cartes et secrets sont masqués avant chaque envoi. Évitez d'écrire des noms de personnes dans le chat. Nous ne vendons pas vos données.
 

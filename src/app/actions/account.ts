@@ -5,14 +5,17 @@ import { destroySession, requireUser } from "@/lib/auth";
 import { forgetThisDevice } from "@/lib/remember";
 import { isProtectedDemoAccount, DEMO_ACCOUNT_REFUSAL } from "@/lib/privacy/account-guard";
 import { verifyPasswordNow } from "@/lib/reauth";
+import { refused } from "@/lib/rights";
 import { cancelDeletionByToken, DELETION_CONFIRM_WORD, requestAccountDeletion } from "@/lib/services/account-deletion";
 
 /**
- * Demande de suppression du compte (US-123). Garde-fous dans l'ordre : compte de démonstration refusé, mot de passe (toujours redemandé), saisie du mot « SUPPRIMER ».
+ * Demande de suppression du compte (US-123), réservée au propriétaire du compte (`account.data`). Garde-fous dans l'ordre : droit, compte de démonstration refusé, mot de passe (toujours redemandé), saisie du mot « SUPPRIMER ».
  * Réussie : sessions et appareils fermés, e-mail de confirmation avec lien d'annulation, déconnexion, retour à la connexion. Les 30 jours de délai de grâce commencent.
  */
 export async function requestAccountDeletionAction(_: FormState, fd: FormData): Promise<FormState> {
   const u = await requireUser();
+  const denied = await refused(u, "account.data");
+  if (denied) return denied;
   if (isProtectedDemoAccount(u.email)) return { error: DEMO_ACCOUNT_REFUSAL };
   const bad = await verifyPasswordNow(u, String(fd.get("password") ?? ""), "supprimer votre compte");
   if (bad) return bad;

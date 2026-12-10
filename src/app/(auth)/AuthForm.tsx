@@ -22,7 +22,7 @@ export function AuthForm({ mode, action, expired, idleMinutes, reset, confirmati
       <p className="muted" style={{ margin: "0 0 18px" }}>{signup ? (confirmation ? "Un e-mail de confirmation vous sera envoyé. Deux logements de démonstration sont installés pour découvrir l'agence." : "Deux logements de démonstration sont installés pour découvrir l'agence. Vous ajouterez les vôtres ensuite.") : "Retrouvez vos opportunités et vos décisions."}</p>
       {expired && <div className="banner banner-attention" role="status" style={{ marginBottom: 16 }}><Icon name="alert" /><div><p className="banner-title">Session expirée</p><p className="muted" style={{ margin: 0 }}>Vous avez été déconnecté(e) après {idleMinutes ?? 15} minutes d'inactivité.</p></div></div>}
       {reset && <div className="banner banner-sain" role="status" style={{ marginBottom: 16 }}><Icon name="check" /><div><p className="banner-title">Mot de passe modifié</p><p className="muted" style={{ margin: 0 }}>Connectez-vous avec votre nouveau mot de passe.</p></div></div>}
-      {deletion && <div className="banner banner-tech" role="status" style={{ marginBottom: 16 }} data-testid="suppression-demandee"><Icon name="info" /><div><p className="banner-title">Suppression demandée</p><p className="muted" style={{ margin: 0 }}>Vous êtes déconnecté(e) et un e-mail de confirmation vous a été envoyé. Votre compte sera supprimé définitivement dans 30 jours. Pour annuler, il suffit de vous reconnecter ici.</p></div></div>}
+      {deletion && <div className="banner banner-tech" role="status" style={{ marginBottom: 16 }} data-testid="suppression-demandee"><Icon name="info" /><div><p className="banner-title">Suppression demandée</p><p className="muted" style={{ margin: 0 }}>Vous êtes déconnecté(e) et un e-mail de confirmation vous a été envoyé. Votre compte sera supprimé définitivement dans 30 jours. Se reconnecter ici annule la suppression ; ne vous connectez pas si vous voulez qu'elle aille à son terme.</p></div></div>}
       <form action={formAction} className="stack" style={{ ["--gap" as any]: "16px" }} noValidate>
         <PendingFields>
         {signup && (
@@ -42,8 +42,15 @@ export function AuthForm({ mode, action, expired, idleMinutes, reset, confirmati
             <span className="help" id="remember-help">Pendant {rememberDays} jour{rememberDays > 1 ? "s" : ""}, sans ressaisir votre mot de passe, sauf pour modifier une clé API. À réserver à vos appareils personnels.</span>
           </div>
         )}
+        {state.deletionPending && (
+          <div className="banner banner-attention" role="alert" data-testid="connexion-annule-suppression"><Icon name="alert" /><div>
+            <p className="banner-title">Votre compte est en cours de suppression</p>
+            <p className="muted" style={{ margin: 0 }}>Il sera supprimé définitivement le {state.deletionPending}. Vous connecter annule cette suppression. Pour la confirmer, saisissez de nouveau votre mot de passe et validez ; sinon, quittez cette page.</p>
+            <input type="hidden" name="cancel_deletion" value="1" />
+          </div></div>
+        )}
         {state.error && <div className="banner banner-attention" role="alert"><Icon name="alert" /><div><p className="banner-title">{state.error}</p></div></div>}
-        <Submit style={{ width: "100%", minHeight: 48 }} pendingLabel={signup ? (confirmation ? "Envoi…" : "Installation de la démonstration…") : "Connexion…"}>{signup ? "Créer mon espace" : "Se connecter"}</Submit>
+        <Submit style={{ width: "100%", minHeight: 48 }} pendingLabel={signup ? (confirmation ? "Envoi…" : "Installation de la démonstration…") : "Connexion…"}>{signup ? "Créer mon espace" : state.deletionPending ? "Me connecter et annuler la suppression" : "Se connecter"}</Submit>
         </PendingFields>
       </form>
       <p className="muted" style={{ margin: "16px 0 0" }}>

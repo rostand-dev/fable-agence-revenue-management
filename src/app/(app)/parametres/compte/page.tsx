@@ -9,7 +9,8 @@ import { Page } from "@/components/Page";
 import { Recap } from "@/components/ui";
 import { db, schema } from "@/db";
 import { requireUser } from "@/lib/auth";
-import { can, PERMISSIONS, PERMISSION_LABEL, ROLE_LABEL, ROLE_SUMMARY } from "@/lib/rbac";
+import { Icon } from "@/components/Icon";
+import { can, denyMessage, PERMISSIONS, PERMISSION_LABEL, ROLE_LABEL, ROLE_SUMMARY } from "@/lib/rbac";
 import { rememberDaysFromEnv } from "@/lib/remember-policy";
 import { loadFlags } from "@/lib/services/flags";
 import { RightsNotice } from "@/components/Rights";
@@ -25,7 +26,7 @@ const MOVED: Record<string, string> = { "equipe-ia": "/modeles/agents", "modeles
 export default async function Compte() {
   const user = await requireUser();
   const [flagRows, props] = await Promise.all([loadFlags(user.tenantId), db.select({ id: schema.properties.id, name: schema.properties.name }).from(schema.properties).where(eq(schema.properties.tenantId, user.tenantId)).orderBy(schema.properties.name)]);
-  const demo = isProtectedDemoAccount(user.email);
+  const demo = isProtectedDemoAccount(user.email), canData = can(user.role, "account.data");
   return (
     <Page title="Compte & sécurité" sub="Compte, droits, fonctions et sécurité" crumbs={[{ label: "Paramètres", href: "/parametres" }, { label: "Compte & sécurité" }]}>
       <LegacyAnchor targets={MOVED} />
@@ -65,14 +66,14 @@ export default async function Compte() {
       </section>
       <section className="section" id="donnees-personnelles" data-testid="donnees-personnelles">
         <h2>Données personnelles</h2>
-        <p className="section-note">Vous gardez la main sur vos données. NuitSignal ne conserve aucune identité de voyageur (nom, e-mail, téléphone) : seuls les dates, nuits, canal et montants de vos réservations sont enregistrés, et toute identité qui s'y glisserait serait pseudonymisée {TRAVELLER_RETENTION_YEARS} ans après le départ du séjour. Détails : <Link href="/confidentialite">Politique de confidentialité</Link>.</p>
-        {demo ? <div className="banner banner-tech" role="status"><div><p className="banner-body">{DEMO_ACCOUNT_REFUSAL}</p></div></div> : (
+        <p className="section-note">Vous gardez la main sur vos données. NuitSignal ne collecte volontairement aucune identité de voyageur (nom, e-mail, téléphone) : seuls les dates, nuits, canal et montants de vos réservations sont enregistrés, et toute identité qui s'y glisserait serait pseudonymisée {TRAVELLER_RETENTION_YEARS} ans après le départ du séjour. Détails : <Link href="/confidentialite">Politique de confidentialité</Link>.</p>
+        {demo ? <div className="banner banner-tech" role="status"><div><p className="banner-body">{DEMO_ACCOUNT_REFUSAL}</p></div></div> : !canData ? <div className="banner banner-tech" role="note" data-testid="donnees-reservees"><Icon name="shield" /><div><p className="banner-title">Réservé au propriétaire du compte</p><p className="banner-body">{denyMessage(user.role, "account.data")} L'export et la suppression portent sur tout l'espace : adressez-vous au propriétaire du compte.</p></div></div> : (
           <>
             <h3 style={{ marginTop: 20 }}>Exporter mes données</h3>
-            <p className="section-note">Une archive ZIP avec vos données au format JSON et un fichier CSV par rubrique : compte, propriétaires, logements, annonces, réservations, journal d'audit, conversations avec les agents. Vos mots de passe et clés ne sont jamais inclus.</p>
+            <p className="section-note">Une archive ZIP avec vos données au format JSON et un fichier CSV par rubrique : compte, propriétaires, logements, annonces, réservations, relevés et confirmations que vous avez saisis, actions approuvées, journal d'audit, conversations avec les agents. Le LISEZ-MOI de l'archive précise ce qu'elle ne contient pas. Vos mots de passe et clés ne sont jamais inclus. Réservé au propriétaire du compte.</p>
             <ExportDataForm />
             <h3 style={{ marginTop: 28 }}>Supprimer mon compte</h3>
-            <p className="section-note">Votre compte, vos logements, vos réservations, vos décisions, vos clés et vos conversations seront supprimés <strong>définitivement {ACCOUNT_DELETION_GRACE_DAYS} jours après votre demande</strong>. Pendant ce délai, il suffit de vous reconnecter (ou d'ouvrir le lien reçu par e-mail) pour annuler. Le journal d'audit est conservé sans votre nom ni votre adresse e-mail : il est en ajout seul pour garantir la traçabilité des décisions, et plus rien ne le rattache à vous.</p>
+            <p className="section-note">Votre compte, vos logements, vos réservations, vos décisions, vos clés et vos conversations seront supprimés <strong>définitivement {ACCOUNT_DELETION_GRACE_DAYS} jours après votre demande</strong>. Pendant ce délai, vous reconnecter (ou ouvrir le lien reçu par e-mail) annule la suppression : ne vous connectez plus si vous voulez qu'elle aille à son terme. Passé ce délai, la connexion est refusée jusqu'à la purge. Le journal d'audit est conservé sans votre nom ni votre adresse e-mail : il est en ajout seul pour garantir la traçabilité des décisions, et plus rien ne le rattache à vous.</p>
             <DeleteAccountForm graceDays={ACCOUNT_DELETION_GRACE_DAYS} />
           </>
         )}

@@ -15,7 +15,7 @@ export function accountDeletionRequestedEmail(o: { appUrl: string; cancelLink: s
       esc(hello),
       `Nous avons bien enregistré votre demande de suppression. Vous avez été déconnecté(e) de tous vos appareils, et nous avons cessé de lire vos logements.`,
       `Votre compte et toutes ses données (logements, réservations, décisions, clés enregistrées) seront <strong style="color:#eef1f8;">supprimés définitivement le ${esc(o.purgeOn)}</strong>, soit ${o.days} jours après votre demande. Le journal d'audit est conservé sans votre nom ni votre adresse.`,
-      "Vous avez changé d'avis ? Jusqu'à cette date, il suffit de vous reconnecter ou de cliquer ci-dessous : rien n'aura été perdu.",
+      "Vous avez changé d'avis ? Jusqu'à cette date, il suffit de vous reconnecter ou de cliquer ci-dessous : rien n'aura été perdu. Attention : se reconnecter à NuitSignal annule la suppression ; si vous voulez qu'elle aille à son terme, ne vous connectez plus.",
     ],
     button: { label: "Annuler la suppression", url: o.cancelLink },
     fallbackUrl: o.cancelLink,
@@ -27,6 +27,7 @@ export function accountDeletionRequestedEmail(o: { appUrl: string; cancelLink: s
     "Nous avons bien enregistré votre demande de suppression. Vous avez été déconnecté(e) de tous vos appareils, et nous avons cessé de lire vos logements.", "",
     `Votre compte et toutes ses données seront supprimés définitivement le ${o.purgeOn}, soit ${o.days} jours après votre demande. Le journal d'audit est conservé sans votre nom ni votre adresse.`, "",
     "Vous avez changé d'avis ? Jusqu'à cette date, reconnectez-vous ou ouvrez ce lien :", "", o.cancelLink, "",
+    "Attention : se reconnecter à NuitSignal annule la suppression ; si vous voulez qu'elle aille à son terme, ne vous connectez plus.", "",
     "Ce n'est pas vous qui avez fait cette demande ? Annulez-la avec ce lien, puis changez votre mot de passe depuis la page « Mot de passe oublié ».",
   ].join("\n");
   return { subject, html, text };

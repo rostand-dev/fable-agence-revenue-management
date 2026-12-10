@@ -4,9 +4,11 @@
  *  1. DEMANDE : mot de passe et saisie de confirmation vérifiés par l'appelant ; sessions et appareils « Rester connecté » fermés ; lectures des logements suspendues ;
  *     e-mail avec la date de purge et un lien d'annulation (jeton, seul le hash est conservé).
  *  2. DÉLAI DE GRÂCE (30 jours) : se reconnecter (`LOGIN`) ou ouvrir le lien (`LINK`) annule la demande, sans rien perdre.
- *  3. PURGE : à l'échéance, la tâche de conservation (RETENTION_MODE=active) efface l'espace et tout ce qu'il contient. Le journal d'audit, en ajout seul par construction,
- *     n'est pas supprimé : il est conservé SANS le nom ni l'adresse de la personne (voir `ns_rgpd_pseudonymize_audit`, migration 0048) pour garder la traçabilité
- *     des décisions et l'intégrité de la chaîne d'événements ; l'identifiant `user:<id>` qui y reste ne renvoie plus à aucune personne une fois le compte effacé.
+ *  3. PURGE : à l'échéance, la tâche de conservation efface l'espace et tout ce qu'il contient, QUEL QUE SOIT RETENTION_MODE (la purge est demandée par la personne :
+ *     elle ne dépend pas du mode de la pseudonymisation des voyageurs). Entre l'échéance et la purge (au plus un passage de la tâche), la connexion est refusée.
+ *     Le journal d'audit, en ajout seul par construction, n'est pas supprimé : il est conservé SANS le nom ni l'adresse de la personne (voir `ns_rgpd_pseudonymize_audit`,
+ *     migration 0048, qui n'accepte que les espaces dont la demande est échue) pour garder la traçabilité des décisions et l'intégrité de la chaîne d'événements ;
+ *     l'identifiant `user:<id>` qui y reste ne renvoie plus à aucune personne une fois le compte effacé.
  *
  * Un seul compte par espace aujourd'hui (l'inscription crée l'espace et son unique utilisateur) : la purge efface donc l'espace. Si un espace comptait un jour
  * plusieurs utilisateurs, seul l'utilisateur demandeur serait effacé (garde ci-dessous).
@@ -21,7 +23,10 @@ import { generateToken, hashToken, looksLikeToken } from "@/lib/password-reset";
 import { ACCOUNT_DELETION_GRACE_DAYS, accountPurgeAt } from "@/lib/privacy/retention";
 
 export const DELETION_CONFIRM_WORD = "SUPPRIMER";
+/** Texte posé à la place du nom et de l'adresse dans le journal : constante de la fonction SQL (migration 0048), jamais passée en paramètre. */
 export const PURGED_LABEL = "[compte supprimé]";
+/** Message de la connexion refusée entre l'échéance et la purge. */
+export const DELETION_IN_PROGRESS_MESSAGE = "Compte en cours de suppression définitive";
 const appUrl = () => (process.env.APP_URL || "http://localhost:3000").replace(/\/+$/, "");
 const first = (name: string) => name.trim().split(/\s+/)[0] ?? "";
 const frDay = (d: Date) => d.toLocaleDateString("fr-FR", { timeZone: "Europe/Paris", day: "numeric", month: "long", year: "numeric" });
@@ -35,6 +40,13 @@ export async function pendingDeletionOf(userId: string): Promise<PendingDeletion
   return row ?? null;
 }
 
+/** État d'un compte à la connexion : aucune demande, délai de grâce en cours (se connecter annule), ou échéance passée (connexion refusée, la purge va suivre). */
+export async function deletionStateAtLogin(userId: string, now = new Date()): Promise<{ state: "none" } | { state: "grace"; purgeAt: Date } | { state: "due" }> {
+  const d = await pendingDeletionOf(userId);
+  if (!d) return { state: "none" };
+  return +d.purgeAt <= +now ? { state: "due" } : { state: "grace", purgeAt: d.purgeAt };
+}
+
 /** Enregistre la demande. Refus (`already`) si une demande est déjà en attente. L'e-mail est envoyé après l'enregistrement et ne bloque jamais la demande. */
 export async function requestAccountDeletion(u: DeletionUser, now = new Date()): Promise<{ ok: true; purgeAt: Date } | { ok: false; already: Date }> {
   const { token, hash } = generateToken(), purgeAt = accountPurgeAt(now);
@@ -45,6 +57,7 @@ export async function requestAccountDeletion(u: DeletionUser, now = new Date()):
     // déconnexion de partout, appareils reconnus oubliés, liens de réinitialisation en cours annulés : rien ne rouvre la session sans se reconnecter (ce qui annule la demande)
     await tx.delete(schema.sessions).where(eq(schema.sessions.userId, u.id));
     await tx.delete(schema.rememberTokens).where(eq(schema.rememberTokens.userId, u.id));
+    await tx.delete(schema.passwordResets).where(eq(schema.passwordResets.userId, u.id));
     await recordAudit(tx, { tenantId: u.tenantId, actor: userActor(u.id), type: "account.deletion_requested", entity: "User", entityId: u.id, summary: `Suppression du compte demandée : purge définitive prévue le ${frDay(purgeAt)} (délai de ${ACCOUNT_DELETION_GRACE_DAYS} jours, annulable).`, payload: { purgeAt: purgeAt.toISOString(), graceDays: ACCOUNT_DELETION_GRACE_DAYS } });
     return null;
   });
@@ -107,7 +120,7 @@ export type PurgeResult = { purged: true; tenantDeleted: boolean; auditPseudonym
 
 /**
  * Purge définitive d'un compte dont la demande est arrivée à échéance. Une seule transaction : tout ou rien.
- * Ordre : (1) noms et adresses retirés du journal d'audit, (2) espace supprimé (la cascade emporte logements, réservations, snapshots immuables, rapports certifiés…),
+ * Ordre : (1) noms et adresses retirés du journal d'audit (la base refuse si la demande n'est pas échue à SON horloge), (2) espace supprimé (la cascade emporte logements, réservations, snapshots immuables, rapports certifiés…),
  * (3) reste des tables à `tenant_id` sans clé étrangère (agents, conversations…), (4) inscriptions à cette adresse, (5) preuve de purge, événement `account.purged` sans donnée personnelle.
  */
 export async function purgeAccount(deletionId: string, now = new Date()): Promise<PurgeResult> {
@@ -123,7 +136,7 @@ export async function purgeAccount(deletionId: string, now = new Date()): Promis
     const owners = await tx.select({ name: schema.owners.name, email: schema.owners.email }).from(schema.owners).where(eq(schema.owners.tenantId, d.tenantId));
     const others = user ? Number((await tx.select({ n: sql<number>`count(*)` }).from(schema.users).where(and(eq(schema.users.tenantId, d.tenantId), ne(schema.users.id, d.userId))))[0].n) : 0;
     const needles = [user?.name, user?.email, ...(others === 0 ? [tenant?.name, ...owners.flatMap((o) => [o.name, o.email])] : [])].filter((x): x is string => !!x);
-    const r: any = await tx.execute(sql`select ns_rgpd_pseudonymize_audit(${d.tenantId}, ${needles.length ? sql`ARRAY[${sql.join(needles.map((n) => sql`${n}`), sql`, `)}]::text[]` : sql`ARRAY[]::text[]`}, ${PURGED_LABEL}) as n`);
+    const r: any = await tx.execute(sql`select ns_rgpd_pseudonymize_audit(${d.tenantId}, ${needles.length ? sql`ARRAY[${sql.join(needles.map((n) => sql`${n}`), sql`, `)}]::text[]` : sql`ARRAY[]::text[]`}) as n`);
     const auditPseudonymized = Number((r.rows ?? r)[0]?.n ?? 0);
     if (user) farewell = { to: user.email, name: first(user.name) };
     let tenantDeleted = false;

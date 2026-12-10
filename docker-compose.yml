@@ -48,7 +48,7 @@ services:
       - LLM_SYNC_INTERVAL_HOURS=${LLM_SYNC_INTERVAL_HOURS:-24}
       # Facultatif : taux fixe dollar → euro pour exprimer le coût des modèles et le plafond mensuel en euros (défaut 0.92 ; à ajuster à la main).
       - LLM_USD_EUR_RATE=${LLM_USD_EUR_RATE:-0.92}
-      # Facultatif : mode de la tâche de conservation des données personnelles (US-123). « report » (défaut) : rapport à blanc, rien n'est modifié ; « active » : pseudonymise les voyageurs 3 ans après le départ et purge les comptes supprimés après 30 jours. Absent, vide ou invalide : « report ».
+      # Facultatif : mode de la pseudonymisation des VOYAGEURS par la tâche de conservation des données personnelles (US-123). « report » (défaut) : rapport à blanc, aucune donnée de voyageur n'est modifiée ; « active » : pseudonymise l'identité 3 ans après le départ du séjour. Absent, vide ou invalide : « report ». N'agit PAS sur la purge des comptes : un compte dont la suppression est demandée est purgé 30 jours après, dans tous les cas.
       - RETENTION_MODE=${RETENTION_MODE:-report}
       # Facultatif : adresses e-mail (séparées par des virgules) de l'exploitant, seules autorisées à valider un changement de prix de modèle, à lancer un test de modèle (réglages partagés par tous les comptes), à ouvrir Paramètres › Santé de la plateforme et à recevoir les alertes d'exploitation par e-mail (US-120, via Resend). Vide : personne.
       - LLM_ADMIN_EMAILS=${LLM_ADMIN_EMAILS:-}

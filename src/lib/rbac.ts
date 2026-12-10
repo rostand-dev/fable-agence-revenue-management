@@ -6,7 +6,8 @@
  *
  * Périmètre de l'épic 8 : le circuit de décision (approuver, rejeter, différer, rouvrir, exécuter, vérifier, revenir en arrière)
  * et la lecture du journal d'audit ; épic 10 : la tenue du registre des promotions (`promotion.manage`). La suppression d'un logement, définitive, est réservée
- * au propriétaire du compte et à l'administrateur (`property.delete`). Toutes les autres écritures sont aussi soumises aux rôles :
+ * au propriétaire du compte et à l'administrateur (`property.delete`). L'export des données du compte et sa suppression (RGPD, US-123) sont réservés au seul propriétaire du compte (`account.data`) :
+ * ils portent sur tout l'espace, pas sur la personne qui se connecte. Toutes les autres écritures sont aussi soumises aux rôles :
  * les logements (`property.manage`) et les réglages de l'espace (`workspace.manage`). Le détail, écriture par écriture, est dans lib/rights-catalog.ts.
  */
 export const ROLES = ["OWNER", "TENANT_ADMIN", "REVENUE_MANAGER", "ANALYST", "OTA_OPERATOR", "OWNER_VIEWER", "AUDITOR"] as const;
@@ -22,8 +23,8 @@ export const ROLE_LABEL: Record<Role, string> = {
   AUDITOR: "Auditeur",
 };
 export const ROLE_SUMMARY: Record<Role, string> = {
-  OWNER: "Crée le compte : tous les droits, dont la suppression d'un logement.",
-  TENANT_ADMIN: "Tous les droits, dont la lecture du journal d'audit et la suppression d'un logement.",
+  OWNER: "Crée le compte : tous les droits, dont la suppression d'un logement, l'export des données du compte et sa suppression.",
+  TENANT_ADMIN: "Tous les droits, dont la lecture du journal d'audit et la suppression d'un logement, sauf l'export et la suppression du compte (réservés au propriétaire du compte).",
   REVENUE_MANAGER: "Arbitre les dossiers, supervise l'exécution et peut revenir en arrière ; gère les logements, sans les supprimer ni régler l'espace.",
   ANALYST: "Lit les dossiers, les analyses et les preuves ; ne décide rien.",
   OTA_OPERATOR: "Applique et prouve les procédures manuelles sur les canaux, tient le registre des promotions, puis relit ; ne décide pas.",
@@ -31,7 +32,7 @@ export const ROLE_SUMMARY: Record<Role, string> = {
   AUDITOR: "Lit les dossiers et le journal d'audit, sans pouvoir rien modifier.",
 };
 
-export const PERMISSIONS = ["decision.decide", "action.execute.api", "action.execute.manual", "action.verify", "action.rollback", "audit.read", "promotion.manage", "report.certify", "property.delete", "property.manage", "workspace.manage"] as const;
+export const PERMISSIONS = ["decision.decide", "action.execute.api", "action.execute.manual", "action.verify", "action.rollback", "audit.read", "promotion.manage", "report.certify", "property.delete", "property.manage", "workspace.manage", "account.data"] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
 export const PERMISSION_LABEL: Record<Permission, string> = {
@@ -46,6 +47,7 @@ export const PERMISSION_LABEL: Record<Permission, string> = {
   "property.delete": "Supprimer un logement",
   "property.manage": "Gérer les logements : dossier, annonces, connexions, stratégie et coupe-circuits",
   "workspace.manage": "Régler l'espace : nom, clés et modèles d'IA, plafond, priorisation et démonstration",
+  "account.data": "Exporter les données du compte et en demander la suppression définitive (RGPD)",
 };
 /** Verbe de refus, à la forme infinitive : « votre rôle ne permet pas de … ». */
 const DENY_VERB: Record<Permission, string> = {
@@ -60,14 +62,15 @@ const DENY_VERB: Record<Permission, string> = {
   "property.delete": "supprimer un logement",
   "property.manage": "gérer les logements (dossier, annonces, connexions, stratégie, coupe-circuits)",
   "workspace.manage": "régler l'espace (nom, clés et modèles d'IA, plafond, priorisation, démonstration)",
+  "account.data": "exporter les données du compte ou en demander la suppression (réservé au propriétaire du compte)",
 };
 
 const FULL: readonly Permission[] = PERMISSIONS;
 /** Matrice des droits : une ligne par rôle, aucune exception ailleurs dans le code. */
 export const GRANTS: Record<Role, readonly Permission[]> = {
   OWNER: FULL,
-  TENANT_ADMIN: FULL,
-  REVENUE_MANAGER: FULL.filter((p) => p !== "property.delete" && p !== "workspace.manage"),
+  TENANT_ADMIN: FULL.filter((p) => p !== "account.data"),
+  REVENUE_MANAGER: FULL.filter((p) => p !== "property.delete" && p !== "workspace.manage" && p !== "account.data"),
   ANALYST: [],
   OTA_OPERATOR: ["action.execute.manual", "action.verify", "promotion.manage"],
   OWNER_VIEWER: [],
