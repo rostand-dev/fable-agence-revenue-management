@@ -44,6 +44,8 @@ export type ValidationsView = {
   reconciliation: ReconciliationState; reconciliationDetail: { source: string; note: string | null } | null;
   /** Qui encaisse les voyageurs Booking.com ; null = non déclaré. */
   bookingCollection: BookingCollection | null;
+  /** Logement pilote (US-054, lot 2) : rapprochement détaillé sur relevés exigé. Stocké et affiché ; pas encore lu par la checklist (lot 3). */
+  reconciliationRequired: boolean;
 };
 
 export async function getValidations(tenantId: string, propertyId: string): Promise<ValidationsView> {
@@ -53,7 +55,7 @@ export async function getValidations(tenantId: string, propertyId: string): Prom
   const g = await loadGateFacts(db, tenantId, propertyId, econ);
   let grid: ValidationsView["grid"] = [];
   if (g.fingerprint) grid = seasonalFloorGrid(econ, [...FLOOR_LOS]);
-  return { name: p.name, status: p.status, isDemo: p.isDemo, floors: g.floors, fingerprint: g.fingerprint, grid, reconciliation: g.reconciliation, reconciliationDetail: g.reconciliationDetail, bookingCollection: isBookingCollection(p.bookingCollection) ? p.bookingCollection : null };
+  return { name: p.name, status: p.status, isDemo: p.isDemo, floors: g.floors, fingerprint: g.fingerprint, grid, reconciliation: g.reconciliation, reconciliationDetail: g.reconciliationDetail, bookingCollection: isBookingCollection(p.bookingCollection) ? p.bookingCollection : null, reconciliationRequired: p.reconciliationRequired };
 }
 
 /**
@@ -102,5 +104,24 @@ export async function setBookingCollection(u: PortfolioActor, propertyId: string
     if (p.bookingCollection === raw) return;
     await tx.update(properties).set({ bookingCollection: raw }).where(eq(properties.id, p.id));
     await recordAudit(tx, { tenantId: u.tenantId, actor: userActor(u.id), type: "property.booking_collection_set", entity: "Property", entityId: p.id, summary: `${u.name} déclare pour ${p.name} : sur Booking.com, ${COLLECTION_LABEL[raw]}.`, payload: { previous: p.bookingCollection, value: raw } });
+  });
+}
+
+/**
+ * Marqueur « logement pilote » (US-054, lot 2) : le rapprochement détaillé sur relevés est exigé pour ce logement.
+ * Le droit (exploitant de la plateforme) est contrôlé par l'appelant (`operatorRefusal`). Réversible, audité avant → après ; reposer la valeur actuelle ne change rien.
+ * Aucune migration ne le pose : l'exploitant le règle depuis l'écran des validations. Pas encore lu par la checklist de qualité (lot 3).
+ */
+export async function setReconciliationRequired(u: PortfolioActor, propertyId: string, raw: unknown): Promise<boolean> {
+  if (raw !== "1" && raw !== "0") throw new PortfolioError("INVALID", "Indiquez si le logement est pilote.");
+  const next = raw === "1";
+  return db.transaction(async (tx) => {
+    const [p] = await tx.select().from(properties).where(and(eq(properties.id, propertyId), eq(properties.tenantId, u.tenantId))).for("update");
+    if (!p) throw new PortfolioError("NOT_FOUND", "Logement introuvable.");
+    if (p.isDemo) throw new PortfolioError("INVALID", "Un logement de démonstration ne se modifie pas.");
+    if (p.reconciliationRequired === next) return next;
+    await tx.update(properties).set({ reconciliationRequired: next }).where(eq(properties.id, p.id));
+    await recordAudit(tx, { tenantId: u.tenantId, actor: userActor(u.id), type: "property.pilot_set", entity: "Property", entityId: p.id, summary: `${u.name} ${next ? "classe" : "retire du pilote"} ${p.name}${next ? " parmi les logements pilotes (rapprochement sur relevés exigé)" : " (rapprochement sur relevés plus exigé par le marqueur)"}.`, payload: { before: p.reconciliationRequired, after: next } });
+    return next;
   });
 }

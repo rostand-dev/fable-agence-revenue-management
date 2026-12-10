@@ -316,6 +316,13 @@
       "when": 1796921354717,
       "tag": "0044_alertes_relance_notification",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1796924607229,
+      "tag": "0045_logement_pilote",
+      "breakpoints": true
     }
   ]
 }

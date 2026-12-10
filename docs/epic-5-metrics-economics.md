@@ -87,6 +87,18 @@ Blueprint §3 (principes 5 et 7), §7.2–7.3 (signaux, fenêtres), §8.2 (formu
 
 **Tests** : `reconcile.test.ts` (21 cas : échantillon, bornes 1,00 / 1,01 %, ligne en écart, inconnus, trop petit, net de source nul et écart non borné, paramètres invalides, séjour à cheval avec reliquat de centimes, cohérence planchers ↔ simulateur ↔ KPI) et `reconciliation.db.test.ts` (3 cas).
 
+### Suite (lot 2) : marqueur « logement pilote »
+
+Décision de cadrage (03/12) : le rapprochement détaillé sur relevés ne sera exigé que des logements pilotes (plan : `plan-controle-pilote`). Ce lot ne pose que le **marqueur** ; il ne change pas encore la checklist de qualité (lot 3).
+
+- **Base** (migration `0045`, idempotente) : `properties.reconciliation_required`, booléen, faux par défaut. **Aucune migration de données** : les identifiants de production ne sont pas connus, l'exploitant pose le marqueur depuis l'interface après déploiement.
+- **Qui peut le modifier** : l'exploitant de la plateforme seulement (adresses de `LLM_ADMIN_EMAILS`, déclaré `operator` dans `rights-catalog`), quel que soit son rôle. Il n'existe pas de rôle d'administrateur d'agence. Tout autre compte lit l'état ; sa tentative est refusée et consignée (`access.denied`, payload `required: "operator"`).
+- **Écran** : page *Validations* du logement, section « Rapprochement de réservations », carte « Logement pilote : rapprochement détaillé sur relevés exigé » (état visible de tous, bouton réservé à l'exploitant). Écran réservé à l'ordinateur, comme le reste de la configuration (mode poche exclu).
+- **Audit** : `property.pilot_set` à chaque changement effectif, avec `{ before, after }`.
+- **API** : `reconciliationRequired` (booléen) dans `GET /api/v1/properties` et `GET /api/v1/properties/{id}`, lecture seule.
+- **Staging (Coolify)** : la migration s'applique au démarrage ; aucune variable d'environnement nouvelle (`LLM_ADMIN_EMAILS` existe déjà et doit contenir l'adresse de l'exploitant). Puis, connecté en exploitant, classer Châtillon et Évry pilotes depuis leur page Validations. L'exploitant ne règle que les logements de **son propre espace** (Châtillon et Évry sont dans l'espace de l'exploitante : c'est le cas cible) ; pour un logement d'un autre espace l'action répond « Logement introuvable » (pas de chemin inter-espaces).
+- **Tests** : `pilote.db.test.ts` (défaut faux, bascule et audit avant → après, refus de chaque rôle non exploitant, isolation par espace, démonstration, valeur invalide), catalogue des droits et couverture d'audit, `e2e/logement-pilote.spec.ts` (exploitant, lecture seule propriétaire ; bureau, 390 et 360 px).
+
 ### Suite (1/2) : relevés réels des plateformes
 
 **Base comparée** : la somme versée, **ménage compris, hors taxe de séjour**. Les relevés réels donnent un versement qui contient le ménage ; comparer un net hors ménage aurait créé de faux écarts.
