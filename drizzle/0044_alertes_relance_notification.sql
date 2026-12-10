@@ -1,0 +1,2 @@
+ALTER TABLE "execution_alerts" ADD COLUMN IF NOT EXISTS "notify_attempts" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+ALTER TABLE "execution_alerts" ADD COLUMN IF NOT EXISTS "notify_attempted_at" timestamp with time zone;
