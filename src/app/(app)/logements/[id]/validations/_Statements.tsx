@@ -238,7 +238,7 @@ export function Statements({ propertyId, view, canEdit }: { propertyId: string; 
   return (
     <>
       {canEdit && (
-        <div className="card" style={{ padding: 16, marginBottom: 16 }} data-testid="statement-import">
+        <div className="card" style={{ padding: 16, marginBottom: 16, scrollMarginTop: 16 }} id="releves-import" data-testid="statement-import">
           <h3 style={{ margin: "0 0 8px" }}>Importer un relevé</h3>
           <p className="section-note" style={{ marginTop: 0 }}>Le fichier n'est pas conservé : seuls la référence, le nom de l'annonce, les dates, le statut et les montants de chaque réservation sont enregistrés. Un nouvel import remplace le précédent relevé de la même plateforme.</p>
           <ActionForm need="property.manage" action={importStatementAction} hidden={{ propertyId }}>

@@ -15,7 +15,7 @@ import { getValidations, setBookingCollection } from "./validations";
 
 // US-054 (2/2) : import des relevés, écarts, remboursements confirmés et attestation calculée, sur la vraie base.
 const code = async (p: Promise<unknown>) => { try { await p; } catch (e) { if (e instanceof PortfolioError) return e.code + ": " + e.message; throw e; } throw new Error("aurait dû échouer"); };
-const setup = async (name: string) => { const t = await makeTenant(name), id = await makeProperty(t.tenantId, name); return { ...t, id }; };
+const setup = async (name: string) => { const t = await makeTenant(name), id = await makeProperty(t.tenantId, name); await db.update(schema.properties).set({ reconciliationRequired: true }).where(eq(schema.properties.id, id)); return { ...t, id }; };
 const gate = async (t: { tenantId: string; id: string }) => (await getValidations(t.tenantId, t.id)).reconciliation;
 const events = async (propertyId: string, type: string) => db.select().from(schema.auditEvents).where(and(eq(schema.auditEvents.entityId, propertyId), eq(schema.auditEvents.type, type)));
 const resa = async (propertyId: string, ref: string) => (await db.select().from(schema.reservations).where(and(eq(schema.reservations.propertyId, propertyId), eq(schema.reservations.platformRef, ref))))[0];

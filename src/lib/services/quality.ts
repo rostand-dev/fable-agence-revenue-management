@@ -8,7 +8,7 @@ import { evaluateMapping } from "@/lib/mapping";
 import { calendarStateOf, evaluateQuality, type QualityReport } from "@/lib/quality";
 import { coherenceCheck, type CoherenceReport } from "@/lib/reservations/coherence";
 import { setAsideBy, type Confirmation } from "@/lib/statements/confirmations";
-import { shadowState } from "@/lib/activation-gates";
+import { shadowState, type ReconciliationState } from "@/lib/activation-gates";
 import { identityComplete } from "@/lib/onboarding";
 import { loadMappingFacts } from "./mapping";
 import { takeoversOf } from "./reservations-store";
@@ -18,7 +18,7 @@ import { PortfolioError, type PortfolioActor } from "./portfolio";
 const { properties, reservations } = schema;
 type Ex = Pick<typeof db, "select">;
 
-export type QualityView = QualityReport & { name: string; status: string; isDemo: boolean; superhoteLinked: boolean; minDays: number };
+export type QualityView = QualityReport & { name: string; status: string; isDemo: boolean; superhoteLinked: boolean; minDays: number; reconciliationRequired: boolean; reconciliationStatus: ReconciliationState["status"] };
 
 /**
  * Contrôles de cohérence des réservations d'un logement de cet espace (lecture seule). Les fiches que le propriétaire a écartées
@@ -38,7 +38,7 @@ export async function loadCoherence(ex: Ex, tenantId: string, propertyId: string
 async function evaluate(ex: Ex, tenantId: string, propertyId: string, lock = false) {
   const { p, facts } = await loadMappingFacts(ex, tenantId, propertyId, lock);
   const strategy = (p.strategy ?? {}) as Strategy;
-  const gates = await loadGateFacts(ex as never, tenantId, propertyId, p.economics as EconomicModel);
+  const gates = await loadGateFacts(ex as never, tenantId, propertyId, p.economics as EconomicModel, p.reconciliationRequired);
   const shadow = shadowState(p.onboarding?.completedAt); // une seule lecture : la valeur qui décide est celle qui est tracée
   const report = evaluateQuality({
     identityOk: identityComplete(p),
@@ -52,14 +52,15 @@ async function evaluate(ex: Ex, tenantId: string, propertyId: string, lock = fal
     shadow,
     floors: gates.floors,
     reconciliation: gates.reconciliation,
+    reconciliationRequired: p.reconciliationRequired,
     coherence: await loadCoherence(ex, tenantId, propertyId),
   });
   return { p, report, gates, minDays: shadow.minDays };
 }
 
 export async function getQuality(tenantId: string, propertyId: string): Promise<QualityView> {
-  const { p, report, minDays } = await evaluate(db, tenantId, propertyId);
-  return { ...report, name: p.name, status: p.status, isDemo: p.isDemo, superhoteLinked: !!p.superhote?.rentalId, minDays };
+  const { p, report, minDays, gates } = await evaluate(db, tenantId, propertyId);
+  return { ...report, name: p.name, status: p.status, isDemo: p.isDemo, superhoteLinked: !!p.superhote?.rentalId, minDays, reconciliationRequired: p.reconciliationRequired, reconciliationStatus: gates.reconciliation.status };
 }
 
 /**
@@ -77,6 +78,6 @@ export async function activateProperty(u: PortfolioActor, propertyId: string) {
       throw new PortfolioError("INVALID", `Activation refusée. À corriger : ${todo.join(" ; ")}.`);
     }
     await tx.update(properties).set({ status: "ACTIVE" }).where(and(eq(properties.id, p.id), eq(properties.tenantId, u.tenantId)));
-    await recordAudit(tx, { tenantId: u.tenantId, actor: userActor(u.id), type: "property.activated", entity: "Property", entityId: p.id, summary: `${u.name} active ${p.name} : la checklist de qualité est satisfaite.`, payload: { shadowMinDays: minDays, floorsFingerprint: gates.floors.status === "OK" ? gates.fingerprint : null, reconciliation: { sampleSize: gates.reconciliation.sampleSize, maxGapPct: gates.reconciliation.maxGapPct, by: gates.reconciliation.by }, floorsValidatedBy: gates.floors.by, warnings: report.warnings, checks: report.items.map((i) => ({ key: i.key, ok: i.ok, severity: i.severity })) } });
+    await recordAudit(tx, { tenantId: u.tenantId, actor: userActor(u.id), type: "property.activated", entity: "Property", entityId: p.id, summary: `${u.name} active ${p.name} : la checklist de qualité est satisfaite.`, payload: { shadowMinDays: minDays, floorsFingerprint: gates.floors.status === "OK" ? gates.fingerprint : null, reconciliationRequired: p.reconciliationRequired, reconciliation: { status: gates.reconciliation.status, sampleSize: gates.reconciliation.sampleSize, maxGapPct: gates.reconciliation.maxGapPct, by: gates.reconciliation.by }, floorsValidatedBy: gates.floors.by, warnings: report.warnings, checks: report.items.map((i) => ({ key: i.key, ok: i.ok, severity: i.severity })) } });
   });
 }

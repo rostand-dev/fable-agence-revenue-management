@@ -41,7 +41,7 @@ test.describe("version complète", () => {
     await page.goto(`/logements/${id}/validations`);
     const state = page.getByTestId("validation-reconciliation"), form = page.getByTestId("statement-import"), preview = page.getByTestId("statement-preview");
     const file = form.getByLabel("Fichier CSV du relevé"), send = form.getByRole("button", { name: "Importer le relevé" });
-    await expect(state).toContainText("non fait");
+    await expect(state).toContainText("non exigé");
     await expect(page.getByRole("button", { name: "Enregistrer le rapprochement" })).toHaveCount(0); // plus de saisie manuelle
     await expectNoHorizontalOverflow(page, "/validations avant import");
 

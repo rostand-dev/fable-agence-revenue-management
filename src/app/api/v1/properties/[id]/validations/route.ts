@@ -8,5 +8,5 @@ export const runtime = "nodejs";
 export async function GET(_: Request, { params }: { params: Promise<{ id: string }> }) {
   const u = await apiUser(); if (isResponse(u)) return u;
   const { id } = await params;
-  try { const v = await getValidations(u.tenantId, id); return json({ status: v.status, floors: v.floors, fingerprint: v.fingerprint, grid: v.grid, reconciliation: v.reconciliation, reconciliationSource: v.reconciliationDetail, bookingCollection: v.bookingCollection }); } catch (e) { return fromError(e); }
+  try { const v = await getValidations(u.tenantId, id); return json({ status: v.status, floors: v.floors, fingerprint: v.fingerprint, grid: v.grid, reconciliation: v.reconciliation, reconciliationRequired: v.reconciliationRequired, reconciliationSource: v.reconciliationDetail, bookingCollection: v.bookingCollection }); } catch (e) { return fromError(e); }
 }

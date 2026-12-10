@@ -24,7 +24,7 @@ const events = (t: T, type: string) => db.select().from(schema.auditEvents).wher
 async function shadow(t: T, name: string, days = 20) {
   const { id } = await createProperty(t.actor, { name, city: "Lille", kind: "T2", bedrooms: 2 });
   await db.update(schema.properties).set({
-    status: "SHADOW", economics: ECON as never, strategy: { basePriceCents: 12000, minPriceCents: 8000, maxPriceCents: 20000, minStay: 2 } as never,
+    status: "SHADOW", reconciliationRequired: true, economics: ECON as never, strategy: { basePriceCents: 12000, minPriceCents: 8000, maxPriceCents: 20000, minStay: 2 } as never,
     pricelabs: { apiKeyEnc: "x", listingId: "pl1", pms: "superhote", listingName: "Annonce", candidates: [{ id: "pl1", pms: "superhote", name: "Annonce", city: "Lille", bedrooms: 2 }], lastSync: { ok: true, at: new Date().toISOString(), days: 90 } } as never,
     onboarding: { step: "verification", completedAt: new Date(Date.now() - days * 86_400_000).toISOString() } as never,
   }).where(eq(schema.properties.id, id));
@@ -156,5 +156,82 @@ describe("validations avant activation (US-024)", () => {
       await db.update(schema.properties).set({ onboarding: { step: "verification" } as never }).where(eq(schema.properties.id, none));
       expect((await getQuality(a.tenantId, none)).items.find((i) => i.key === "shadow")?.ok).toBe(false); // date de lancement inconnue : même à 0
     } finally { if (saved === undefined) delete process.env.ACTIVATION_SHADOW_MIN_DAYS; else process.env.ACTIVATION_SHADOW_MIN_DAYS = saved; }
+  });
+});
+
+// US-054 (suite, lot 3) : le critère « rapprochement sur relevés » suit le marqueur pilote.
+describe("critère de rapprochement selon le marqueur pilote (US-054, lot 3)", () => {
+  const setPilot = (id: string, v: boolean) => db.update(schema.properties).set({ reconciliationRequired: v }).where(eq(schema.properties.id, id));
+  const reco = async (t: T, id: string) => (await getQuality(t.tenantId, id)).items.find((i) => i.key === "reconciliation")!;
+  const direct = async (t: T, id: string) => {
+    for (const [ext, channel, gross] of [["b1", "BOOKING", 30000], ["d1", "DIRECT", 28000]] as const)
+      await db.insert(schema.reservations).values({ id: `res-${id}-${ext}`, tenantId: t.tenantId, propertyId: id, externalId: ext, channel, checkIn: "2026-06-10", checkOut: "2026-06-13", nights: 3, grossRoomCents: gross, status: "CONFIRMED", bookedAt: "2026-05-01", source: "SUPERHOTE" } as never);
+  };
+  it("pilote sans relevé : bloquant, activation refusée avec le motif", async () => {
+    const id = await shadow(a, "Pilote sans relevé");
+    await validateFloors(a.actor, id, fp(), "");
+    const q = await getQuality(a.tenantId, id);
+    expect(q.reconciliationRequired).toBe(true);
+    expect(q.blockers).toEqual(["reconciliation"]);
+    expect(await reco(a, id)).toMatchObject({ severity: "BLOCKING", ok: false });
+    expect(await code(activateProperty(a.actor, id))).toMatch(/^INVALID: Activation refusée.*Réservations rapprochées \(échantillon\)/);
+    expect((await db.select().from(schema.properties).where(eq(schema.properties.id, id)))[0].status).toBe("SHADOW");
+  });
+  it("non pilote sans relevé : état « non requis », conseil, activation possible et tracée", async () => {
+    const id = await shadow(a, "Non pilote sans relevé");
+    await setPilot(id, false);
+    await validateFloors(a.actor, id, fp(), "");
+    const q = await getQuality(a.tenantId, id);
+    expect(q).toMatchObject({ canActivate: true, blockers: [], reconciliationRequired: false, reconciliationStatus: "NOT_REQUIRED" });
+    expect(q.warnings).toContain("reconciliation");
+    expect(await reco(a, id)).toMatchObject({ severity: "ADVISORY", ok: false });
+    expect((await getValidations(a.tenantId, id)).reconciliation.status).toBe("NOT_REQUIRED");
+    await activateProperty(a.actor, id);
+    expect((await db.select().from(schema.properties).where(eq(schema.properties.id, id)))[0].status).toBe("ACTIVE");
+    const ev = (await events(a, "property.activated")).find((e) => e.entityId === id)!;
+    expect(ev.payload).toMatchObject({ reconciliationRequired: false, reconciliation: { status: "NOT_REQUIRED" } });
+    expect((ev.payload as { checks: { key: string; severity: string }[] }).checks.find((c) => c.key === "reconciliation")).toMatchObject({ severity: "ADVISORY", ok: false });
+  });
+  it("la bascule pilote ↔ non pilote est réversible : le critère suit", async () => {
+    const id = await shadow(a, "Bascule");
+    await validateFloors(a.actor, id, fp(), "");
+    await setPilot(id, false);
+    expect((await getQuality(a.tenantId, id)).canActivate).toBe(true);
+    await setPilot(id, true);
+    expect(await getQuality(a.tenantId, id)).toMatchObject({ canActivate: false, blockers: ["reconciliation"] });
+    await setPilot(id, false);
+    expect(await getQuality(a.tenantId, id)).toMatchObject({ canActivate: true, blockers: [] });
+  });
+  it("non pilote avec un doublon « Direct » : alerte visible, activation toujours possible ; isolé par propriétaire", async () => {
+    const id = await shadow(a, "Doublon Direct");
+    await setPilot(id, false);
+    await validateFloors(a.actor, id, fp(), "");
+    await direct(a, id);
+    const q = await getQuality(a.tenantId, id);
+    expect(q.warnings).toEqual(expect.arrayContaining(["directOverlap", "reconciliation"]));
+    expect(q.items.find((i) => i.key === "directOverlap")).toMatchObject({ ok: false, severity: "ADVISORY" });
+    expect(q.canActivate).toBe(true);
+    await expect(getQuality(b.tenantId, id)).rejects.toThrow(); // un autre propriétaire ne lit rien
+    await activateProperty(a.actor, id);
+  });
+  it("un non pilote qui a importé ses relevés garde le résultat affiché comme avant, sans jamais être bloqué", async () => {
+    const id = await shadow(a, "Non pilote avec relevé");
+    await setPilot(id, false);
+    await validateFloors(a.actor, id, fp(), ""); await attestFromStatements(a.actor, id);
+    await importStatement(a.actor, id, REFUNDED_CSV, []);
+    const q = await getQuality(a.tenantId, id);
+    expect(q.reconciliationStatus).not.toBe("NOT_REQUIRED");
+    expect(q.blockers).toEqual([]);
+    expect((await reco(a, id)).detail).toMatch(/en écart/);
+  });
+  it("un logement déjà actif ne change pas d'état quand le marqueur ou la checklist change", async () => {
+    const id = await shadow(a, "Déjà actif");
+    await setPilot(id, false);
+    await validateFloors(a.actor, id, fp(), "");
+    await activateProperty(a.actor, id);
+    await setPilot(id, true); // il devient pilote : la checklist n'est plus satisfaite, mais le statut ne bouge pas
+    const q = await getQuality(a.tenantId, id);
+    expect(q).toMatchObject({ status: "ACTIVE", canActivate: false });
+    expect((await db.select().from(schema.properties).where(eq(schema.properties.id, id)))[0].status).toBe("ACTIVE");
   });
 });

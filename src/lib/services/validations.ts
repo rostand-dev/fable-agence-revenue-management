@@ -1,6 +1,6 @@
 import { and, desc, eq } from "drizzle-orm";
 import { db, newId, schema } from "@/db";
-import { floorFingerprint, floorsState, reconciliationState, FLOOR_LOS, type FloorsState, type ReconciliationState } from "@/lib/activation-gates";
+import { floorFingerprint, floorsState, reconciliationState, withReconciliationRequirement, FLOOR_LOS, type FloorsState, type ReconciliationState } from "@/lib/activation-gates";
 import { recordAudit } from "@/lib/audit/log";
 import { userActor } from "@/lib/audit/types";
 import { seasonalFloorGrid, type SeasonalFloorRow } from "@/lib/engine/seasons";
@@ -23,13 +23,13 @@ async function latest(ex: Ex, tenantId: string, propertyId: string, kind: Kind) 
  * Ce que la checklist doit savoir des validations d'un logement (dernière de chaque type). Le rapprochement est recalculé sur les relevés
  * importés (US-054) ; une attestation manuelle antérieure à l'import des relevés reste lue tant qu'aucun relevé n'a été importé.
  */
-export async function loadGateFacts(ex: Ex, tenantId: string, propertyId: string, economics: EconomicModel) {
+export async function loadGateFacts(ex: Ex, tenantId: string, propertyId: string, economics: EconomicModel, reconciliationRequired: boolean) {
   const fp = floorFingerprint(economics);
   const [f, r] = await Promise.all([latest(ex, tenantId, propertyId, "FLOORS"), latest(ex, tenantId, propertyId, "RECONCILIATION")]);
   const computed = r?.payload.auto ? await loadComparison(ex, tenantId, propertyId).then((c) => computedState(c.statements, c.comparison)) : null;
   return {
     floors: floorsState(f, fp),
-    reconciliation: computed ?? reconciliationState(r ? { payload: r.payload, validatedByName: r.validatedByName, createdAt: r.createdAt } : null),
+    reconciliation: withReconciliationRequirement(computed ?? reconciliationState(r ? { payload: r.payload, validatedByName: r.validatedByName, createdAt: r.createdAt } : null), reconciliationRequired),
     fingerprint: fp,
     reconciliationDetail: computed
       ? (computed.computed!.channels.length ? { source: RECONCILIATION_SOURCE(computed.computed!.channels), note: null } : null)
@@ -44,7 +44,7 @@ export type ValidationsView = {
   reconciliation: ReconciliationState; reconciliationDetail: { source: string; note: string | null } | null;
   /** Qui encaisse les voyageurs Booking.com ; null = non déclaré. */
   bookingCollection: BookingCollection | null;
-  /** Logement pilote (US-054, lot 2) : rapprochement détaillé sur relevés exigé. Stocké et affiché ; pas encore lu par la checklist (lot 3). */
+  /** Logement pilote (US-054, lot 2) : rapprochement détaillé sur relevés exigé (bloquant pour l'activation) ; sinon simple conseil (lot 3). */
   reconciliationRequired: boolean;
 };
 
@@ -52,7 +52,7 @@ export async function getValidations(tenantId: string, propertyId: string): Prom
   const [p] = await db.select().from(properties).where(and(eq(properties.id, propertyId), eq(properties.tenantId, tenantId)));
   if (!p) throw new PortfolioError("NOT_FOUND", "Logement introuvable.");
   const econ = p.economics as EconomicModel;
-  const g = await loadGateFacts(db, tenantId, propertyId, econ);
+  const g = await loadGateFacts(db, tenantId, propertyId, econ, p.reconciliationRequired);
   let grid: ValidationsView["grid"] = [];
   if (g.fingerprint) grid = seasonalFloorGrid(econ, [...FLOOR_LOS]);
   return { name: p.name, status: p.status, isDemo: p.isDemo, floors: g.floors, fingerprint: g.fingerprint, grid, reconciliation: g.reconciliation, reconciliationDetail: g.reconciliationDetail, bookingCollection: isBookingCollection(p.bookingCollection) ? p.bookingCollection : null, reconciliationRequired: p.reconciliationRequired };

@@ -58,7 +58,8 @@ export function floorsState(latest: ValidationRow | null, currentFingerprint: st
 /** Attestation enregistrée avant l'import des relevés (saisie manuelle, plus proposée depuis US-054) : encore lue tant qu'aucun relevé n'est importé. */
 export type ReconciliationInput = { sampleSize: number; maxGapPct: number; source: string; note: string | null };
 export type ReconciliationState = {
-  status: "OK" | "NONE" | "TOO_SMALL" | "GAP" | "UNKNOWN"; sampleSize: number | null; maxGapPct: number | null; by: string | null; at: string | null;
+  /** `NOT_REQUIRED` : logement non pilote sans aucun rapprochement (US-054, lot 3) ; `NONE` reste « exigé mais absent ». */
+  status: "OK" | "NONE" | "NOT_REQUIRED" | "TOO_SMALL" | "GAP" | "UNKNOWN"; sampleSize: number | null; maxGapPct: number | null; by: string | null; at: string | null;
   /** Calculé sur les relevés importés (absent : ancienne saisie manuelle). */
   computed?: { gaps: number; unknown: number; channels: string[]; missing?: { channel: string; stays: number }[] };
 };
@@ -70,4 +71,13 @@ export function reconciliationState(latest: { payload: Partial<ReconciliationInp
   if (sampleSize < RECONCILIATION_MIN_SAMPLE) return { ...base, status: "TOO_SMALL" };
   if (maxGapPct > RECONCILIATION_MAX_GAP_PCT) return { ...base, status: "GAP" };
   return { ...base, status: "OK" };
+}
+
+/**
+ * Applique le marqueur « logement pilote » (`properties.reconciliation_required`) à l'état du rapprochement. Pour un pilote, l'état est inchangé.
+ * Pour un non-pilote, « aucun rapprochement » (`NONE`) devient `NOT_REQUIRED` : ce n'est plus une absence à corriger. Un rapprochement réellement
+ * fait (relevés importés, même en écart ou trop petit) garde son état : il reste informatif et son résultat s'affiche comme avant.
+ */
+export function withReconciliationRequirement(state: ReconciliationState, required: boolean): ReconciliationState {
+  return !required && state.status === "NONE" ? { ...state, status: "NOT_REQUIRED" } : state;
 }
