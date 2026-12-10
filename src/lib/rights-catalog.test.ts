@@ -46,7 +46,7 @@ describe("catalogue des droits d'écriture", () => {
     for (const f of sources.filter((x) => rel(x).startsWith("app/actions/"))) expect(read(f).match(/^export (?!(?:async )?function |const |type |interface ).*$/gm) ?? [], `${rel(f)} : export non reconnu`).toEqual([]);
     const routes = sources.filter((f) => /^route\.[jt]sx?$/.test(path.basename(f)));
     expect(routes.filter((f) => !f.endsWith("route.ts")).map(rel), "les routes s'écrivent en route.ts").toEqual([]);
-    for (const f of routes) expect(read(f).match(/^export (?!(?:async )?function (?:GET|POST|PUT|PATCH|DELETE)\(|const (?:dynamic|runtime|revalidate|maxDuration)\b).*$/gm) ?? [], `${rel(f)} : export non reconnu`).toEqual([]);
+    for (const f of routes) expect(read(f).match(/^export (?!(?:async )?function (?:GET|POST|PUT|PATCH|DELETE)\(|const (?:dynamic|runtime|revalidate|maxDuration)\b|const (?:GET|POST|PUT|PATCH|DELETE) = withRequestLog\().*$/gm) ?? [], `${rel(f)} : export non reconnu`).toEqual([]);
   });
 
   it("les écritures non gardées à l'entrée sont connues une à une", () => {

@@ -9,6 +9,7 @@ import { clientIp, rateKey } from "@/lib/password-reset";
 import { allowAttempt } from "@/lib/rate-limit";
 import { restoreFromRemember, readRememberCookie } from "@/lib/remember";
 import { safeNext } from "@/lib/remember-policy";
+import { withRequestLog } from "@/lib/observability/request-log";
 
 export const dynamic = "force-dynamic";
 /**
@@ -16,7 +17,7 @@ export const dynamic = "force-dynamic";
  * Sans jeton valide : /connexion, avec `?expire=1` si le navigateur vient de perdre sa session par inactivité.
  * Les cookies ne s'écrivent pas pendant le rendu d'une page : c'est pour cela que cette étape est une route.
  */
-export async function GET(req: Request) {
+export const GET = withRequestLog(async function GET(req: Request) {
   const url = new URL(req.url);
   const next = safeNext(url.searchParams.get("next"));
   const failed = url.searchParams.get("expire") === "1" ? "/connexion?expire=1" : "/connexion";
@@ -32,4 +33,4 @@ export async function GET(req: Request) {
   await recordAudit(db, { tenantId: u.tenantId, actor: userActor(u.id), type: "account.login_remembered", entity: "User", entityId: u.id, summary: `${u.name} est reconnecté(e) automatiquement (appareil reconnu).` });
   await createSession(who.userId); // session sans « mot de passe vérifié » : les clés API le redemanderont
   redirect(next);
-}
+});

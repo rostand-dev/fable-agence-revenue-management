@@ -4,6 +4,7 @@ import { slug } from "@/lib/reports/filters";
 import { reportPdf } from "@/lib/reports/document";
 import { fmtMonth } from "@/lib/dates";
 import { getCertifiedReport, recordExport, ReportError } from "@/lib/services/reports";
+import { withRequestLog } from "@/lib/observability/request-log";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -13,7 +14,7 @@ const NO_STORE = { "Cache-Control": "no-store" };
  * Export d'un rapport mensuel CERTIFIÉ (US-113) : ?format=csv (Excel français) ou ?format=pdf. Lecture authentifiée, isolée par propriétaire d'espace
  * (l'espace vient de la session, jamais d'un paramètre), tracée au journal. Un brouillon ne s'exporte pas (409).
  */
-export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
+export const GET = withRequestLog(async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const user = await getUser();
   if (!user) return Response.json({ error: "Session expirée : reconnectez-vous." }, { status: 401, headers: NO_STORE });
   const format = new URL(req.url).searchParams.get("format");
@@ -30,4 +31,4 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     console.error("[rapports/export]", e instanceof Error ? e.message : e);
     return Response.json({ error: "Erreur technique : l'export n'a pas pu être produit." }, { status: 500, headers: NO_STORE });
   }
-}
+});

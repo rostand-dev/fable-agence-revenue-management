@@ -91,6 +91,7 @@ export const GET_ROUTES: Record<string, "lecture" | { ecrit: string }> = {
   "api/audit-events": "lecture",
   "api/jobs": "lecture",
   "api/health": "lecture",
+  "api/health/live": "lecture",
   "api/rapports/[id]/export": { ecrit: "Consigne l'export au journal d'audit." },
   "api/rapports/historique": { ecrit: "Consigne l'export au journal d'audit." },
   "api/session/restore": { ecrit: "Rouvre la session d'un appareil « Rester connecté » (jeton rotatif) et le consigne au journal." },

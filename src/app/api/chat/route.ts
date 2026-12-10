@@ -2,6 +2,7 @@ import { getUser } from "@/lib/auth";
 import { streamLlm } from "@/lib/agents/llm";
 import { sameOrigin } from "@/lib/api/v1";
 import { CHAT_MAX_TOKENS, completeOther, finishChat, prepareChat } from "@/lib/services/chat";
+import { withRequestLog } from "@/lib/observability/request-log";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -13,7 +14,7 @@ export const runtime = "nodejs";
  *   {"t":"error","error":"…"}  échec avant toute réponse
  * Autre fournisseur qu'Anthropic : la réponse arrive d'un seul morceau. Sans modèle, la réponse par règles arrive d'un coup, après une courte pause.
  */
-export async function POST(req: Request) {
+export const POST = withRequestLog(async function POST(req: Request) {
   const user = await getUser();
   if (!user) return Response.json({ error: "Session expirée : reconnectez-vous." }, { status: 401 });
   if (!sameOrigin(req)) return Response.json({ error: "Requête refusée." }, { status: 403 });
@@ -55,4 +56,4 @@ export async function POST(req: Request) {
     },
   });
   return new Response(stream, { headers: { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store, no-transform", "x-accel-buffering": "no" } });
-}
+});

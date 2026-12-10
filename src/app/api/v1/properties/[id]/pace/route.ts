@@ -1,5 +1,6 @@
 import { apiUser, fromError, isResponse, json } from "@/lib/api/v1";
 import { getPace } from "@/lib/services/pace";
+import { withRequestLog } from "@/lib/observability/request-log";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -9,8 +10,8 @@ export const runtime = "nodejs";
  * Pickup = nuits réservées pendant les N derniers jours civils (aujourd'hui compris) ; les annulations sont données à part.
  * `status` vaut UNKNOWN, avec sa raison, tant que l'historique ne remonte pas à un an : jamais « dans la cible » par défaut.
  */
-export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+export const GET = withRequestLog(async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const u = await apiUser(); if (isResponse(u)) return u;
   const { id } = await params;
   try { return json(await getPace(u.tenantId, id)); } catch (e) { return fromError(e); }
-}
+});

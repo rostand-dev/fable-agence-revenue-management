@@ -11,6 +11,7 @@ import { runDailyReview } from "./review";
 import { importStatement } from "./statements";
 import { syncSuperhote } from "./superhote-sync";
 import { MAX_STATEMENT_BYTES, STATEMENT_CHANNEL_LABEL } from "../statements/labels";
+import { log, withLogContext } from "../observability/logger";
 
 const { backgroundJobs, users, properties } = schema;
 type Job = typeof backgroundJobs.$inferSelect;
@@ -105,7 +106,12 @@ export async function pump(): Promise<void> {
 const known = (e: unknown) => e instanceof SyncError || e instanceof ReportError || e instanceof PortfolioError || e instanceof DecisionError;
 
 /** Exécute une tâche réservée et enregistre son issue. Les mises à jour ne valent que tant que la tâche est « en cours » : une tâche déjà déclarée en échec n'est pas ressuscitée. */
-async function execute(job: Job): Promise<void> {
+function execute(job: Job): Promise<void> {
+  // US-120 : tout ce que la tâche journalise (y compris les console.error des services) porte son type, son identifiant et son espace
+  return withLogContext({ job: `tâche:${job.type}`, jobId: job.id, tenantId: job.tenantId }, () => executeJob(job));
+}
+async function executeJob(job: Job): Promise<void> {
+  const started = performance.now();
   const mine = and(eq(backgroundJobs.id, job.id), eq(backgroundJobs.status, "RUNNING"), eq(backgroundJobs.workerId, worker()));
   const step = async (i: number) => { await db.update(backgroundJobs).set({ stepIndex: i, stepAt: new Date(), heartbeatAt: new Date() }).where(mine); };
   let message: string, isError = false;
@@ -122,6 +128,7 @@ async function execute(job: Job): Promise<void> {
   }
   // le texte d'un relevé ne reste pas en base une fois la tâche terminée
   await db.update(backgroundJobs).set({ status: isError ? "FAILED" : "SUCCEEDED", message, isError, finishedAt: new Date(), input: null, stepIndex: isError ? job.stepIndex : job.steps.length - 1 }).where(mine);
+  log[isError ? "warn" : "info"](isError ? "tâche en échec" : "tâche terminée", { durationMs: performance.now() - started, attempts: job.attempts });
 }
 
 async function run(job: Job, step: (i: number) => Promise<void>): Promise<string> {

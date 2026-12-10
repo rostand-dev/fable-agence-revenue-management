@@ -3,6 +3,7 @@ import { getUser } from "@/lib/auth";
 import { can, denyMessage } from "@/lib/rbac";
 import { isActorKind, listAuditEvents, parseDay } from "@/lib/audit/query";
 import { auditCategoryOf, auditLabel, isAuditCategory } from "@/lib/audit/types";
+import { withRequestLog } from "@/lib/observability/request-log";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -15,7 +16,7 @@ const MAX = 100;
  *   ?limit=1..100 (50)  ?cursor=<nextCursor>  ?category=APPROVAL|EXECUTION|CONFIGURATION|INTEGRATION|ACCESS|SYSTEM  ?entity=…  ?entityId=…  ?from=AAAA-MM-JJ  ?to=AAAA-MM-JJ (jours UTC inclusifs)  ?actor=human|agent|system
  * Lecture seule : le journal n'a pas d'écriture publique. Le propriétaire n'est jamais un paramètre, il vient de la session.
  */
-export async function GET(req: Request) {
+export const GET = withRequestLog(async function GET(req: Request) {
   const user = await getUser();
   if (!user) return Response.json({ error: "Session expirée : reconnectez-vous." }, { status: 401, headers: NO_STORE });
   if (!can(user.role, "audit.read")) return Response.json({ error: denyMessage(user.role, "audit.read") }, { status: 403, headers: NO_STORE });
@@ -37,4 +38,4 @@ export async function GET(req: Request) {
     events: page.events.map((e) => ({ id: e.id, at: e.createdAt.toISOString(), actor: e.actor, type: e.type, label: auditLabel(e.type), category: auditCategoryOf(e.type), entity: e.entity, entityId: e.entityId, summary: e.summary, payload: e.payload ?? null })),
     nextCursor: page.nextCursor,
   }, { headers: NO_STORE });
-}
+});

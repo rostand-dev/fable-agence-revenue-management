@@ -5,18 +5,39 @@ import { startJobs } from "@/lib/services/jobs";
 import { ensureDemoAccount } from "@/lib/services/demo-account";
 import { installLogMasking } from "@/lib/privacy/pii";
 import { runLlmSyncIfDue, runObservedSuspension } from "@/lib/llm-registry/job";
+import { installStructuredConsole, log } from "@/lib/observability/logger";
+import { closeInterruptedRuns, trackJob } from "@/lib/observability/heartbeat";
+import { record5xx } from "@/lib/observability/http-errors";
+import { CLIENT_REQUEST_ID_HEADER, isServerRequestId, REQUEST_ID_HEADER } from "@/lib/observability/request-id";
+import { runOpsWatchTick } from "@/lib/observability/ops-watch";
+import { bootedAt } from "@/lib/observability/snapshot";
+import { OPS_WATCH_EVERY_MS } from "@/lib/observability/jobs";
+import { syncIntervalHours } from "@/lib/llm-registry/config";
+
+/** Erreur serveur rapportée par Next (onRequestError) : journal structuré avec l'identifiant de requête, et compte pour l'alerte de rafale de 5xx. */
+export function reportRequestError(err: unknown, request: { path: string; method: string; headers: Record<string, string | string[] | undefined> }, context: { routerKind: string; routePath: string; routeType: string }) {
+  const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+  const id = one(request.headers[REQUEST_ID_HEADER]), clientId = one(request.headers[CLIENT_REQUEST_ID_HEADER]);
+  record5xx();
+  log.error("erreur serveur", { requestId: isServerRequestId(id) ? id : undefined, clientRequestId: clientId, method: request.method, path: request.path.split("?")[0], routeType: context.routeType, routePath: context.routePath, err });
+}
 
 /** Démarrage du serveur : migrations, puis planification interne — lectures et revues de chaque logement à son rythme. */
 export async function start() {
   // US-034 : avant tout autre journal, pour qu'aucune donnée personnelle (e-mail, téléphone, IBAN, carte, secret) n'atteigne les logs du serveur
   installLogMasking();
+  // US-120 : tout console.* devient une ligne JSON (niveau, horodatage, message, requestId/job…), toujours masquée ; niveau réglé par LOG_LEVEL
+  installStructuredConsole();
+  log.info("démarrage du serveur", { node: process.version, commit: (process.env.APP_COMMIT || process.env.SOURCE_COMMIT || "").trim() || null, logLevel: process.env.LOG_LEVEL?.trim() || "info" });
   if (!process.env.DATABASE_URL) return;
   try { await ensureMigrated(); } catch (e) { console.error("[démarrage] migrations en échec", e); return; }
+  try { await closeInterruptedRuns(bootedAt); } catch (e) { console.error("[démarrage] battements non nettoyés", e); }
   // Preview uniquement (DEMO_ACCOUNT_ENABLED + domaine autorisé) ; un échec ne doit jamais empêcher le démarrage.
   try { await ensureDemoAccount(); } catch (e) { console.error("[compte démo] échec", e); }
   // tâches en arrière-plan lancées depuis l'écran : reprise de celles qu'un arrêt du serveur a interrompues, puis entretien régulier
   startJobs();
-  const tick = () => runDue().catch((e) => console.error("[planificateur]", e));
+  // US-120 : chaque passage de chaque tâche planifiée laisse un battement (début, fin, durée, résultat, erreur) lu par /api/health, l'écran de santé et les alertes d'exploitation
+  const tick = () => trackJob("scheduler", () => runDue()).catch((e) => console.error("[planificateur]", e));
   setTimeout(tick, 20_000);
   setInterval(tick, 15 * 60_000);
   // US-094 : surveillance des alertes d'exécution, tâche à part (cadence EXECUTION_WATCH_MINUTES, 5 min par défaut) : action bloquée > 8 min + cadence ≤ 15 min au pire
@@ -28,7 +49,11 @@ export async function start() {
   setTimeout(watchSlow, 12_000);
   setInterval(watchSlow, executionWatchEveryMs());
   // Registre LLM (prix et disponibilité des modèles) : une passe au démarrage puis un contrôle horaire ; ne synchronise que si la dernière passe est assez ancienne (LLM_SYNC_INTERVAL_HOURS, 0 = désactivé).
-  const llmSync = () => runLlmSyncIfDue().then(() => runObservedSuspension()).catch((e) => console.error("[registre LLM]", e));
+  const llmSync = () => (syncIntervalHours() > 0 ? trackJob("llm-sync", () => runLlmSyncIfDue().then(() => runObservedSuspension())) : Promise.resolve()).catch((e) => console.error("[registre LLM]", e));
   setTimeout(llmSync, 45_000);
   setInterval(llmSync, 60 * 60_000);
+  // US-120 : surveillance d'exploitation (alertes pour l'exploitant, purge des battements) ; son propre battement sert de mesure de disponibilité
+  const ops = () => { void runOpsWatchTick(); };
+  setTimeout(ops, 15_000);
+  setInterval(ops, OPS_WATCH_EVERY_MS);
 }

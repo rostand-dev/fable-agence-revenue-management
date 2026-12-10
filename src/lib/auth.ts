@@ -5,6 +5,7 @@ import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { eq, lt } from "drizzle-orm";
 import { db, ensureMigrated, schema } from "@/db";
 import { PATH_HEADER } from "@/lib/nav";
+import { addLogContext } from "@/lib/observability/logger";
 import { START_URL } from "@/lib/pwa/manifest";
 import { forgetThisDevice } from "@/lib/remember";
 import { normalizeRole, type Role } from "@/lib/rbac";
@@ -61,6 +62,8 @@ export const getUser = cache(async (): Promise<CurrentUser | null> => {
   // expiration glissante : chaque requête authentifiée repousse l'échéance du délai d'inactivité (SESSION_IDLE_MINUTES, 15 min par défaut), par paliers d'une minute
   const next = refreshedExpiry(r.s.expiresAt, idleMsFromEnv());
   if (next) await db.update(schema.sessions).set({ expiresAt: next }).where(eq(schema.sessions.id, id));
+  // les lignes de journal de cette requête (routes API, tâches lancées) portent l'espace du propriétaire ; sans effet dans une page (pas de contexte de journal)
+  addLogContext({ tenantId: r.u.tenantId });
   return { sessionId: id, passwordVerified: !!r.s.passwordVerifiedAt, id: r.u.id, name: r.u.name, email: r.u.email, role: normalizeRole(r.u.role), tenantId: r.u.tenantId, tenantName: r.t.name, settings: r.t.settings ?? {} };
 });
 /** Toute page et toute action du cockpit passe par ici : l'isolation par propriétaire en dépend. */

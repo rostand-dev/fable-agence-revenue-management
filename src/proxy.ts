@@ -2,10 +2,22 @@ import { NextResponse, type NextRequest } from "next/server";
 import { previewAuthDecision } from "@/lib/preview-auth";
 import { blockedInReadonly, DEMO_READONLY_MESSAGE, demoReadonly } from "@/lib/demo-mode";
 import { PATH_HEADER } from "@/lib/nav";
+import { CLIENT_REQUEST_ID_HEADER, clientRequestIdOf, newRequestId, REQUEST_ID_HEADER } from "@/lib/observability/request-id";
 
 /** Proxy Next.js 16 (ancien middleware, exécuté par Node.js). Preview : mot de passe exigé si configuré. Instance de démo : refuse toute requête qui modifie (actions serveur, API). Sans DEMO_READONLY, rien n'est refusé.
- * Toute requête acceptée reçoit le chemin demandé (mode poche : les pages savent quel écran elles affichent) et le navigateur est invité à dire s'il est mobile. */
+ * Toute requête acceptée reçoit le chemin demandé (mode poche : les pages savent quel écran elles affichent) et le navigateur est invité à dire s'il est mobile.
+ * US-120 : chaque requête reçoit un identifiant GÉNÉRÉ ICI (x-request-id), transmis aux pages, actions et routes et renvoyé dans toute réponse, refus compris. Le x-request-id envoyé par le client,
+ * s'il est raisonnable, est gardé à part (x-client-request-id) : il ne remplace jamais l'identifiant du serveur, la corrélation des journaux ne peut donc pas être brouillée. */
 export function proxy(req: NextRequest) {
+  const requestId = newRequestId();
+  const clientId = clientRequestIdOf(req.headers.get(REQUEST_ID_HEADER));
+  const res = decide(req, requestId, clientId);
+  res.headers.set(REQUEST_ID_HEADER, requestId);
+  if (clientId) res.headers.set(CLIENT_REQUEST_ID_HEADER, clientId);
+  return res;
+}
+
+function decide(req: NextRequest, requestId: string, clientId: string | undefined): NextResponse {
   // Preview protégée par mot de passe (variables PREVIEW_BASIC_AUTH_* posées uniquement sur les previews Coolify) : avant toute autre règle.
   const gate = previewAuthDecision(req.nextUrl.pathname, req.headers.get("authorization"));
   if (gate === "challenge") return new NextResponse("Authentification requise", { status: 401, headers: { "WWW-Authenticate": 'Basic realm="NuitSignal preview", charset="UTF-8"', "Cache-Control": "no-store" } });
@@ -20,6 +32,9 @@ export function proxy(req: NextRequest) {
   // toujours réécrit ici : une valeur envoyée par le navigateur est ignorée
   const headers = new Headers(req.headers);
   headers.set(PATH_HEADER, req.nextUrl.pathname + req.nextUrl.search);
+  headers.set(REQUEST_ID_HEADER, requestId);
+  // jamais la valeur brute du navigateur : seulement celle validée ci-dessus (ou rien)
+  if (clientId) headers.set(CLIENT_REQUEST_ID_HEADER, clientId); else headers.delete(CLIENT_REQUEST_ID_HEADER);
   const res = NextResponse.next({ request: { headers } });
   res.headers.set("Accept-CH", "Sec-CH-UA-Mobile");
   return res;

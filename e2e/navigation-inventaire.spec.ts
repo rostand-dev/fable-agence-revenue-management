@@ -19,7 +19,7 @@ import { hasDatabase } from "./helpers/roles";
 const MAX_CLICS = 3;
 
 /** `route` : motif du fichier page.tsx ; `tab` : onglet. `needs` : donnée sans laquelle l'écran n'existe pas. `desk` : réservé à l'ordinateur en mode poche. */
-type Screen = { route: string; tab?: string; needs?: "propriete" | "brouillon" | "dossier" | "rapport"; desk?: true };
+type Screen = { route: string; tab?: string; needs?: "propriete" | "brouillon" | "dossier" | "rapport" | "operateur"; desk?: true };
 /** Liste écrite ici, indépendamment de lib/nav : un écran qui change de camp doit le faire dans les deux. */
 const ordinateur = (route: string, needs?: Screen["needs"]): Screen => ({ route, needs, desk: true });
 const P = "/logements/[id]";
@@ -28,6 +28,8 @@ const SCREENS: Screen[] = [
   ordinateur("/bilan"), { route: "/rapports" }, { route: "/historique" }, { route: "/equipe" }, { route: "/equipe/[id]" },
   ordinateur("/methode"), { route: "/glossaire" },
   ...["/proprietaires", "/integrations", "/integrations/erreurs", "/modeles", "/modeles/cles", "/modeles/agents", "/modeles/budget", "/modeles/catalogue", "/parametres", "/parametres/compte", "/parametres/priorisation", "/parametres/demo"].map((r) => ordinateur(r)),
+  // US-120 : « Santé de la plateforme » n'est dans le menu que pour l'exploitant (LLM_ADMIN_EMAILS) ; l'écran, lui, répond à tout compte (refus expliqué)
+  ordinateur("/parametres/sante", "operateur"),
   { route: "/dossier/[code]", needs: "dossier" }, { route: "/rapports/[id]", needs: "rapport" },
   { route: P }, { route: P, tab: "performance" }, { route: P, tab: "historique" },
   // rubriques de la fiche réservées à l'ordinateur en mode poche
@@ -35,6 +37,8 @@ const SCREENS: Screen[] = [
   ordinateur(`${P}/creation`, "brouillon"),
   ...["modifier", "supprimer", "mapping", "qualite", "validations", "couts", "strategie", "compilateur", "saisons", "versions-economie", "ecarts-reservations"].map((x) => ordinateur(`${P}/${x}`, "propriete")),
 ];
+/** Le compte de test est-il l'exploitant ? Dans la CI, LLM_ADMIN_EMAILS est dans l'environnement du job, comme pour l'application. Sur une Preview distante : inconnu, donc non. */
+const estExploitant = (): boolean => { const e = (process.env.E2E_EMAIL ?? "").trim().toLowerCase(); return !!e && (process.env.LLM_ADMIN_EMAILS ?? "").toLowerCase().split(/[,;\s]+/).includes(e); };
 const keyOf = (s: Screen) => s.route + (s.tab ? `?tab=${s.tab}` : "");
 
 /** Pages présentes dans le code (hors connexion et inscription, qui ne sont pas dans le menu). */
@@ -222,13 +226,14 @@ async function parcours(page: Page, largeur: string, poche: boolean) {
       if (poche && s.desk) continue; // vérifiés un par un ci-dessous
       // données absentes (environnement distant) : logement réel non créable, ou aucun rapport préparé
       if (!db && (s.needs === "propriete" || s.needs === "brouillon")) continue;
+      if (s.needs === "operateur" && !estExploitant()) continue;
       if (!db && s.needs === "rapport" && !depth.has(keyOf(s))) continue;
       if (!depth.has(keyOf(s))) manquants.push(keyOf(s));
     }
     expect(manquants, `écrans hors de portée en ${MAX_CLICS} clics`).toEqual([]);
     if (!poche) return;
     for (const s of SCREENS.filter((x) => x.desk)) {
-      if (s.needs && !own) continue; // environnement distant : logement non créable
+      if (s.needs && s.needs !== "operateur" && !own) continue; // environnement distant : logement non créable
       const url = s.route.replace("[id]", (s.needs === "brouillon" ? own?.brouillon : own?.reel) ?? demos[0] ?? "") + (s.tab ? `?tab=${s.tab}` : "");
       const res = await page.goto(url);
       expect(res?.status(), `${url} : statut HTTP`).toBeLessThan(400);
