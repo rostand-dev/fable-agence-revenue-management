@@ -121,7 +121,10 @@ jobs:
     needs: changements
     # En cas de doute (job « Changements » en échec), le test tourne. Non exigé par la protection de main : à ajouter par la propriétaire.
     if: ${{ !cancelled() && needs.changements.outputs.sauvegardes != 'false' }}
-    runs-on: ubuntu-latest
+    # Épinglé sur Ubuntu 24.04 (et non ubuntu-latest) : ce système fournit postgresql-client-16 (pg_dump, pg_restore, psql en version 16, celle du serveur
+    # postgres:16-alpine ci-dessous, comme en production). Ubuntu 26.04 (ubuntu-latest) ne le propose plus, et un client plus récent émettrait des
+    # réglages (SET transaction_timeout…) inconnus de PostgreSQL 16. À réexaminer avant la fin du support d'Ubuntu 24.04 (avril 2029).
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
       postgres:
@@ -157,10 +160,16 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      # Clients pg_dump et pg_restore en version 16 (celle du serveur) : un client plus ancien refuserait de lire une base 16.
-      # gnupg (chiffrement des sauvegardes) est déjà présent sur ubuntu-latest ; l'installer explicitement rend la dépendance visible et le job indépendant de l'image.
-      # Aucune sortie masquée : une erreur d'installation doit apparaître dans le journal. shellcheck est lui aussi fourni par l'image, installé par précaution.
+      # Clients pg_dump, pg_restore et psql en version 16 exactement (celle du serveur) : un client plus ancien refuserait de lire une base 16,
+      # un client plus récent écrirait des réglages inconnus de PostgreSQL 16. Aucune sortie masquée : une erreur d'installation doit apparaître dans le journal.
+      # gnupg (chiffrement des sauvegardes) et shellcheck : installés explicitement pour rendre la dépendance visible.
       - run: sudo apt-get update && sudo apt-get install -y postgresql-client-16 gnupg shellcheck
+      - name: Versions des clients PostgreSQL (16 exigée)
+        run: |
+          for outil in pg_dump pg_restore psql; do
+            "$outil" --version
+            "$outil" --version | grep -Eq ' 16\.[0-9]+' || { echo "::error::$outil n'est pas en version majeure 16"; exit 1; }
+          done
       - name: Syntaxe des scripts (sh)
         run: for f in scripts/backup/*.sh; do sh -n "$f"; done
       # SC2010 (ls | grep) n'est pas désactivé : le code utilise des globs (list_backups) et ne doit plus la déclencher.
