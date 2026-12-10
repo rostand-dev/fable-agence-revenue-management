@@ -17,7 +17,7 @@ async function property(page: Page, info: TestInfo, source?: Parameters<typeof i
   const id = toRemove.property((await res.json()).id as string);
   const c = new Client({ connectionString: process.env.DATABASE_URL }); await c.connect();
   try {
-    await c.query("update properties set status = 'SHADOW', onboarding = $2::jsonb where id = $1", [id, JSON.stringify({ step: "verification", completedAt: new Date(Date.now() - 20 * 86_400_000).toISOString() })]);
+    await c.query("update properties set status = 'SHADOW', reconciliation_required = true, onboarding = $2::jsonb where id = $1", [id, JSON.stringify({ step: "verification", completedAt: new Date(Date.now() - 20 * 86_400_000).toISOString() })]);
     await insertSourceReservations(c, id, source);
   } finally { await c.end(); }
   return id;
@@ -41,7 +41,7 @@ test.describe("version complète", () => {
     await page.goto(`/logements/${id}/validations`);
     const state = page.getByTestId("validation-reconciliation"), form = page.getByTestId("statement-import"), preview = page.getByTestId("statement-preview");
     const file = form.getByLabel("Fichier CSV du relevé"), send = form.getByRole("button", { name: "Importer le relevé" });
-    await expect(state).toContainText("non exigé");
+    await expect(state).toContainText("non fait");
     await expect(page.getByRole("button", { name: "Enregistrer le rapprochement" })).toHaveCount(0); // plus de saisie manuelle
     await expectNoHorizontalOverflow(page, "/validations avant import");
 

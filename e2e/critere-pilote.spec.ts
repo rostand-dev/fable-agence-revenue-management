@@ -103,6 +103,7 @@ test("Logement non pilote sans relevé : bandeau « Non vérifié », lien vers 
   await page.goto(`/logements/${id}/validations`);
   const bandeau = page.getByTestId("not-verified");
   await expect(bandeau).toContainText(BANDEAU);
+  await expect(page.getByTestId("not-verified-text")).toContainText("ne sont pas rapprochées de vos relevés");
   await expect(page.getByTestId("not-verified-none")).toContainText("Aucune alerte de cohérence active");
   await expect(page.getByTestId("validation-reconciliation")).toContainText("non exigé");
   await expect(page.getByTestId("statement-import")).toBeVisible();
@@ -129,6 +130,9 @@ test("Logement non pilote sans relevé : bandeau « Non vérifié », lien vers 
   await page.getByRole("button", { name: "Activer le logement" }).click();
   await expect(page.getByText("Ce logement est actif.")).toBeVisible();
   expect((await quality(page, id)).status).toBe("ACTIVE");
+  // une fois actif, le logement n'est toujours pas rapproché : le bandeau reste, et son texte (aucun rapprochement) reste vrai
+  await page.goto(`/logements/${id}/validations`);
+  await expect(page.getByTestId("not-verified-text")).toContainText("ne sont pas rapprochées de vos relevés");
   expect(errors, "erreurs console ou page").toEqual([]);
 });
 

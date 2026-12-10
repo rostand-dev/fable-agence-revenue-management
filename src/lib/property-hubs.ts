@@ -35,7 +35,7 @@ export const HUBS: { key: HubKey; tab: `hub-${HubKey}`; label: string; descripti
     { key: "qualite-donnees", label: "Qualité des données", path: "?tab=donnees", description: "Fraîcheur et complétude de chaque source." },
     { key: "checklist", label: "Checklist de qualité", path: "/qualite", description: "Ce qui doit être vrai avant d'activer le logement.", need: "lance" },
     { key: "ecarts", label: "Écarts de réservations", path: "/ecarts-reservations", description: "SuperHote comparé à PriceLabs.", need: "reel" },
-    { key: "validations", label: "Validations avant activation", path: "/validations", description: "Planchers et rapprochement validés par une personne.", need: "lance" },
+    { key: "validations", label: "Validations avant activation", path: "/validations", description: "Planchers validés ; rapprochement sur relevés pour les logements pilotes.", need: "lance" },
   ] },
 ];
 

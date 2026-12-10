@@ -110,7 +110,7 @@ export async function setBookingCollection(u: PortfolioActor, propertyId: string
 /**
  * Marqueur « logement pilote » (US-054, lot 2) : le rapprochement détaillé sur relevés est exigé pour ce logement.
  * Le droit (exploitant de la plateforme) est contrôlé par l'appelant (`operatorRefusal`). Réversible, audité avant → après ; reposer la valeur actuelle ne change rien.
- * Aucune migration ne le pose : l'exploitant le règle depuis l'écran des validations. Pas encore lu par la checklist de qualité (lot 3).
+ * La migration 0046 le pose une fois pour les logements déjà rapprochés ; ensuite l'exploitant le règle depuis l'écran des validations. Lu par la checklist de qualité : bloquant si pilote, conseil sinon.
  */
 export async function setReconciliationRequired(u: PortfolioActor, propertyId: string, raw: unknown): Promise<boolean> {
   if (raw !== "1" && raw !== "0") throw new PortfolioError("INVALID", "Indiquez si le logement est pilote.");
