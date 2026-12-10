@@ -33,8 +33,8 @@ test("Exploitant : l'écran montre les tâches, les alertes, le résumé et la d
 
   // les six tâches planifiées, chacune avec son état ; la synchro LLM est coupée en CI (LLM_SYNC_INTERVAL_HOURS=0)
   const taches = page.getByTestId("tache-planifiee");
-  await expect(taches).toHaveCount(6);
-  for (const job of ["scheduler", "execution-watch", "execution-notify", "execution-drift", "llm-sync", "ops-watch"]) await expect(page.locator(`[data-testid="tache-planifiee"][data-job="${job}"]`)).toHaveCount(1);
+  await expect(taches).toHaveCount(7);
+  for (const job of ["scheduler", "execution-watch", "execution-notify", "execution-drift", "llm-sync", "ops-watch", "retention"]) await expect(page.locator(`[data-testid="tache-planifiee"][data-job="${job}"]`)).toHaveCount(1);
   if ((process.env.LLM_SYNC_INTERVAL_HOURS ?? "").trim() === "0") await expect(page.locator('[data-job="llm-sync"]')).toContainText("Désactivée");
   // l'application tourne depuis un moment : la surveillance d'exécution (premier passage 10 s après le démarrage) a battu
   await expect(async () => {

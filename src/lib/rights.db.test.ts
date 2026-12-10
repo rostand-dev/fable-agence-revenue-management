@@ -19,6 +19,7 @@ vi.mock("@/lib/auth", async (orig) => ({ ...(await orig<typeof import("@/lib/aut
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error("REDIRECT " + to); }, notFound: () => { throw new Error("NOT_FOUND"); } }));
 
+import * as account from "@/app/actions/account";
 import * as costs from "@/app/actions/costs";
 import * as decisions from "@/app/actions/decisions";
 import * as ingestion from "@/app/actions/ingestion";
@@ -33,6 +34,7 @@ import * as settings from "@/app/actions/settings";
 import * as strategy from "@/app/actions/strategy";
 import * as superhote from "@/app/actions/superhote";
 import * as validations from "@/app/actions/validations";
+import * as accountExport from "@/app/api/compte/export/route";
 import * as owners from "@/app/api/v1/owners/route";
 import * as owner from "@/app/api/v1/owners/[id]/route";
 import * as properties from "@/app/api/v1/properties/route";
@@ -48,8 +50,9 @@ import * as rollback from "@/app/api/v1/properties/[id]/strategy/rollback/route"
 import * as bookingCollection from "@/app/api/v1/properties/[id]/validations/booking-collection/route";
 import * as floors from "@/app/api/v1/properties/[id]/validations/floors/route";
 
-const ACTIONS = { ...costs, ...decisions, ...ingestion, ...llm, ...mapping, ...onboarding, ...portfolio, ...pricelabs, ...quality, ...seasons, ...settings, ...strategy, ...superhote, ...validations } as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+const ACTIONS = { ...account, ...costs, ...decisions, ...ingestion, ...llm, ...mapping, ...onboarding, ...portfolio, ...pricelabs, ...quality, ...seasons, ...settings, ...strategy, ...superhote, ...validations } as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
 const ROUTES: Record<string, Record<string, unknown>> = {
+  "api/compte/export": accountExport,
   "api/v1/owners": owners, "api/v1/owners/[id]": owner, "api/v1/properties": properties, "api/v1/properties/[id]": property,
   "api/v1/properties/[id]/activate": activate, "api/v1/properties/[id]/economics/seasons": seasonsRoute,
   "api/v1/properties/[id]/listings": listings, "api/v1/properties/[id]/listings/[listingId]": listing, "api/v1/properties/[id]/mapping": mappingRoute,

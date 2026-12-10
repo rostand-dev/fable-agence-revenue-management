@@ -33,6 +33,11 @@ describe("rôles et droits (US-084)", () => {
     for (const r of ["REVENUE_MANAGER", "ANALYST", "OTA_OPERATOR", "OWNER_VIEWER", "AUDITOR"] as const) expect(can(r, "property.delete"), r).toBe(false);
     expect(denyMessage("ANALYST", "property.delete")).toBe("Votre rôle (Analyste) ne permet pas de supprimer un logement.");
   });
+  it("l'export des données du compte et sa suppression (RGPD, US-123) sont réservés au seul propriétaire du compte", () => {
+    expect(rolesWith("account.data")).toEqual(["OWNER"]);
+    expect(can("TENANT_ADMIN", "account.data")).toBe(false);
+    expect(denyMessage("TENANT_ADMIN", "account.data")).toContain("réservé au propriétaire du compte");
+  });
   it("le registre des promotions (US-100) est tenu par les rôles de décision et l'opérateur OTA, jamais par la lecture seule", () => {
     expect(rolesWith("promotion.manage").sort()).toEqual(["OTA_OPERATOR", "OWNER", "REVENUE_MANAGER", "TENANT_ADMIN"]);
     for (const r of ["ANALYST", "OWNER_VIEWER", "AUDITOR"] as const) expect(can(r, "promotion.manage"), r).toBe(false);

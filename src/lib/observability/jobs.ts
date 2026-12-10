@@ -11,7 +11,7 @@ export const LATE_AFTER_CADENCES = 2;
 /** Un passage « en cours » depuis plus longtemps est considéré comme mort (plantage) : il ne protège plus la tâche du retard. */
 export const MAX_RUN_MS = 60 * 60_000;
 
-export type JobName = "scheduler" | "execution-watch" | "execution-notify" | "execution-drift" | "llm-sync" | "ops-watch";
+export type JobName = "scheduler" | "execution-watch" | "execution-notify" | "execution-drift" | "llm-sync" | "ops-watch" | "retention";
 export type JobDef = { name: JobName; label: string; everyMs: number; enabled: boolean; critical: boolean };
 
 /** Cadence de la surveillance d'exploitation : aussi la cadence du battement qui sert de mesure de disponibilité. */

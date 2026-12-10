@@ -16,8 +16,10 @@ import { confirmSignupEmail } from "@/lib/email/templates/confirm-signup";
 import { accountExistsEmail } from "@/lib/email/templates/account-exists";
 import { resetPasswordEmail } from "@/lib/email/templates/reset-password";
 import { passwordChangedEmail } from "@/lib/email/templates/password-changed";
+import { cancelDeletionOnLogin, deletionStateAtLogin, DELETION_IN_PROGRESS_MESSAGE, frenchDay } from "@/lib/services/account-deletion";
 
-export type AuthState = { error?: string; ok?: string; values?: Record<string, string> };
+/** `deletionPending` : date (en français) de la purge d'un compte en délai de grâce ; la personne doit confirmer que se connecter annule la suppression (US-123). */
+export type AuthState = { error?: string; ok?: string; values?: Record<string, string>; deletionPending?: string };
 const Sign = z.object({ name: z.string().trim().min(2, "Indiquez votre nom."), email: z.string().trim().toLowerCase().email("Adresse e-mail invalide."), password: z.string().min(10, "Le mot de passe doit compter au moins 10 caractères.") });
 
 export async function signupAction(_: AuthState, fd: FormData): Promise<AuthState> {
@@ -104,10 +106,17 @@ export async function loginAction(_: AuthState, fd: FormData): Promise<AuthState
   const email = String(fd.get("email") ?? "").trim().toLowerCase(), password = String(fd.get("password") ?? "");
   const [u] = await db.select().from(schema.users).where(eq(schema.users.email, email));
   if (!u || !verifyPassword(password, u.passwordHash)) return { error: "Adresse ou mot de passe incorrect.", values: { email } };
+  // US-123 : suppression demandée. Échéance passée (la purge suit au prochain passage de la tâche) : connexion refusée. Délai de grâce : se connecter ANNULE la suppression,
+  // donc la personne le confirme d'abord (le mot de passe est déjà vérifié : rien n'est révélé à un tiers).
+  const deletion = await deletionStateAtLogin(u.id);
+  if (deletion.state === "due") return { error: DELETION_IN_PROGRESS_MESSAGE, values: { email } };
+  if (deletion.state === "grace" && fd.get("cancel_deletion") !== "1") return { deletionPending: frenchDay(deletion.purgeAt), values: { email } };
   // la trace d'abord : pas de session ouverte sans événement de connexion
   await recordAudit(db, { tenantId: u.tenantId, actor: userActor(u.id), type: "account.login", entity: "User", entityId: u.id, summary: `${u.name} se connecte.` });
   await createSession(u.id, { passwordVerified: true });
   if (fd.get("remember") === "on") await issueRememberToken(u.id); // case « Rester connecté », décochée par défaut
+  // US-123 : se reconnecter pendant le délai de grâce d'une suppression de compte l'annule (l'e-mail d'annulation part tout de suite)
+  if (await cancelDeletionOnLogin(u.id).catch(() => false)) redirect("/?suppression=annulee");
   redirect("/");
 }
 

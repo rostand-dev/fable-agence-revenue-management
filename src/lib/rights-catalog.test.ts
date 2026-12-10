@@ -53,7 +53,7 @@ describe("catalogue des droits d'écriture", () => {
     // ajouter une ligne ici est un choix : l'écriture est contrôlée par son service, ou volontairement ouverte
     const unguarded = (t: typeof ACTION_RIGHTS) => Object.entries(t).filter(([, r]) => !("permission" in r)).map(([n]) => n).sort();
     expect(unguarded(ACTION_RIGHTS)).toEqual([
-      "acknowledgeAlertAction", "approveAction", "benchModelAction", "chatAction", "confirmSignupAction", "decidePriceAction", "declarePromotionAction", "deferAction", "deletePropertyAction",
+      "acknowledgeAlertAction", "approveAction", "benchModelAction", "cancelAccountDeletionAction", "chatAction", "confirmSignupAction", "decidePriceAction", "declarePromotionAction", "deferAction", "deletePropertyAction",
       "draftReportAction", "endPromotionAction", "executeAction", "interruptStuckAction", "loginAction", "logoutAction", "logoutEverywhereAction", "rejectAction", "reopenAction",
       "requestPasswordResetAction", "resetPasswordAction", "reviewAction", "rollbackAction", "saveReportAction", "setPilotAction", "signupAction", "toggleRunbookStepAction", "unacknowledgeAlertAction", "updatePromotionAction", "verifyAction", "verifyPromotionAction",
     ]);

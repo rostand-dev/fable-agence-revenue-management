@@ -786,3 +786,28 @@ html[data-splash="on"] .splash { display: block; }
 /* Catalogue des modèles : indicateur ▸ / ▾ du bloc « Pourquoi … suspendue » (le marqueur natif disparaît avec display:flex) */
 .suspension-arrow::before { content: "▸"; display: inline-block; width: 1em; }
 details[open] > summary > .suspension-arrow::before { content: "▾"; }
+
+/* Politique de confidentialité (page publique, US-123) : une colonne lisible, tableaux empilés en fiches sur téléphone (aucun défilement horizontal). */
+.policy { max-width: 860px; margin: 0 auto; padding: 20px 16px 64px; color: var(--ink); line-height: 1.6; overflow-wrap: anywhere; }
+.policy-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
+.policy h1 { font-size: clamp(26px, 6vw, 34px); line-height: 1.2; margin: 0 0 16px; }
+.policy h2 { font-size: 21px; margin: 32px 0 8px; scroll-margin-top: 16px; }
+.policy p, .policy ul { margin: 0 0 14px; }
+.policy ul { padding-left: 22px; display: grid; gap: 6px; }
+.policy a { color: var(--blue, #60a5fa); text-decoration: underline; text-underline-offset: 3px; }
+.policy-toc { margin: 0 0 24px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 12px; }
+.policy-toc ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 2px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+.policy-toc a { display: inline-block; padding: 8px 0; text-decoration: none; }
+.policy .banner { margin: 0 0 20px; }
+.policy-table { width: 100%; border-collapse: collapse; margin: 0 0 20px; font-size: 15px; }
+.policy-table :is(th, td) { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.policy-table thead th { color: var(--quiet); font-weight: 600; font-size: 13px; }
+.policy-table tbody th { font-weight: 600; }
+@media (max-width: 640px) {
+  .policy-table, .policy-table tbody, .policy-table tr, .policy-table :is(th, td) { display: block; width: 100%; box-sizing: border-box; }
+  .policy-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .policy-table tr { margin: 0 0 12px; border: 1px solid var(--line); border-radius: 12px; padding: 4px 0; }
+  .policy-table :is(th, td) { border: 0; padding: 6px 12px; }
+  .policy-table td::before { content: attr(data-label); display: block; color: var(--quiet); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
+}
+.policy-foot { margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--line); }

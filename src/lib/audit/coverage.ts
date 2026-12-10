@@ -18,6 +18,9 @@ export const ACTION_COVERAGE: Record<string, Coverage> = {
   logoutAction: { exempt: "Ferme une session ; aucune donnée du propriétaire n'est modifiée." },
   requestPasswordResetAction: { exempt: "Crée un lien à usage unique sans changer le compte ; réponse identique que l'adresse existe ou non, donc rien à consigner par propriétaire." },
   resetPasswordAction: { events: ["account.password_changed"] },
+  // actions/account.ts (US-123)
+  requestAccountDeletionAction: { events: ["account.deletion_requested", "access.denied"] },
+  cancelAccountDeletionAction: { events: ["account.deletion_cancelled"] },
   // actions/costs.ts
   saveCostsAction: { events: ["property.costs_validated", "property.economics_versioned", "access.denied"] },
   // actions/reports.ts (US-112)
@@ -121,6 +124,7 @@ export const ROUTE_COVERAGE: Record<string, Coverage> = {
   "api/jobs": { exempt: "Avancement des tâches de la personne et accusé d'annonce de leur fin ; aucune donnée métier (la tâche elle-même consigne ses effets)." },
   "api/chat": { exempt: "Conversation avec un agent (flux) : aucune décision ni réglage n'est modifié." },
   "api/webhooks/superhote/[endpointId]": { exempt: "Réception d'un événement signé de SuperHote : la trace est la boîte de réception (webhook_deliveries) et l'historique des changements de réservation (reservation_changes), tous deux en base et isolés par propriétaire." },
+  "api/compte/export": { events: ["account.data_exported", "access.denied"] },
   "api/session/touch": { exempt: "Repousse l'échéance d'inactivité de la session ; aucune donnée métier." },
   "api/session/restore": { events: ["account.login_remembered"] },
   "api/v1/opportunities/[id]/approve": { events: ["action.approved", "opportunity.no_action", "access.denied"] },

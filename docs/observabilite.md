@@ -56,6 +56,7 @@ Chaque passage laisse une ligne dans `job_heartbeats` (migration 0047) : début,
 | `execution-notify` | relances d'e-mail des alertes d'exécution | idem |
 | `execution-drift` | relecture PriceLabs (dérive) | idem |
 | `llm-sync` | contrôle horaire du registre des modèles (ne synchronise que si la dernière passe est ancienne) | 1 h ; désactivée si `LLM_SYNC_INTERVAL_HOURS=0` |
+| `retention` | conservation des données personnelles (US-123) : contrôle horaire, un vrai passage par jour ; en échec (battement `ERROR`) si le passage a des erreurs | 1 h |
 | `ops-watch` | surveillance d'exploitation (alertes, purge) ; sert aussi de mesure de disponibilité | 5 min |
 
 **Retard** : une tâche est « en retard » quand son dernier passage **réussi** a plus de 2 cadences. Un passage en cours (moins d'une heure) prouve qu'elle tourne. Après un démarrage du serveur, le décompte repart du démarrage. Une tâche désactivée n'est jamais en retard. Les passages restés « en cours » d'un processus disparu sont clos en erreur au démarrage suivant.

@@ -250,6 +250,8 @@ export const webhookDeliveries = pgTable("webhook_deliveries", {
   claimedAt: ts("claimed_at"),
   receivedAt: ts("received_at").notNull().defaultNow(),
   processedAt: ts("processed_at"),
+  /** US-123 : date à laquelle la tâche de conservation (mode actif) a examiné et, si besoin, pseudonymisé cette livraison terminée ; elle n'est plus relue ensuite. */
+  retentionCheckedAt: ts("retention_checked_at"),
 }, (t) => [uniqueIndex("webhook_deliveries_unique").on(t.endpointId, t.deliveryId), index("webhook_deliveries_status").on(t.tenantId, t.status, t.receivedAt), index("webhook_deliveries_tenant").on(t.tenantId)]);
 
 export const calendarDays = pgTable("calendar_days", {
@@ -1072,4 +1074,44 @@ export const platformAlerts = pgTable("platform_alerts", {
   index("platform_alerts_status").on(t.status, t.openedAt),
   index("platform_alerts_key").on(t.dedupeKey, t.openedAt),
   uniqueIndex("platform_alerts_open_dedupe").on(t.dedupeKey).where(sql`status <> 'RESOLVED'`),
+]);
+
+/**
+ * US-123 : journal des passages de la tâche de conservation des données (pseudonymisation des voyageurs, purge des comptes supprimés).
+ * Une ligne par passage ; `report` ne contient que des comptes par catégorie, jamais une donnée personnelle. Sert à la fréquence de la tâche (une par 24 h,
+ * sous verrou) et à l'écran de l'exploitant. `mode` : REPORT (rapport à blanc : les voyageurs ne sont pas modifiés ; la purge des comptes échus a lieu quand même) ou ACTIVE (RETENTION_MODE=active).
+ */
+export const retentionRuns = pgTable("retention_runs", {
+  id: id(),
+  startedAt: ts("started_at").notNull().defaultNow(),
+  /** Dernier signe de vie du passage (battement de cœur) : un passage « en cours » sans signe depuis longtemps s'est arrêté. */
+  heartbeatAt: ts("heartbeat_at").notNull().defaultNow(),
+  finishedAt: ts("finished_at"),
+  /** REPORT | ACTIVE */
+  mode: text("mode").notNull().default("REPORT"),
+  ok: boolean("ok").notNull().default(false),
+  report: jsonb("report").$type<Record<string, any>>().notNull().default({}),
+  error: text("error"),
+}, (t) => [index("retention_runs_started").on(t.startedAt)]);
+
+/**
+ * US-123 : demande de suppression d'un compte (droit à l'effacement). Pas de clé étrangère : la ligne survit à la purge comme preuve (identifiants opaques,
+ * aucune donnée personnelle). Délai de grâce de 30 jours (`purge_at`) ; annulable en se reconnectant (`LOGIN`) ou par le lien de l'e-mail (`LINK`, seul le hash du jeton est conservé).
+ * Une seule demande en attente par utilisateur (index unique partiel).
+ */
+export const accountDeletions = pgTable("account_deletions", {
+  id: id(),
+  tenantId: text("tenant_id").notNull(),
+  userId: text("user_id").notNull(),
+  requestedAt: ts("requested_at").notNull().defaultNow(),
+  purgeAt: ts("purge_at").notNull(),
+  cancelTokenHash: text("cancel_token_hash"),
+  cancelledAt: ts("cancelled_at"),
+  /** LOGIN | LINK */
+  cancelledVia: text("cancelled_via"),
+  purgedAt: ts("purged_at"),
+}, (t) => [
+  uniqueIndex("account_deletions_pending").on(t.userId).where(sql`cancelled_at is null and purged_at is null`),
+  index("account_deletions_due").on(t.purgeAt),
+  uniqueIndex("account_deletions_token").on(t.cancelTokenHash).where(sql`cancel_token_hash is not null`),
 ]);

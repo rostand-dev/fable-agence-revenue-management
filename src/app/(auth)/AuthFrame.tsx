@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Logo } from "@/components/Icon";
 import { Avatar } from "@/components/Avatar";
 import { AGENTS } from "@/lib/agents/registry";
@@ -23,6 +24,7 @@ export function AuthFrame({ children }: { children: React.ReactNode }) {
       </section>
       <section className="auth-form">
         {children}
+        <p className="muted" style={{ margin: "20px 0 0" }}><Link href="/confidentialite">Politique de confidentialité</Link></p>
         {demo && (
           <div className="demo-entry">
             <p className="muted">Envie de voir avant de vous inscrire ?</p>
