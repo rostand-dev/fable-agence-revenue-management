@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { InboxItem } from "./inbox";
 import { monthlyKpis } from "./engine/metrics";
 import { computeKpi, monthPeriod, nightFactsFromResas } from "./metrics/kpi";
-import { portfolioNet, portfolioOccupation, summarizePortfolio } from "./portfolio-summary";
+import { groupByProperty, portfolioNet, portfolioOccupation, summarizePortfolio } from "./portfolio-summary";
 
 const cand = (verdict = "APPROVE") => [{ audit: { verdict }, risk: "LOW" }];
 const opp = (id: string, propertyId: string, o: Partial<InboxItem> = {}): InboxItem => ({ id, propertyId, playbook: "PB-01", status: "OPEN", veto: false, priority: 1, stayFrom: "2027-03-01", stayTo: "2027-03-05", impactCents: 0, candidates: cand(), selected: 0, ...o });
@@ -108,6 +108,14 @@ describe("portfolioNet : revenu net et Net RevPAN du portefeuille", () => {
   it("aucune réservation lue, ou seulement des logements en saisie : NO_HISTORY, tout à null", () => {
     expect(portfolioNet(P, [], M)).toMatchObject({ status: "NO_HISTORY", netCents: null, netRevpanCents: null, properties: 0, availableNights: 0 });
     expect(portfolioNet(P, [r("c", "2026-03-01", "2026-03-06", 5, 10000)], M).status).toBe("NO_HISTORY");
+  });
+  it("logement observé sans réservation : absent de byProperty, sans effet sur les autres ; regroupement par Map identique au tableau", () => {
+    const resas = [r("a", "2026-03-01", "2026-03-11", 10, 20000)];
+    const n = portfolioNet(P, resas, M); // « b » est observé (ACTIVE) mais n'a aucune réservation
+    expect(n.byProperty.b).toBeUndefined();
+    expect(n).toMatchObject({ status: "COMPLETE", properties: 1 });
+    expect(portfolioNet(P, groupByProperty(resas), M)).toEqual(n);
+    expect(portfolioOccupation(P, groupByProperty(resas), M)).toEqual(portfolioOccupation(P, resas, M));
   });
   it("réservations lues mais aucune nuit vendue sur la période : « — » (NONE), pas un 0 € affiché ; le logement sans historique n'entre pas", () => {
     const n = portfolioNet(P, [r("a", "2025-06-01", "2025-06-04", 3, 3000)], M);

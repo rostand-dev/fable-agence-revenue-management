@@ -66,7 +66,7 @@ test("Navigation : « Tableau de bord » est accessible depuis le menu, et la pa
 });
 
 /** Montant « 1 234 € » ou « 1 234 € » (espaces insécables) → euros entiers. */
-const euros = (t: string) => Number(t.replace(/[^\d-]/g, ""));
+const euros = (t: string) => Number(t.replace(/\u2212/g, "-").replace(/[^\d-]/g, ""));
 /** Les trois derniers mois complets, comme la page (fuseau de Paris), formatés comme elle. */
 function periodeAttendue() {
   const [y, m] = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" }).format(new Date()).split("-").map(Number);
@@ -91,11 +91,13 @@ test("Revenu net et Net RevPAN : période explicite, valeurs cohérentes avec la
   // jamais un zéro trompeur : un montant ou « — » avec son explication
   for (const [v, tuile] of [[vNet, net], [vRev, revpan]] as const) {
     if (v.startsWith("—")) await expect(tuile.locator(".metric-source")).toContainText(/Aucun historique|Aucune nuit vendue|Commission inconnue|Inconnu tant que/);
-    else expect(v).toMatch(/^[\d\s\u00a0\u202f]+€/);
+    else expect(v).toMatch(/^[-\u2212]?[\d\s\u00a0\u202f]+€/); // le net peut être négatif (euro() rend « -1 234 € »)
   }
   const cells = await page.getByTestId("pf-net").allInnerTexts();
   expect(cells.length, "une valeur de revenu net par logement").toBe(await page.getByTestId("pf-logements").locator("tbody tr").count());
-  if (!vNet.startsWith("—") && !vNet.includes("partiel")) {
+  if (vNet.startsWith("—") || vNet.includes("partiel")) {
+    test.info().annotations.push({ type: "cohérence sautée", description: `net « ${vNet} » : pas de total complet à recouper avec la colonne par logement (aucune nuit vendue, commission inconnue ou net partiel)` });
+  } else {
     // total de la tuile = somme des logements (à l'arrondi à l'euro près : chaque cellule est arrondie)
     const somme = cells.filter((c) => !c.startsWith("—")).reduce((a, c) => a + euros(c), 0);
     expect(Math.abs(euros(vNet) - somme), `tuile ${vNet} vs somme des logements ${somme}`).toBeLessThanOrEqual(cells.length);
@@ -129,7 +131,8 @@ test("Logement sans réservation : « — » avec son explication, jamais 0 €"
   const cellule = ligne.getByTestId("pf-net");
   await expect(cellule).toHaveText(/^—/);
   await expect(cellule).not.toContainText("0 €");
-  await expect(cellule.locator("span[title]")).toHaveAttribute("title", /Aucun historique/);
+  await expect(cellule.getByRole("img", { name: "Revenu net inconnu" })).toBeVisible();
+  await expect(cellule.getByTestId("pf-net-why")).toHaveText("Logement en saisie : non observé"); // un logement créé est en saisie : exclu du calcul
   await expect(page.locator("#pf-logements ~ p.section-note, #pf-logements + p.section-note")).toContainText("« — » : inconnu");
   await expectNoHorizontalOverflow(page, "tableau de bord, logement sans historique");
 });
