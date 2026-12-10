@@ -2,8 +2,10 @@
 export type ISODate = string;
 const DAY = 86400000;
 
+/** Créé une seule fois : construire un Intl.DateTimeFormat coûte plus cher que le formater (US-124 : appelé des milliers de fois par page sur un portefeuille de 100 logements). */
+const fParisDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris", year: "numeric", month: "2-digit", day: "2-digit" });
 export function todayISO(now: Date = new Date()): ISODate {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+  return fParisDay.format(now);
 }
 function toUTC(d: ISODate): number { return Date.parse(d + "T00:00:00Z"); }
 export function addDays(d: ISODate, n: number): ISODate { return new Date(toUTC(d) + n * DAY).toISOString().slice(0, 10); }

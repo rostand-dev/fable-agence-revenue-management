@@ -1,6 +1,7 @@
 import { addDays, type ISODate } from "../dates";
 import { mapListing, type PlListing } from "./pricelabs-map";
 import type { PriceLabsPort, PriceLabsPortFactory } from "./pricelabs-port";
+import { pricelabsThrottle } from "./pricelabs-throttle";
 
 /** Client de l'API client PriceLabs (https://api.pricelabs.co/v1), en lecture seule. */
 export class PriceLabsError extends Error {
@@ -59,6 +60,8 @@ export type HttpOptions = { tap?: HttpTap; /** Reprises après un échec passage
  */
 export async function plRequest(apiKey: string, path: string, init: { method?: string; body?: unknown; timeoutMs?: number; /** Reçoit le statut HTTP de la réponse réussie (pour le reçu d'écriture). */ onStatus?: (status: number) => void } = {}, retries = 2, sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms))): Promise<any> {
   for (let attempt = 0; ; attempt++) {
+    // quota de PriceLabs (60 appels par minute et par clé) : chaque tentative, reprises comprises, attend son tour avant de partir (US-124)
+    await pricelabsThrottle.acquire(apiKey);
     const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), init.timeoutMs ?? 45000);
     let res: Response;
     try {

@@ -8,11 +8,12 @@ import { db, schema } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { fmtDate, fmtDateTime, todayISO } from "@/lib/dates";
 import { lastMonths } from "@/lib/engine/metrics";
+import { monthPeriod } from "@/lib/metrics/kpi";
 import { STATE_LABEL, type ActionState } from "@/lib/engine/stateMachine";
 import { PROVIDER_INFO, providerStatus, type ProviderStatus } from "@/lib/integrations/capabilities";
 import { PROPERTY_STATUS as STATUS } from "@/lib/labels";
 import { euro, pct } from "@/lib/format";
-import { lastReview, listOpportunities, listProperties } from "@/lib/queries";
+import { lastReview, listOpportunities, listProperties, propertiesWithReservations, reservationsOverlapping } from "@/lib/queries";
 import { groupByProperty, periodLastDay, portfolioNet, portfolioOccupation, summarizePortfolio } from "@/lib/portfolio-summary";
 import { loadProviderFacts } from "@/lib/services/capabilities";
 import { openAlertCount } from "@/lib/services/execution-alerts";
@@ -31,14 +32,17 @@ export default async function Portefeuille() {
   const today = todayISO();
   // mode poche : un écran de synthèse ; les lectures propres à la version complète sont épargnées, et inversement
   const poche = (await getViewContext()).mode === "poche";
-  const [props, opps, acts, facts, ingestErrors, resas] = await Promise.all([
+  // occupation des trois derniers mois complets : seules les réservations de ces mois sont lues (US-124), avec l'ensemble des logements qui ont un historique
+  const months = lastMonths(today, 3);
+  const [props, opps, acts, facts, ingestErrors, resas, withHistory] = await Promise.all([
     listProperties(user.tenantId),
     listOpportunities(user.tenantId, ["OPEN"]),
     db.select({ status: schema.revenueActions.status, opportunityId: schema.revenueActions.opportunityId, label: schema.revenueActions.label, propertyId: schema.revenueActions.propertyId, updatedAt: schema.revenueActions.updatedAt })
       .from(schema.revenueActions).where(and(eq(schema.revenueActions.tenantId, user.tenantId), inArray(schema.revenueActions.status, [...WAITING]))),
     loadProviderFacts(user.tenantId),
     poche ? 0 : ingestionErrorCount(user.tenantId),
-    poche ? [] : db.select().from(schema.reservations).where(eq(schema.reservations.tenantId, user.tenantId)),
+    poche ? [] : reservationsOverlapping(user.tenantId, monthPeriod(months[0]).from, monthPeriod(months[months.length - 1]).to),
+    poche ? new Set<string>() : propertiesWithReservations(user.tenantId),
   ]);
   const s = summarizePortfolio(props, opps as InboxItem[], acts, today);
   const pname = new Map(props.map((p) => [p.id, p.name]));
@@ -47,11 +51,10 @@ export default async function Portefeuille() {
   // code du dossier de chaque action en attente, pour y mener directement
   const codes = new Map((waiting.length ? await db.select({ id: schema.opportunities.id, code: schema.opportunities.code }).from(schema.opportunities).where(and(eq(schema.opportunities.tenantId, user.tenantId), inArray(schema.opportunities.id, waiting.map((a) => a.opportunityId)))) : []).map((o) => [o.id, o.code]));
   // occupation des trois derniers mois complets, tous logements observés confondus
-  const months = lastMonths(today, 3);
-  const resasByProperty = groupByProperty(resas as never); // un seul regroupement pour l'occupation et le net
-  const occ = portfolioOccupation(props, resasByProperty, months);
+  const resasByProperty = groupByProperty(resas); // un seul regroupement pour l'occupation et le net
+  const occ = portfolioOccupation(props, resasByProperty, months, withHistory);
   // revenu net et Net RevPAN sur exactement les mêmes mois et les mêmes logements que l'occupation (fonctions de metrics/kpi.ts)
-  const net = portfolioNet(props, resasByProperty, months);
+  const net = portfolioNet(props, resasByProperty, months, withHistory);
   const periode = `du ${fmtDate(net.period.from)} au ${fmtDate(periodLastDay(net.period))}`;
   const dash = <Vq>—</Vq>;
   const netWhy = net.status === "NO_HISTORY" ? "Aucun historique de réservations lu" : net.status === "NONE" ? "Aucune nuit vendue sur la période" : net.status === "UNKNOWN" ? "Commission inconnue sur toutes les nuits vendues" : "";

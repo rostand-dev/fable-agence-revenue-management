@@ -52,13 +52,18 @@ export function groupByProperty(resas: ResaWithProperty[]): Map<string, ResaWith
 }
 const grouped = (resas: ResaWithProperty[] | Map<string, ResaWithProperty[]>) => (resas instanceof Map ? resas : groupByProperty(resas));
 
-export function portfolioOccupation(props: PropertyLite[], resasIn: ResaWithProperty[] | Map<string, ResaWithProperty[]>, months: string[]): Occupancy {
+/**
+ * `hasHistory` : logements qui ont au moins une réservation lue, quelle que soit sa date. À fournir quand `resasIn` est limité aux mois demandés
+ * (US-124) : un logement dont l'historique est plus ancien garde alors son « historique » sans que ses réservations soient toutes chargées.
+ * Absent : un logement a un historique s'il a au moins une réservation dans `resasIn` (comportement d'origine).
+ */
+export function portfolioOccupation(props: PropertyLite[], resasIn: ResaWithProperty[] | Map<string, ResaWithProperty[]>, months: string[], hasHistory?: Set<string>): Occupancy {
   const byProp = grouped(resasIn);
   let nights = 0, available = 0, n = 0;
   for (const p of props) {
     if (p.status === "ONBOARDING") continue;
     const mine = byProp.get(p.id) ?? [];
-    if (mine.length === 0) continue;
+    if (hasHistory ? !hasHistory.has(p.id) : mine.length === 0) continue;
     const k = monthlyKpis(mine, months);
     nights += k.reduce((a, m) => a + m.nights, 0); available += k.reduce((a, m) => a + m.available, 0); n++;
   }
@@ -89,7 +94,7 @@ export type PortfolioNet = {
  * et logements sans aucune réservation lue exclus. Une commission inconnue exclut la nuit du net : le net du portefeuille est alors « partiel »
  * et le Net RevPAN, qui serait sous-évalué, reste null.
  */
-export function portfolioNet(props: PropertyLite[], resasIn: ResaWithProperty[] | Map<string, ResaWithProperty[]>, months: string[]): PortfolioNet {
+export function portfolioNet(props: PropertyLite[], resasIn: ResaWithProperty[] | Map<string, ResaWithProperty[]>, months: string[], hasHistory?: Set<string>): PortfolioNet {
   const byProp = grouped(resasIn);
   const period: KpiPeriod = { from: monthPeriod(months[0]).from, to: monthPeriod(months[months.length - 1]).to };
   const byProperty: Record<string, PropertyNet> = {};
@@ -97,7 +102,7 @@ export function portfolioNet(props: PropertyLite[], resasIn: ResaWithProperty[] 
   for (const p of props) {
     if (p.status === "ONBOARDING") continue;
     const mine = byProp.get(p.id) ?? [];
-    if (mine.length === 0) continue;
+    if (hasHistory ? !hasHistory.has(p.id) : mine.length === 0) continue;
     const { sold: nights, blocked } = nightFactsFromResas(mine);
     const k = computeKpi(period, nights, blocked);
     byProperty[p.id] = { netCents: k.netStatus === "NONE" ? null : k.netRoomCents, netRevpanCents: k.netRevpanCents, status: k.netStatus };
