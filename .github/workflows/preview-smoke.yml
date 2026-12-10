@@ -27,7 +27,7 @@ jobs:
     name: Test de fumée de la Preview
     # Pas de PR de fork : les secrets n'y sont pas transmis et le code n'est pas de confiance.
     if: github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # Playwright : ubuntu-latest (26.04) n'a plus certaines polices requises par --with-deps ; à réexaminer avant la fin du support de 24.04.
     timeout-minutes: 40
     env:
       PR_NUMBER: ${{ github.event.pull_request.number }}
