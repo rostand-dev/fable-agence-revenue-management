@@ -1,0 +1,1 @@
+ALTER TABLE "properties" ADD COLUMN IF NOT EXISTS "reconciliation_required" boolean DEFAULT false NOT NULL;

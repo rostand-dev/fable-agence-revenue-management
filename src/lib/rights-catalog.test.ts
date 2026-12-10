@@ -55,7 +55,7 @@ describe("catalogue des droits d'écriture", () => {
     expect(unguarded(ACTION_RIGHTS)).toEqual([
       "acknowledgeAlertAction", "approveAction", "benchModelAction", "chatAction", "confirmSignupAction", "decidePriceAction", "declarePromotionAction", "deferAction", "deletePropertyAction",
       "draftReportAction", "endPromotionAction", "executeAction", "interruptStuckAction", "loginAction", "logoutAction", "logoutEverywhereAction", "rejectAction", "reopenAction",
-      "requestPasswordResetAction", "resetPasswordAction", "reviewAction", "rollbackAction", "saveReportAction", "signupAction", "toggleRunbookStepAction", "unacknowledgeAlertAction", "updatePromotionAction", "verifyAction", "verifyPromotionAction",
+      "requestPasswordResetAction", "resetPasswordAction", "reviewAction", "rollbackAction", "saveReportAction", "setPilotAction", "signupAction", "toggleRunbookStepAction", "unacknowledgeAlertAction", "updatePromotionAction", "verifyAction", "verifyPromotionAction",
     ]);
     expect(unguarded(ROUTE_RIGHTS)).toEqual([
       "POST api/chat", "POST api/jobs", "POST api/session/end", "POST api/session/touch", "POST api/v1/opportunities/[id]/approve", "POST api/v1/opportunities/[id]/reject", "POST api/webhooks/superhote/[endpointId]",

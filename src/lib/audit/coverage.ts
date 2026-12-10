@@ -99,6 +99,7 @@ export const ACTION_COVERAGE: Record<string, Coverage> = {
   confirmTaxAction: { events: ["property.booking_tax_confirmed", "access.denied"] },
   confirmStatementAmountsAction: { events: ["property.statement_amounts_confirmed", "access.denied"] },
   removeConfirmationAction: { events: ["property.statement_confirmation_removed", "access.denied"] },
+  setPilotAction: { events: ["property.pilot_set", "access.denied"] },
   setBookingCollectionAction: { events: ["property.booking_collection_set", "access.denied"] },
   // actions/mapping.ts (US-021)
   confirmMappingAction: { events: ["mapping.confirmed", "access.denied"] },

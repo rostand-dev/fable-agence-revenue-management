@@ -3,10 +3,10 @@ import { revalidatePath } from "next/cache";
 import type { FormState } from "@/components/forms";
 import { requireUser } from "@/lib/auth";
 import { launch } from "@/lib/jobs/launch";
-import { refused } from "@/lib/rights";
+import { operatorRefusal, refused } from "@/lib/rights";
 import { PortfolioError } from "@/lib/services/portfolio";
 import { confirmRefund, prepareStatement, confirmStatementAmounts, confirmTax, importStatement, removeConfirmation, removeRefund, removeStatement } from "@/lib/services/statements";
-import { setBookingCollection, validateFloors } from "@/lib/services/validations";
+import { setBookingCollection, setReconciliationRequired, validateFloors } from "@/lib/services/validations";
 import { MAX_STATEMENT_BYTES, STATEMENT_CHANNEL_LABEL, STATEMENT_TOO_LARGE } from "@/lib/statements/labels";
 import { parseAmountCents } from "@/lib/statements/input";
 
@@ -35,6 +35,14 @@ export async function setBookingCollectionAction(_: FormState, fd: FormData): Pr
   const u = await requireUser();
   const no = await refused(u, "property.manage", fd.get("propertyId")); if (no) return no;
   return run(() => setBookingCollection(u, txt(fd, "propertyId"), txt(fd, "bookingCollection")), "Mode d'encaissement enregistré.");
+}
+
+/** Marqueur « logement pilote » : réservé à l'exploitant de la plateforme (LLM_ADMIN_EMAILS), tout autre compte est refusé et consigné. Règles et audit : lib/services/validations.ts. */
+export async function setPilotAction(_: FormState, fd: FormData): Promise<FormState> {
+  const u = await requireUser();
+  const id = txt(fd, "propertyId");
+  const no = await operatorRefusal(u, "marqueur « logement pilote »", id ? { entity: "Property", id } : undefined); if (no) return { error: no };
+  return run(async () => ({ ok: (await setReconciliationRequired(u, id, txt(fd, "pilot"))) ? "Logement classé pilote : rapprochement sur relevés exigé." : "Logement retiré du pilote." }), "Réglage enregistré.");
 }
 
 /** Import d'un relevé de plateforme (CSV) : le fichier est lu puis oublié. */

@@ -1,12 +1,13 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { setBookingCollectionAction, validateFloorsAction } from "@/app/actions/validations";
+import { setBookingCollectionAction, setPilotAction, validateFloorsAction } from "@/app/actions/validations";
 import { Icon } from "@/components/Icon";
 import { ActionForm, Submit } from "@/components/forms";
 import { Page } from "@/components/Page";
 import { Banner, State } from "@/components/ui";
 import { RECONCILIATION_MAX_GAP_PCT, RECONCILIATION_MIN_SAMPLE } from "@/lib/activation-gates";
 import { requireUser } from "@/lib/auth";
+import { isLlmAdmin } from "@/lib/llm-registry/admin";
 import { CHANNEL_LABEL, type Channel } from "@/lib/engine/types";
 import { euro } from "@/lib/format";
 import { PortfolioError } from "@/lib/services/portfolio";
@@ -34,6 +35,7 @@ export default async function Validations({ params }: { params: Promise<{ id: st
   const field = (name: string, label: string, props: React.InputHTMLAttributes<HTMLInputElement>, help?: string) => (
     <div className="field"><label htmlFor={"va-" + name}>{label}</label><input id={"va-" + name} name={name} {...props} aria-describedby={help ? "va-" + name + "-help" : undefined} />{help && <span className="help" id={"va-" + name + "-help"}>{help}</span>}</div>
   );
+  const operator = isLlmAdmin(user.email);
   const frState = (ok: boolean) => ok ? "sain" : "violation";
   return (
     <Page title="Validations avant activation" sub={v.name} crumbs={[{ label: "Logements", href: "/logements" }, { label: v.name, href: `/logements/${id}` }, { label: "Checklist de qualité", href: `/logements/${id}/qualite` }, { label: "Validations" }]}>
@@ -88,6 +90,16 @@ export default async function Validations({ params }: { params: Promise<{ id: st
         <p data-testid="validation-reconciliation"><State role={frState(v.reconciliation.status === "OK")}>{v.reconciliation.status === "OK" ? "attesté" : v.reconciliation.status === "NONE" ? "non fait" : "insuffisant"}</State> {q.items.find((i) => i.key === "reconciliation")!.detail}</p>
         {v.reconciliationDetail && <p className="section-note">Source : {v.reconciliationDetail.source}{v.reconciliationDetail.note ? ` · ${v.reconciliationDetail.note}` : ""}. Fait le {when(v.reconciliation.at)}.</p>}
         <p className="section-note">Le rapprochement est calculé à partir des relevés importés : il est attesté quand au moins {RECONCILIATION_MIN_SAMPLE} réservations sont comparées, toutes à ±{RECONCILIATION_MAX_GAP_PCT} %, sans réservation non comparable, et chaque plateforme (Airbnb, Booking.com) où le logement a des séjours terminés doit être comparée.</p>
+        <div className="card" style={{ padding: 16, marginBottom: 16 }} data-testid="pilot">
+          <h3 id="va-pilot" style={{ margin: "0 0 8px" }}>Logement pilote : rapprochement détaillé sur relevés exigé</h3>
+          <p data-testid="pilot-state"><State role={v.reconciliationRequired ? "tech" : "neutre"}>{v.reconciliationRequired ? "logement pilote" : "non pilote"}</State> {v.reconciliationRequired ? "Le rapprochement détaillé sur relevés est exigé pour ce logement." : "Le rapprochement détaillé sur relevés n'est pas exigé par ce réglage."}</p>
+          <p className="section-note">Un logement pilote sert à valider la qualité des données sur un échantillon : son rapprochement séjour par séjour avec les relevés des plateformes est exigé. Pour les autres logements, des contrôles automatiques de cohérence suffiront. Ce réglage est enregistré et affiché ; il ne change pas encore la checklist de qualité.</p>
+          {operator && !v.isDemo ? (
+            <ActionForm action={setPilotAction} hidden={{ propertyId: id, pilot: v.reconciliationRequired ? "0" : "1" }}>
+              <Submit icon={v.reconciliationRequired ? "cross" : "check"} pendingLabel="Enregistrement…" className="btn">{v.reconciliationRequired ? "Retirer du pilote" : "Classer comme logement pilote"}</Submit>
+            </ActionForm>
+          ) : <p className="muted" data-testid="pilot-readonly" style={{ margin: 0 }}>{v.isDemo ? "Un logement de démonstration ne se modifie pas." : "Ce réglage est réservé à l'exploitant de la plateforme : vous le consultez en lecture seule."}</p>}
+        </div>
         <div className="card" style={{ padding: 16, marginBottom: 16 }} data-testid="booking-collection">
           <h3 id="va-booking" style={{ margin: "0 0 8px" }}>Encaissement Booking.com</h3>
           <p data-testid="booking-collection-state"><State role={v.bookingCollection ? "sain" : "attention"}>{v.bookingCollection ? "déclaré" : "non déclaré"}</State> {v.bookingCollection === "PLATFORM" ? "Booking.com encaisse et vous verse : on compare la somme versée." : v.bookingCollection === "OWNER" ? "Vous encaissez les voyageurs : on compare le montant de la réservation moins la commission facturée." : "Nécessaire pour comparer vos réservations Booking.com à leurs relevés. Sans objet si vous ne vendez pas sur Booking.com."}</p>

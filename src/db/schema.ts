@@ -72,6 +72,11 @@ export const properties = pgTable("properties", {
   isDemo: boolean("is_demo").notNull().default(false),
   /** Qui encaisse les voyageurs Booking.com (US-054) : PLATFORM (Booking verse au propriétaire, virement ou carte virtuelle) | OWNER (le propriétaire encaisse) ; null = non déclaré. */
   bookingCollection: text("booking_collection"),
+  /**
+   * Logement pilote (US-054, lot 2) : le rapprochement détaillé sur relevés est exigé pour ce logement. Faux par défaut ; posé par l'exploitant de la
+   * plateforme seulement (adresses de LLM_ADMIN_EMAILS), jamais par migration. Stocké et affiché ; le critère de qualité « reconciliation » n'en dépend pas encore (lot 3).
+   */
+  reconciliationRequired: boolean("reconciliation_required").notNull().default(false),
   profile: jsonb("profile").$type<Record<string, any>>().notNull().default({}),
   /** Modèle économique : commissions, frais, coûts, contribution cible */
   economics: jsonb("economics").$type<Record<string, any>>().notNull().default({}),
