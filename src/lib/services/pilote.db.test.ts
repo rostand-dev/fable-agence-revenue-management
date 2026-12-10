@@ -60,8 +60,21 @@ describe("marqueur logement pilote", () => {
     expect(await flag(pa)).toBe(false);
     const after = await events(a.tenantId, "access.denied");
     expect(after).toHaveLength(denied + 1);
-    expect(after[0]).toMatchObject({ actor: "user:" + a.userId, entityId: pa, payload: { required: "operator", role } });
+    // on cible la tentative de ce logement, sans supposer l'ordre du journal
+    const mine = after.filter((e) => e.entityId === pa && (e.payload as { role?: string })?.role === role);
+    expect(mine.length).toBeGreaterThanOrEqual(1);
+    expect(mine[0]).toMatchObject({ actor: "user:" + a.userId, entityId: pa, payload: { required: "operator", role } });
     expect(await events(a.tenantId, "property.pilot_set")).toHaveLength(changed);
+  });
+
+  it.each(ROLES)("l'exploitant est accepté quel que soit son rôle dans son espace (%s)", async (role) => {
+    current = { ...a.actor, role, email: OPERATOR };
+    try {
+      expect(await setPilotAction(null, form(pa, "1"))).toMatchObject({ ok: expect.any(String) });
+      expect(await flag(pa)).toBe(true);
+    } finally {
+      await db.update(schema.properties).set({ reconciliationRequired: false }).where(eq(schema.properties.id, pa));
+    }
   });
 
   it("l'exploitant ne touche pas un logement d'un autre espace", async () => {
@@ -80,7 +93,10 @@ describe("marqueur logement pilote", () => {
 
   it("l'adresse de l'exploitant est reconnue sans tenir compte de la casse", async () => {
     current = { ...a.actor, email: "  EXPLOITANT@test.local " };
-    expect(await setPilotAction(null, form(pa, "1"))).toMatchObject({ ok: expect.any(String) });
-    await setPilotAction(null, form(pa, "0"));
+    try {
+      expect(await setPilotAction(null, form(pa, "1"))).toMatchObject({ ok: expect.any(String) });
+    } finally {
+      await db.update(schema.properties).set({ reconciliationRequired: false }).where(eq(schema.properties.id, pa));
+    }
   });
 });

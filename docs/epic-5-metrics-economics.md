@@ -96,7 +96,7 @@ Décision de cadrage (03/12) : le rapprochement détaillé sur relevés ne sera 
 - **Écran** : page *Validations* du logement, section « Rapprochement de réservations », carte « Logement pilote : rapprochement détaillé sur relevés exigé » (état visible de tous, bouton réservé à l'exploitant). Écran réservé à l'ordinateur, comme le reste de la configuration (mode poche exclu).
 - **Audit** : `property.pilot_set` à chaque changement effectif, avec `{ before, after }`.
 - **API** : `reconciliationRequired` (booléen) dans `GET /api/v1/properties` et `GET /api/v1/properties/{id}`, lecture seule.
-- **Staging (Coolify)** : la migration s'applique au démarrage ; aucune variable d'environnement nouvelle (`LLM_ADMIN_EMAILS` existe déjà et doit contenir l'adresse de l'exploitant). Puis, connecté en exploitant, classer Châtillon et Évry pilotes depuis leur page Validations.
+- **Staging (Coolify)** : la migration s'applique au démarrage ; aucune variable d'environnement nouvelle (`LLM_ADMIN_EMAILS` existe déjà et doit contenir l'adresse de l'exploitant). Puis, connecté en exploitant, classer Châtillon et Évry pilotes depuis leur page Validations. L'exploitant ne règle que les logements de **son propre espace** (Châtillon et Évry sont dans l'espace de l'exploitante : c'est le cas cible) ; pour un logement d'un autre espace l'action répond « Logement introuvable » (pas de chemin inter-espaces).
 - **Tests** : `pilote.db.test.ts` (défaut faux, bascule et audit avant → après, refus de chaque rôle non exploitant, isolation par espace, démonstration, valeur invalide), catalogue des droits et couverture d'audit, `e2e/logement-pilote.spec.ts` (exploitant, lecture seule propriétaire ; bureau, 390 et 360 px).
 
 ### Suite (1/2) : relevés réels des plateformes
