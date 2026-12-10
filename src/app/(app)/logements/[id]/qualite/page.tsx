@@ -6,6 +6,8 @@ import { ActionForm, Submit } from "@/components/forms";
 import { Page } from "@/components/Page";
 import { Banner, State } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
+import { fmtDate } from "@/lib/dates";
+import { euro } from "@/lib/format";
 import { PROPERTY_STATUS } from "@/lib/labels";
 import type { QualityFix } from "@/lib/quality";
 import { PortfolioError } from "@/lib/services/portfolio";
@@ -21,7 +23,11 @@ const FIX = (id: string, k: QualityFix) => ({
   couts: { href: `/logements/${id}/couts`, label: "Compléter les coûts" },
   mapping: { href: `/logements/${id}/mapping`, label: "Confirmer le mapping" },
   validations: { href: `/logements/${id}/validations`, label: "Ouvrir les validations" },
+  ecarts: { href: `/logements/${id}/ecarts-reservations`, label: "Comparer SuperHote et PriceLabs" },
 })[k];
+
+const CHANNEL: Record<string, string> = { AIRBNB: "Airbnb", BOOKING: "Booking.com", DIRECT: "Direct", INCONNU: "Inconnu" };
+const LINE_STATUS: Record<string, string> = { CONFIRMED: "Confirmée", DUPLICATE: "Doublon écarté", BLOCKED: "Blocage" };
 
 /** Checklist de qualité (US-024) : ce qu'il faut pour qu'un logement en observation puisse être activé. */
 export default async function Qualite({ params }: { params: Promise<{ id: string }> }) {
@@ -40,7 +46,20 @@ export default async function Qualite({ params }: { params: Promise<{ id: string
           <State role={i.ok ? "sain" : i.severity === "BLOCKING" ? "violation" : "attention"}>{i.ok ? "satisfait" : i.severity === "BLOCKING" ? "bloquant" : "à surveiller"}</State>
         </div>
         <p style={{ margin: "6px 0 10px" }}>{i.detail}</p>
-        {!i.ok && (can(user.role, "property.manage") || (i.fix !== "dossier" && i.fix !== "couts")) && <Link className="btn btn-ghost btn-sm" href={fix.href}><Icon name="sliders" />{fix.label}</Link>}
+        {i.finding && i.finding.lines.length > 0 && (
+          <div className="table-wrap" style={{ margin: "0 0 10px" }}>
+            <table className="econ" data-testid={`quality-${i.key}-lines`}>
+              <thead><tr><th scope="col">Séjour</th><th scope="col">Canal</th><th scope="col">Statut</th><th scope="col" className="num">Hébergement</th></tr></thead>
+              <tbody>{i.finding.lines.map((l) => (
+                <tr key={l.externalId}>
+                  <td>{fmtDate(l.checkIn)} → {fmtDate(l.checkOut)}<br /><small>réf. {l.externalId}</small></td><td>{CHANNEL[l.channel] ?? l.channel}</td><td>{LINE_STATUS[l.status] ?? l.status}</td><td className="num">{euro(l.amountCents)}</td>
+                </tr>))}</tbody>
+            </table>
+            {i.finding.more > 0 && <p><small>{i.finding.more} autre{i.finding.more > 1 ? "s" : ""} réservation{i.finding.more > 1 ? "s" : ""} en cause, non détaillée{i.finding.more > 1 ? "s" : ""}.</small></p>}
+          </div>
+        )}
+        {!i.ok && (can(user.role, "property.manage") || (i.fix !== "dossier" && i.fix !== "couts")) && (i.fix !== "ecarts" || (!q.isDemo && q.superhoteLinked)) && // l'écran des écarts compare SuperHote et PriceLabs : introuvable pour un logement de démonstration, vide sans SuperHote
+           <Link className="btn btn-ghost btn-sm" href={fix.href}><Icon name="sliders" />{fix.label}</Link>}
       </li>
     );
   };

@@ -11,6 +11,6 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
   try {
     const q = await getQuality(u.tenantId, id);
     const reason = q.isDemo ? "DEMO" : q.status !== "SHADOW" ? q.status : null; // pourquoi l'activation est impossible indépendamment de la checklist
-    return json({ status: q.status, canActivate: q.canActivate && reason === null, notActivatableBecause: reason, blockers: q.blockers, warnings: q.warnings, items: q.items.map(({ key, label, severity, ok, detail }) => ({ key, label, severity, ok, detail })) });
+    return json({ status: q.status, canActivate: q.canActivate && reason === null, notActivatableBecause: reason, blockers: q.blockers, warnings: q.warnings, items: q.items.map(({ key, label, severity, ok, detail, finding }) => ({ key, label, severity, ok, detail, ...(finding ? { finding } : {}) })) });
   } catch (e) { return fromError(e); }
 }

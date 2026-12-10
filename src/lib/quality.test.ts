@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { calendarStateOf, evaluateQuality, pricesProblem, type QualityFacts } from "./quality";
+import { NO_COHERENCE_ALERT, type CoherenceReport } from "./reservations/coherence";
 
-const ok: QualityFacts = { identityOk: true, pricelabsLinked: true, calendar: { status: "OK", days: 90, at: new Date().toISOString() }, economicsMissing: 0, mappingStatus: "CONFIRMED", prices: { basePriceCents: 12000, minPriceCents: 8000, maxPriceCents: 20000 }, superhoteLinked: true, provisionalCount: 0, shadow: { status: "OK", days: 20, readyAt: null, minDays: 14 }, floors: { status: "OK", by: "Rosy", at: "2026-11-01T10:00:00Z" }, reconciliation: { status: "OK", sampleSize: 12, maxGapPct: 0.4, by: "Rosy", at: "2026-11-01T10:00:00Z" } };
+const ok: QualityFacts = { identityOk: true, pricelabsLinked: true, calendar: { status: "OK", days: 90, at: new Date().toISOString() }, economicsMissing: 0, mappingStatus: "CONFIRMED", prices: { basePriceCents: 12000, minPriceCents: 8000, maxPriceCents: 20000 }, superhoteLinked: true, provisionalCount: 0, shadow: { status: "OK", days: 20, readyAt: null, minDays: 14 }, floors: { status: "OK", by: "Rosy", at: "2026-11-01T10:00:00Z" }, reconciliation: { status: "OK", sampleSize: 12, maxGapPct: 0.4, by: "Rosy", at: "2026-11-01T10:00:00Z" }, coherence: NO_COHERENCE_ALERT };
 
 describe("checklist de qualité (US-024)", () => {
   it("dossier complet : activable, aucun avertissement", () => {
@@ -60,5 +61,36 @@ describe("checklist de qualité (US-024)", () => {
   it("libellé selon la durée configurée, y compris 0", () => {
     const label = (minDays: number) => evaluateQuality({ ...ok, shadow: { status: "OK", days: 1, readyAt: null, minDays } }).items.find((i) => i.key === "shadow")?.label;
     expect(label(14)).toBe("Observation d'au moins 14 jours"); expect(label(1)).toBe("Observation d'au moins 1 jour"); expect(label(0)).toBe("Observation lancée");
+  });
+});
+
+describe("contrôles de cohérence des réservations : conseils, jamais bloquants", () => {
+  const finding = (rule: keyof CoherenceReport, count: number, extra: object = {}): CoherenceReport => ({ ...NO_COHERENCE_ALERT, [rule]: { rule, count, lines: [{ externalId: "x", channel: "DIRECT", status: "CONFIRMED", checkIn: "2026-06-10", checkOut: "2026-06-13", amountCents: 30000, bookedAt: "2026-05-01" }], more: 0, ...extra } });
+  it("aucune alerte : quatre points satisfaits, aucun avertissement", () => {
+    const r = evaluateQuality(ok);
+    expect(r.items.filter((i) => ["directOverlap", "doubleNights", "zeroAmount", "directBulk"].includes(i.key)).map((i) => [i.severity, i.ok, i.fix])).toEqual(Array(4).fill(["ADVISORY", true, "ecarts"]));
+  });
+  it("chaque alerte est un avertissement avec le détail des réservations, et n'empêche pas l'activation", () => {
+    const cases: [keyof CoherenceReport, string, RegExp][] = [
+      ["DIRECT_OVERLAP", "directOverlap", /2 fiches « Direct » recouvrent un séjour/], ["DOUBLE_NIGHTS", "doubleNights", /2 nuits vendues plusieurs fois/],
+      ["ZERO_AMOUNT", "zeroAmount", /2 réservations à 0 € d'hébergement/], ["DIRECT_BULK", "directBulk", /2 fiches « Direct » créées le même jour \(2 le 3 décembre 2025\)/],
+    ];
+    for (const [rule, key, re] of cases) {
+      const r = evaluateQuality({ ...ok, coherence: finding(rule, 2, rule === "DIRECT_BULK" ? { days: [{ date: "2025-12-03", count: 2 }] } : {}) });
+      expect(r.canActivate, key).toBe(true);
+      expect(r.blockers, key).toEqual([]);
+      expect(r.warnings, key).toEqual([key]);
+      const item = r.items.find((i) => i.key === key)!;
+      expect(item.detail, key).toMatch(re);
+      expect(item.finding?.lines, key).toHaveLength(1);
+    }
+  });
+  it("le critère bloquant de rapprochement n'est pas modifié", () => {
+    const r = evaluateQuality({ ...ok, reconciliation: { status: "NONE", sampleSize: null, maxGapPct: null, by: null, at: null }, coherence: finding("ZERO_AMOUNT", 1) });
+    expect(r.blockers).toEqual(["reconciliation"]);
+    expect(r.items.find((i) => i.key === "reconciliation")).toMatchObject({ severity: "BLOCKING", ok: false });
+  });
+  it("au singulier", () => {
+    expect(evaluateQuality({ ...ok, coherence: finding("DIRECT_OVERLAP", 1) }).items.find((i) => i.key === "directOverlap")?.detail).toMatch(/^1 fiche « Direct » recouvre un séjour/);
   });
 });
