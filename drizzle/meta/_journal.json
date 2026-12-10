@@ -344,6 +344,13 @@
       "when": 1796932418209,
       "tag": "0048_rgpd_conservation",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1796941114780,
+      "tag": "0049_ecriture_temoin",
+      "breakpoints": true
     }
   ]
 }

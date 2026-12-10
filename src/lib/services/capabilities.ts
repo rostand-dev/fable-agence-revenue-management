@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { AccountFacts, Provider } from "../integrations/capabilities";
+import { latestVerifiedWitness } from "./pricelabs-witness";
 import { currentGates, KILL_SWITCH_PROVIDERS, PROVIDERS } from "../integrations/capabilities";
 
 export type ProviderFacts = AccountFacts & { degraded: boolean; lastSyncAt: Date | null };
@@ -16,6 +17,8 @@ export async function loadProviderFacts(tenantId: string): Promise<Record<Provid
     db.select().from(schema.integrations).where(eq(schema.integrations.tenantId, tenantId)),
   ]);
   const real = props.filter((p) => !p.isDemo), demoCount = props.length - real.length;
+  const w = await latestVerifiedWitness(tenantId);
+  const witness = w ? { verifiedAt: w.verifiedAt.toISOString(), propertyId: w.propertyId, propertyName: w.propertyName } : null;
   const out = {} as Record<Provider, ProviderFacts>;
   for (const provider of PROVIDERS) {
     const row = ints.find((i) => i.provider === provider);
@@ -24,7 +27,7 @@ export async function loadProviderFacts(tenantId: string): Promise<Record<Provid
     const syncs = linked.map((p) => (key === "pricelabs" ? p.pricelabs : p.superhote)?.lastSync).filter(Boolean) as { ok?: boolean; at?: string }[];
     const times = syncs.map((s) => (s.at ? new Date(s.at) : null)).filter((d): d is Date => !!d && !Number.isNaN(+d));
     out[provider] = {
-      gates: currentGates(), realTotal: real.length, realLinked: linked.length, demoCount, killSwitch: !!row?.killSwitch && KILL_SWITCH_PROVIDERS.includes(provider), // un ancien coupe-circuit sur un fournisseur sans écriture automatique n'a plus d'effet : on ne l'affiche pas
+      gates: currentGates(), ...(provider === "pricelabs" ? { witness } : {}), realTotal: real.length, realLinked: linked.length, demoCount, killSwitch: !!row?.killSwitch && KILL_SWITCH_PROVIDERS.includes(provider), // un ancien coupe-circuit sur un fournisseur sans écriture automatique n'a plus d'effet : on ne l'affiche pas
       degraded: syncs.some((s) => s.ok === false),
       // sans logement réel branché, la seule synchronisation connue est celle de la démonstration
       lastSyncAt: times.length ? new Date(Math.max(...times.map(Number))) : linked.length ? null : row?.lastSyncAt ?? null,

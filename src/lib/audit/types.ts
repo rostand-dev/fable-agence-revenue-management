@@ -41,6 +41,10 @@ export const AUDIT_TYPES = {
   "alert.acknowledged": { category: "EXECUTION", label: "Alerte d'exécution prise en compte" },
   "alert.reopened": { category: "EXECUTION", label: "Prise en compte d'une alerte annulée" },
   "action.rolled_back": { category: "EXECUTION", label: "Retour arrière" },
+  "witness.started": { category: "EXECUTION", label: "Écriture témoin lancée" },
+  "witness.verified": { category: "EXECUTION", label: "Écriture témoin vérifiée" },
+  "witness.failed": { category: "EXECUTION", label: "Écriture témoin en échec" },
+  "witness.refused": { category: "EXECUTION", label: "Écriture témoin refusée" },
   "experiment.measured": { category: "EXECUTION", label: "Résultat mesuré" },
   // réglages
   "property.created": { category: "CONFIGURATION", label: "Logement créé" },

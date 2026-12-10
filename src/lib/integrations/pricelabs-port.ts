@@ -28,4 +28,5 @@ export interface PriceLabsPort {
   getReservations(id: string, pms: string, from: ISODate, to: ISODate): Promise<any[]>;
 }
 
-export type PriceLabsPortFactory = (apiKey: string) => PriceLabsPort;
+/** `priority: "write"` : les appels de cet adaptateur passent avant les lectures de fond dans la file du plafond d'appels (US-124) ; les adaptateurs de test l'ignorent. */
+export type PriceLabsPortFactory = (apiKey: string, opts?: { priority?: "write" | "read" }) => PriceLabsPort;

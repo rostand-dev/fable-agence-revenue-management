@@ -50,7 +50,9 @@ export const retryDelayMs = (attempt: number, retryAfter: string | null): number
   const asked = retryAfter && /^\d+$/.test(retryAfter.trim()) ? Number(retryAfter) * 1000 : 0;
   return Math.min(5000, Math.max(400 * 3 ** attempt, asked));
 };
-export type HttpOptions = { tap?: HttpTap; /** Reprises après un échec passager (défaut 2). */ retries?: number; /** Attente entre deux essais (remplaçable en test). */ sleep?: (ms: number) => Promise<void> };
+/** Attente maximale d'un appel d'écriture (ou de la relecture qui la suit) dans la file du plafond d'appels : 20 s, au pire. */
+export const WRITE_MAX_WAIT_MS = 20_000;
+export type HttpOptions = { tap?: HttpTap; /** « write » : les lectures passent avant celles de fond dans la file du plafond d'appels (relectures d'une écriture, écriture témoin). Défaut « read ». */ priority?: "write" | "read"; /** Reprises après un échec passager (défaut 2). */ retries?: number; /** Attente entre deux essais (remplaçable en test). */ sleep?: (ms: number) => Promise<void> };
 
 /**
  * Un appel à l'API client PriceLabs, avec reprises sur échec passager (429, 502, 503, 504, coupure réseau). Un délai dépassé n'est pas repris :
@@ -92,14 +94,14 @@ export async function plRequest(apiKey: string, path: string, init: { method?: s
 
 export class HttpPriceLabs implements PriceLabsPort {
   readonly adapter = "HTTP" as const;
-  private tap?: HttpTap; private retries: number; private sleep: (ms: number) => Promise<void>;
+  private tap?: HttpTap; private retries: number; private sleep: (ms: number) => Promise<void>; private priority: "write" | "read";
   constructor(private apiKey: string, opts: HttpOptions = {}) {
-    this.tap = opts.tap; this.retries = opts.retries ?? 2; this.sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+    this.tap = opts.tap; this.priority = opts.priority ?? "read"; this.retries = opts.retries ?? 2; this.sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
   }
 
   /** Un appel, avec reprises sur échec passager (voir `plRequest`). */
   private call(path: string, init: { method?: string; body?: unknown; timeoutMs?: number } = {}): Promise<any> {
-    return plRequest(this.apiKey, path, init, this.retries, this.sleep);
+    return plRequest(this.apiKey, path, this.priority === "write" ? { ...init, priority: "write", maxWaitMs: WRITE_MAX_WAIT_MS } : init, this.retries, this.sleep);
   }
 
   async listListings(): Promise<PlListing[]> {
@@ -135,7 +137,7 @@ export class HttpPriceLabs implements PriceLabsPort {
  * où l'adaptateur est toujours l'API HTTP (l'adresse de l'API se règle par PRICELABS_API_BASE, voir `.env.example`).
  */
 let override: PriceLabsPortFactory | null = null;
-export const priceLabsFor: PriceLabsPortFactory = (apiKey) => (override ? override(apiKey) : new HttpPriceLabs(apiKey));
+export const priceLabsFor: PriceLabsPortFactory = (apiKey, opts) => (override ? override(apiKey, opts) : new HttpPriceLabs(apiKey, { priority: opts?.priority }));
 export function usePriceLabsAdapter(factory: PriceLabsPortFactory | null): void {
   if (process.env.NODE_ENV === "production") throw new Error("usePriceLabsAdapter : réservé aux tests.");
   override = factory;

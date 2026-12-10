@@ -132,6 +132,23 @@ describe("écriture PriceLabs d'une action (journal, relecture, idempotence)", (
     expect(r.mismatches[0]).toContain("prix minimum relu");
   });
 
+  it("priorité dans la file d'appels : « read » par défaut (surveillance de dérive), « write » pour les écritures, retours arrière et vérifications demandées", async () => {
+    const { t, prop, read } = await setup("prio");
+    const seen: (string | undefined)[] = [];
+    usePriceLabsAdapter((_k, o) => { seen.push(o?.priority); return read; });
+    const a = await action(t, prop.id, "MIN_PRICE_CHANGE", { minPriceCents: 9500, previousMinPriceCents: 8300 });
+    const w = await preparePriceLabsWrite(prop, a);
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every((p) => p === "write")).toBe(true);
+    const out = await sendPriceLabsWrite(w);
+    seen.length = 0;
+    await readBackPriceLabsWrite(prop, out.plan);
+    expect(seen).toEqual(["read"]);
+    seen.length = 0;
+    await readBackPriceLabsWrite(prop, out.plan, "write");
+    expect(seen).toEqual(["write"]);
+  });
+
   it("instantanés avant/après inscrits au journal avec leurs empreintes (US-092), sans clé API", async () => {
     const { t, prop, writer } = await setup("avant");
     await writer.setPriceOverrides(FAKE_LISTING_ID, "superhote", [{ date: D1, priceCents: 11000 }], { currency: "EUR", reason: "manuel" });

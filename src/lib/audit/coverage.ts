@@ -72,6 +72,8 @@ export const ACTION_COVERAGE: Record<string, Coverage> = {
   testPriceLabsAction: { events: ["integration.pricelabs_tested", "access.denied"] },
   disconnectPriceLabsAction: { events: ["integration.pricelabs_disconnected", "access.denied"] },
   channelOverridesAction: { events: ["reservations.channel_overrides", "access.denied"] },
+  startWitnessAction: { events: ["witness.started", "witness.verified", "witness.failed", "witness.refused", "access.denied"] },
+  retryWitnessRollbackAction: { events: ["witness.verified", "witness.failed", "access.denied"] },
   // actions/settings.ts
   updatePropertyAction: { events: ["property.updated", "property.draft_saved", "access.denied"] },
   renameAgentsAction: { events: ["settings.agents_renamed", "access.denied"] },

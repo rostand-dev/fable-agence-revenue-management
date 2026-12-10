@@ -71,6 +71,13 @@ export default async function Integrations() {
                       <>
                         <State role={c.killed ? "attention" : a.role}>{c.killed ? "Bloquée par le coupe-circuit" : a.label}</State>
                         <span className="metric-source" style={{ display: "block", marginTop: 6 }}><strong>{c.kind === "write" ? "Écriture" : "Lecture"}</strong> · {c.reason}</span>
+                        {c.witness !== undefined && (
+                          <span className="metric-source" style={{ display: "block", marginTop: 6 }} data-testid="write-witness-indicator">
+                            {c.witness
+                              ? <><State role="sain">Écriture vérifiée</State> sur ce compte le {fmtDateTime(new Date(c.witness.verifiedAt))} · logement « {c.witness.propertyName} » · <Link href={`/logements/${c.witness.propertyId}?tab=pricelabs`}>voir la preuve</Link></>
+                              : <><State role="neutre">Écriture jamais vérifiée</State> sur ce compte · lancez l'écriture témoin depuis l'onglet PriceLabs d'un logement réel : un prix daté égal au prix recommandé est écrit, relu, puis retiré.</>}
+                          </span>
+                        )}
                       </>,
                     ] as [React.ReactNode, React.ReactNode];
                   }),
