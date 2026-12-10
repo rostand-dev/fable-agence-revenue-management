@@ -1,6 +1,6 @@
 import { ensureMigrated } from "@/db";
 import { runDue } from "@/lib/services/scheduler";
-import { executionWatchEveryMs, runExecutionWatchTick } from "@/lib/services/execution-alerts";
+import { executionWatchEveryMs, runExecutionSlowTick, runExecutionWatchTick } from "@/lib/services/execution-alerts";
 import { startJobs } from "@/lib/services/jobs";
 import { ensureDemoAccount } from "@/lib/services/demo-account";
 import { installLogMasking } from "@/lib/privacy/pii";
@@ -20,9 +20,13 @@ export async function start() {
   setTimeout(tick, 20_000);
   setInterval(tick, 15 * 60_000);
   // US-094 : surveillance des alertes d'exécution, tâche à part (cadence EXECUTION_WATCH_MINUTES, 5 min par défaut) : action bloquée > 8 min + cadence ≤ 15 min au pire
+  // détection rapide (base seule, verrou propre) ; dérive et relances d'e-mail (appels réseau, budget de 90 s, verrous propres) dans une tâche séparée : elles ne retardent jamais la détection
   const watch = () => { void runExecutionWatchTick(); };
+  const watchSlow = () => { void runExecutionSlowTick(); };
   setTimeout(watch, 10_000);
   setInterval(watch, executionWatchEveryMs());
+  setTimeout(watchSlow, 12_000);
+  setInterval(watchSlow, executionWatchEveryMs());
   // Registre LLM (prix et disponibilité des modèles) : une passe au démarrage puis un contrôle horaire ; ne synchronise que si la dernière passe est assez ancienne (LLM_SYNC_INTERVAL_HOURS, 0 = désactivé).
   const llmSync = () => runLlmSyncIfDue().then(() => runObservedSuspension()).catch((e) => console.error("[registre LLM]", e));
   setTimeout(llmSync, 45_000);

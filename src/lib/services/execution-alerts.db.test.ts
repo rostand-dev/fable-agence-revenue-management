@@ -10,7 +10,7 @@ import { usePriceLabsWriter } from "../integrations/pricelabs-write";
 import { FakePriceLabsWriter } from "../integrations/pricelabs-write-fake";
 import { emailConfigured, sendEmail } from "../email/resend";
 import * as D from "./decisions";
-import { acknowledgeAlert, ALERT_DEADLINE_MS, DRIFT_EVERY_MS, executionWatchEveryMs, listAlerts, MAX_NOTIFY_ATTEMPTS, NOTIFY_RETRY_AFTER_MS, openAlertCount, PENDING_AFTER_MS, raiseAlert, retryPendingNotifications, runExecutionWatch, runExecutionWatchTick, STUCK_AFTER_MS } from "./execution-alerts";
+import { acknowledgeAlert, ALERT_DEADLINE_MS, DRIFT_EVERY_MS, executionWatchEveryMs, listAlerts, MAX_NOTIFY_ATTEMPTS, NOTIFY_RETRY_AFTER_MS, NOTIFY_RETRY_MAX_AGE_MS, openAlertCount, PENDING_AFTER_MS, raiseAlert, retryPendingNotifications, runDriftWatch, runExecutionSlowTick, runExecutionWatch, runExecutionWatchTick, STUCK_AFTER_MS, WATCH_SLOW_BUDGET_MS } from "./execution-alerts";
 import { connectPriceLabs, selectListing } from "./pricelabs-sync";
 
 vi.mock("../email/resend", () => ({ emailConfigured: vi.fn(() => false), sendEmail: vi.fn(async () => true) }));
@@ -558,5 +558,129 @@ describe("relance des notifications", () => {
     vi.setSystemTime(now);
     const [a, b] = await Promise.all([runExecutionWatchTick(now), runExecutionWatchTick(now)]);
     expect([a, b].filter((x) => x === null).length).toBeLessThanOrEqual(1);
+  });
+});
+
+describe("verrous distincts, budgets, battement de cœur, bornes de relance", () => {
+  const at = (ms: number) => new Date(+NOW + ms);
+  afterEach(() => { vi.setSystemTime(NOW); });
+  const wait = async (cond: () => boolean) => { for (let i = 0; i < 200 && !cond(); i++) await new Promise((r) => setTimeout(r, 10)); };
+  const staleAlert = async (t: Awaited<ReturnType<typeof makeTenant>>, key: string, createdAgo: number, attemptedAgo: number | null, attempts = 0) => {
+    const al = (await raiseAlert({ tenantId: t.tenantId, kind: "DRIFT", title: key, detail: key, dedupeKey: key }))!;
+    await db.update(executionAlerts).set({ createdAt: new Date(+NOW - createdAgo), notifyAttempts: attempts, notifyAttemptedAt: attemptedAgo === null ? null : new Date(+NOW - attemptedAgo) }).where(eq(executionAlerts.id, al.id));
+    return al.id;
+  };
+
+  it("une dérive bloquée par un PriceLabs lent n'empêche pas la détection STUCK au passage suivant ; un second passage lent est sauté sans conséquence", async () => {
+    const { t, prop, read } = await setup("al-slowdrift");
+    const a = await approved(t, prop.id, "MIN_PRICE_CHANGE", MIN);
+    await D.execute(t.actor, a.id, undefined);
+    let release!: () => void, entered = false;
+    const gate = new Promise<void>((r) => { release = r; });
+    const orig = read.listListings.bind(read);
+    read.listListings = async () => { entered = true; await gate; return orig(); };
+    const slow = runExecutionSlowTick(NOW);
+    await wait(() => entered); // la relecture de dérive est en cours, bloquée
+    expect(entered).toBe(true);
+    // une autre action reste en exécution depuis 20 minutes : la détection rapide passe sans attendre la dérive
+    const b = await approved(t, prop.id, "MIN_PRICE_CHANGE", MIN);
+    await db.update(revenueActions).set({ status: "EXECUTING", updatedAt: new Date(+NOW - 20 * 60_000) }).where(eq(revenueActions.id, b.id));
+    const fast = await runExecutionWatchTick(NOW);
+    expect(fast).toMatchObject({ stuck: 1 });
+    expect((await alertsOf(t.tenantId)).filter((x) => x.kind === "STUCK" && x.actionId === b.id)).toHaveLength(1);
+    // le passage lent suivant (même verrou de dérive) est sauté pendant que le premier est en cours
+    const second = await runExecutionSlowTick(NOW);
+    expect(second.drift).toBeNull();
+    release();
+    const done = await slow;
+    expect(done.drift?.driftChecked).toBeGreaterThanOrEqual(1);
+    read.listListings = orig;
+  });
+
+  it("budget de temps : sans budget, aucune relecture ni relance n'est commencée ; reprise au passage suivant", async () => {
+    expect(WATCH_SLOW_BUDGET_MS).toBe(90_000);
+    const { t, prop } = await setup("al-budget");
+    const a = await approved(t, prop.id, "MIN_PRICE_CHANGE", MIN);
+    await D.execute(t.actor, a.id, undefined);
+    await runDriftWatch(NOW, 0);
+    expect((await status(a.id)).driftCheckedAt).toBeNull(); // rien réservé
+    await runDriftWatch(NOW);
+    expect((await status(a.id)).driftCheckedAt).not.toBeNull();
+    const id = await staleAlert(t, "budget-relance", 60_000, null); // Resend absent : jamais envoyée
+    vi.mocked(emailConfigured).mockReturnValue(true);
+    expect(await retryPendingNotifications(NOW, 0)).toBe(0);
+    expect((await alertsOf(t.tenantId)).find((x) => x.id === id)).toMatchObject({ notifiedAt: null, notifyAttempts: 0 });
+    expect(await retryPendingNotifications(NOW)).toBeGreaterThanOrEqual(1); // (la base est partagée avec les autres tests : d'autres alertes récentes peuvent partir aussi)
+    expect((await alertsOf(t.tenantId)).find((x) => x.id === id)!.notifiedAt).not.toBeNull();
+  });
+
+  it("battement de cœur : updatedAt est rafraîchi après l'écriture et avant la relecture ; une exécution vivante n'est ni alertée ni interrompue", async () => {
+    const { t, prop, read, writer } = await setup("al-beat");
+    const a = await approved(t, prop.id, "MIN_PRICE_CHANGE", MIN);
+    let wrote = false, seen: Date | null = null;
+    const write = writer.setListingLimits.bind(writer);
+    writer.setListingLimits = async (...args: Parameters<typeof write>) => { const r = await write(...args); wrote = true; vi.setSystemTime(at(6 * 60_000)); return r; }; // l'écriture a duré 6 minutes
+    const list = read.listListings.bind(read);
+    read.listListings = async () => { if (wrote && !seen) seen = (await status(a.id)).updatedAt; return list(); }; // première relecture après l'écriture
+    await D.execute(t.actor, a.id, undefined);
+    expect(seen).not.toBeNull();
+    expect(+seen!).toBe(+at(6 * 60_000)); // battement posé avant la relecture, pas l'heure du passage en exécution
+    // cas limite : action en exécution depuis 20 minutes, puis battement
+    const b = await approved(t, prop.id, "MIN_PRICE_CHANGE", MIN);
+    vi.setSystemTime(NOW);
+    await db.update(revenueActions).set({ status: "EXECUTING", updatedAt: new Date(+NOW - 20 * 60_000) }).where(eq(revenueActions.id, b.id));
+    await D.heartbeatExecution(t.tenantId, b.id);
+    await runExecutionWatch(NOW);
+    expect((await alertsOf(t.tenantId)).filter((x) => x.actionId === b.id)).toHaveLength(0);
+    await expect(D.interruptStuck(t.actor, b.id)).rejects.toThrow(/moins de 8 minutes/);
+    expect((await status(b.id)).status).toBe("EXECUTING");
+    // sans battement depuis plus de 8 minutes : alertée et interruptible ; un battement ne touche pas une action qui n'est plus en exécution
+    vi.setSystemTime(at(9 * 60_000));
+    await runExecutionWatch(at(9 * 60_000));
+    expect((await alertsOf(t.tenantId)).filter((x) => x.actionId === b.id && x.kind === "STUCK")).toHaveLength(1);
+    await D.interruptStuck(t.actor, b.id);
+    const failedAt = (await status(b.id)).updatedAt;
+    vi.setSystemTime(at(10 * 60_000));
+    await D.heartbeatExecution(t.tenantId, b.id);
+    expect(+(await status(b.id)).updatedAt).toBe(+failedAt);
+  });
+
+  it("relance : seules les alertes créées ou tentées depuis moins d'une heure repartent (pas de salve au déploiement)", async () => {
+    const t = await makeTenant("al-age");
+    const old = await staleAlert(t, "ancienne", NOTIFY_RETRY_MAX_AGE_MS * 3, null);
+    const oldTried = await staleAlert(t, "ancienne-tentee-longtemps", NOTIFY_RETRY_MAX_AGE_MS * 3, NOTIFY_RETRY_MAX_AGE_MS * 2, 1);
+    const recent = await staleAlert(t, "recente", 10 * 60_000, null);
+    const reopened = await staleAlert(t, "rouverte", NOTIFY_RETRY_MAX_AGE_MS * 3, 2 * 60_000, 1); // ancienne mais rouverte, envoi tenté il y a 2 minutes
+    vi.mocked(emailConfigured).mockReturnValue(true); // Resend configuré après coup
+    await retryPendingNotifications(NOW); // (la base est partagée : d'autres alertes récentes d'autres tests peuvent partir aussi)
+    const rows = await alertsOf(t.tenantId), by = (id: string) => rows.find((x) => x.id === id)!;
+    expect(by(old)).toMatchObject({ notifiedAt: null, notifyAttempts: 0 });
+    expect(by(oldTried)).toMatchObject({ notifiedAt: null, notifyAttempts: 1 });
+    expect(by(recent).notifiedAt).not.toBeNull();
+    expect(by(reopened).notifiedAt).not.toBeNull();
+    expect(await openAlertCount(t.tenantId)).toBe(4); // les anciennes restent visibles dans l'application
+    expect(await retryPendingNotifications(at(10 * 60_000))).toBe(0);
+  });
+
+  it("cadence de 1 minute : la relance n'est jamais sautée un passage sur deux", async () => {
+    expect(NOTIFY_RETRY_AFTER_MS).toBeLessThan(60_000);
+    vi.mocked(emailConfigured).mockReturnValue(true);
+    vi.mocked(sendEmail).mockResolvedValue(false);
+    const t = await makeTenant("al-1min");
+    await raiseAlert({ tenantId: t.tenantId, kind: "DRIFT", title: "x", detail: "x", dedupeKey: "k1" }); // tentative 1 à NOW
+    for (let k = 1; k <= 3; k++) { await retryPendingNotifications(at(k * 60_000)); expect((await alertsOf(t.tenantId))[0].notifyAttempts).toBe(1 + k); }
+    vi.mocked(sendEmail).mockResolvedValue(true);
+  });
+
+  it("prise en compte avant tout envoi puis retour « à traiter » : jamais renotifiée", async () => {
+    const t = await makeTenant("al-ack-unack");
+    const al = (await raiseAlert({ tenantId: t.tenantId, kind: "DRIFT", title: "x", detail: "x", dedupeKey: "k2" }))!; // Resend absent : jamais envoyée
+    expect((await alertsOf(t.tenantId))[0]).toMatchObject({ notifyAttempts: 0, notifiedAt: null });
+    await D.acknowledge(t.actor, al.id);
+    await D.unacknowledge(t.actor, al.id);
+    vi.mocked(emailConfigured).mockReturnValue(true);
+    expect((await alertsOf(t.tenantId))[0]).toMatchObject({ status: "OPEN", notifyAttempts: MAX_NOTIFY_ATTEMPTS });
+    expect(await retryPendingNotifications(NOW)).toBe(0);
+    expect(sendEmail).not.toHaveBeenCalled();
   });
 });

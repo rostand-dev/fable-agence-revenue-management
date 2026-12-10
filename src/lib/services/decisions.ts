@@ -56,6 +56,14 @@ async function move(ex: Exec, actionId: string, tenantId: string, from: ActionSt
   const done = await ex.update(revenueActions).set({ ...patch, status: to, updatedAt: new Date() }).where(and(eq(revenueActions.id, actionId), eq(revenueActions.tenantId, tenantId), eq(revenueActions.status, from))).returning({ id: revenueActions.id });
   if (!done.length) throw new DecisionError("Cette action vient de changer d'état : rechargez la page.");
 }
+/**
+ * Battement de cœur d'une exécution (US-094) : rafraîchit updatedAt d'une action « en exécution », que la surveillance et interruptStuck lisent pour juger qu'elle est bloquée.
+ * Sans effet (et sans erreur) si l'action n'est plus en exécution. Une exécution légitime longue (reprises PriceLabs) n'est ainsi jamais prise pour une exécution bloquée.
+ */
+export async function heartbeatExecution(tenantId: string, actionId: string): Promise<void> {
+  try { await db.update(revenueActions).set({ updatedAt: new Date() }).where(and(eq(revenueActions.id, actionId), eq(revenueActions.tenantId, tenantId), eq(revenueActions.status, "EXECUTING"))); }
+  catch { /* un battement manqué ne doit jamais faire échouer l'exécution */ }
+}
 /** Borne les textes libres avant qu'ils n'entrent dans un journal qui ne s'efface jamais. */
 const clip = (t: string | undefined | null, max = 500) => (t ?? "").trim().slice(0, max);
 /** Change l'état d'un dossier seulement s'il est encore dans l'un des états attendus : deux décisions concurrentes ne peuvent pas toutes deux aboutir. */
@@ -253,12 +261,13 @@ export async function execute(actor: Actor, actionId: string, declaration?: { sc
   try {
     if (real && prepared) {
       // juste avant l'envoi : le coupe-circuit, le drapeau et le mode du logement sont relus (un geste fait pendant la lecture compte)
-      written = await sendPriceLabsWrite(prepared, { recheck: async () => {
+      written = await sendPriceLabsWrite(prepared, { heartbeat: () => heartbeatExecution(actor.tenantId, a.id), recheck: async () => {
         const [ig] = provider ? await db.select().from(integrations).where(and(eq(integrations.tenantId, actor.tenantId), eq(integrations.provider, provider))) : [];
         const again = executionBlock(mode, { actionType: a.type, provider, isDemo: p.isDemo, killSwitch: !!ig?.killSwitch, flagOff: (await flagFor(actor.tenantId, "write.api", { propertyId: p.id, provider })).reason });
         if (again) throw new WriteError(again);
       } });
     }
+    await heartbeatExecution(actor.tenantId, a.id);
     // écritures, passage à EXECUTED et événement d'audit forment une seule transaction : un échec ne laisse ni demi-écriture ni état sans trace
     await db.transaction(async (tx) => {
       let execution: any;
@@ -502,7 +511,10 @@ export async function interruptStuck(actor: Actor, actionId: string) {
   if (+new Date() - +a.updatedAt < STUCK_AFTER_MS) throw new DecisionError(`Cette action est en exécution depuis moins de ${Math.round(STUCK_AFTER_MS / 60_000)} minutes : laissez-lui le temps de se terminer.`);
   const message = "Exécution interrompue (arrêt du serveur ?), marquée comme telle par une personne. L'écriture a pu partir chez PriceLabs : vérifiez la grille, ou lancez le retour arrière qui remet les valeurs d'avant.";
   await db.transaction(async (tx) => {
-    await move(tx, a.id, actor.tenantId, "EXECUTING", "FAILED", { execution: { error: message } });
+    // le seuil est contrôlé dans la requête elle-même : un battement de cœur arrivé entre la lecture et l'écriture (exécution vivante) empêche l'interruption
+    assertTransition("EXECUTING", "FAILED");
+    const done = await tx.update(revenueActions).set({ execution: { error: message }, status: "FAILED", updatedAt: new Date() }).where(and(eq(revenueActions.id, a.id), eq(revenueActions.tenantId, actor.tenantId), eq(revenueActions.status, "EXECUTING"), lte(revenueActions.updatedAt, new Date(Date.now() - STUCK_AFTER_MS)))).returning({ id: revenueActions.id });
+    if (!done.length) throw new DecisionError("Cette action vient de donner signe de vie ou de changer d'état : rechargez la page.");
     // l'appel resté « en préparation » n'a pas d'issue connue : « envoyée, non confirmée », pour que le journal ne le relève plus à chaque passage
     await tx.update(schema.externalWrites).set({ status: "SENT", error: "Issue inconnue (exécution interrompue) : à vérifier dans PriceLabs.", updatedAt: new Date() }).where(and(eq(schema.externalWrites.actionId, a.id), eq(schema.externalWrites.tenantId, actor.tenantId), eq(schema.externalWrites.status, "PENDING")));
     await audit(tx, actor.tenantId, userActor(actor.id), "action.failed", "RevenueAction", a.id, `« ${a.label} » marquée comme interrompue par ${actor.name} : ${message}`, { actionType: a.type, interrupted: true });

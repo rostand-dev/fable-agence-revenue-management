@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { todayISO } from "../dates";
 import { db, newId, schema } from "@/db";
 import { recordAudit } from "../audit/log";
@@ -36,8 +36,12 @@ export const PENDING_AFTER_MS = 8 * 60_000;
 export const ALERT_DEADLINE_MS = 15 * 60_000;
 /** Nombre maximal d'envois d'e-mail par alerte (le premier compris) : au-delà, l'alerte reste visible dans l'application mais n'est plus renvoyée. */
 export const MAX_NOTIFY_ATTEMPTS = 5;
-/** Délai minimal entre deux envois pour une même alerte (laisse aussi l'envoi initial se terminer avant toute relance). */
-export const NOTIFY_RETRY_AFTER_MS = 60_000;
+/** Délai minimal entre deux envois pour une même alerte (laisse aussi l'envoi initial se terminer avant toute relance). Un peu moins que la cadence minimale (1 min) : l'écart de 60 s entre deux passages ne fait jamais sauter une relance. */
+export const NOTIFY_RETRY_AFTER_MS = 50_000;
+/** Ancienneté maximale d'une alerte relancée : seules sont renotifiées celles créées, ou dont un envoi a été tenté (réouverture comprise), depuis moins d'une heure. Évite une salve d'anciennes alertes au déploiement ou quand Resend est configuré après coup ; elles restent visibles dans l'application. */
+export const NOTIFY_RETRY_MAX_AGE_MS = 3600_000;
+/** Temps maximal d'un passage lent (relances d'e-mail ; dérive) : plus aucune nouvelle relance ni relecture PriceLabs n'est commencée au-delà. Le reste est repris au passage suivant. */
+export const WATCH_SLOW_BUDGET_MS = 90_000;
 
 /**
  * Cadence de la surveillance planifiée, en minutes : variable d'environnement EXECUTION_WATCH_MINUTES (facultative).
@@ -115,16 +119,22 @@ async function notifyAlert(a: Alert, now = new Date()): Promise<boolean> {
 }
 
 /**
- * Relance des alertes ouvertes jamais notifiées (Resend refusé ou indisponible lors de l'envoi initial) : à chaque passage de la surveillance,
- * dans la limite de MAX_NOTIFY_ATTEMPTS envois par alerte. Une alerte déjà notifiée, prise en compte ou résolue n'est jamais renvoyée.
- * Sans Resend configuré : aucune tentative.
+ * Relance des alertes ouvertes jamais notifiées (Resend refusé ou indisponible lors de l'envoi initial) : à chaque passage lent de la surveillance,
+ * dans la limite de MAX_NOTIFY_ATTEMPTS envois par alerte et de NOTIFY_RETRY_MAX_AGE_MS d'ancienneté (créée, ou envoi tenté, depuis moins d'une heure).
+ * Une alerte déjà notifiée, prise en compte ou résolue n'est jamais renvoyée. Sans Resend configuré : aucune tentative.
+ * Bornée par un budget de temps : aucune nouvelle relance n'est commencée au-delà de budgetMs (le reste est repris au passage suivant).
  */
-export async function retryPendingNotifications(now = new Date()): Promise<number> {
+export async function retryPendingNotifications(now = new Date(), budgetMs = WATCH_SLOW_BUDGET_MS): Promise<number> {
   if (!emailConfigured()) return 0;
+  const started = performance.now(), recentCut = new Date(+now - NOTIFY_RETRY_MAX_AGE_MS);
   const rows = await db.select().from(executionAlerts).where(and(eq(executionAlerts.status, "OPEN"), isNull(executionAlerts.notifiedAt), lt(executionAlerts.notifyAttempts, MAX_NOTIFY_ATTEMPTS),
+    or(gte(executionAlerts.createdAt, recentCut), gte(executionAlerts.notifyAttemptedAt, recentCut)),
     or(isNull(executionAlerts.notifyAttemptedAt), lte(executionAlerts.notifyAttemptedAt, new Date(+now - NOTIFY_RETRY_AFTER_MS))))).orderBy(asc(executionAlerts.createdAt)).limit(50);
   let n = 0;
-  for (const a of rows) { try { if (await notifyAlert(a, now)) n++; } catch (e) { console.error("[alertes] relance impossible", a.id, e instanceof Error ? e.message : e); } }
+  for (const a of rows) {
+    if (performance.now() - started >= budgetMs) break;
+    try { if (await notifyAlert(a, now)) n++; } catch (e) { console.error("[alertes] relance impossible", a.id, e instanceof Error ? e.message : e); }
+  }
   return n;
 }
 
@@ -140,12 +150,15 @@ export async function resolveAlerts(tenantId: string, actionId: string, resoluti
 /** Motif d'une alerte refermée par sa seule prise en compte : il la distingue d'une résolution constatée, qui ne s'annule pas. */
 const CLOSED_BY_ACK = "Prise en compte : rien n'avait été modifié.";
 
-/** Prise en compte par une personne : l'alerte reste visible, l'e-mail n'est pas renvoyé, et elle n'est pas relevée de nouveau pour le même écart. */
+/**
+ * Prise en compte par une personne : l'alerte reste visible, l'e-mail n'est pas renvoyé, et elle n'est pas relevée de nouveau pour le même écart.
+ * Le plafond de tentatives est posé : une alerte vue par une personne n'a plus besoin d'e-mail, même si elle est remise « à traiter » ensuite (unacknowledgeAlert).
+ */
 export async function acknowledgeAlert(tenantId: string, id: string, userId: string): Promise<Alert | null> {
   // un refus certain (rien n'a été modifié) ou une précondition non remplie n'a plus d'objet une fois vue : elle se referme
   const [cur] = await db.select({ kind: executionAlerts.kind }).from(executionAlerts).where(and(eq(executionAlerts.id, id), eq(executionAlerts.tenantId, tenantId)));
   const informative = cur?.kind === "WRITE_FAILED" || cur?.kind === "PRECONDITION_FAILED";
-  const [row] = await db.update(executionAlerts).set({ status: informative ? "RESOLVED" : "ACKNOWLEDGED", acknowledgedBy: userId, acknowledgedAt: new Date(), ...(informative ? { resolvedAt: new Date(), resolution: CLOSED_BY_ACK } : {}) })
+  const [row] = await db.update(executionAlerts).set({ status: informative ? "RESOLVED" : "ACKNOWLEDGED", acknowledgedBy: userId, acknowledgedAt: new Date(), notifyAttempts: sql`greatest(${executionAlerts.notifyAttempts}, ${MAX_NOTIFY_ATTEMPTS})`, ...(informative ? { resolvedAt: new Date(), resolution: CLOSED_BY_ACK } : {}) })
     .where(and(eq(executionAlerts.id, id), eq(executionAlerts.tenantId, tenantId), eq(executionAlerts.status, "OPEN"))).returning();
   return row ?? null;
 }
@@ -193,10 +206,15 @@ export async function openAlertCount(tenantId: string): Promise<number> {
 // Surveillance planifiée (tâche indépendante du planificateur des lectures, toutes les executionWatchEveryMs() : 5 minutes par défaut)
 // ---------------------------------------------------------------------------------------------------------------------------------------------------
 export type WatchResult = { stuck: number; pending: number; renotified: number; driftChecked: number; drift: number; resolved: number };
+export type FastWatchResult = Pick<WatchResult, "stuck" | "pending" | "resolved">;
+export type DriftWatchResult = Pick<WatchResult, "driftChecked" | "drift" | "resolved">;
 
-/** Actions bloquées en exécution, lignes de journal jamais parties, puis dérive des écritures déjà faites. Une erreur sur un élément n'arrête pas les autres. */
-export async function runExecutionWatch(now = new Date()): Promise<WatchResult> {
-  const out: WatchResult = { stuck: 0, pending: 0, renotified: 0, driftChecked: 0, drift: 0, resolved: 0 };
+/**
+ * Détection et fermeture rapides (étapes 1 à 3) : actions bloquées en exécution, lignes de journal jamais parties, fermeture des alertes devenues sans objet.
+ * Quelques requêtes en base, sans appel réseau : c'est ce passage qui porte le délai de 15 minutes, il ne doit jamais attendre PriceLabs ni Resend.
+ */
+export async function runFastWatch(now = new Date()): Promise<FastWatchResult> {
+  const out: FastWatchResult = { stuck: 0, pending: 0, resolved: 0 };
 
   // 1) action restée « en exécution »
   const stuck = await db.select().from(revenueActions).where(and(eq(revenueActions.status, "EXECUTING"), lte(revenueActions.updatedAt, new Date(+now - STUCK_AFTER_MS))));
@@ -222,16 +240,22 @@ export async function runExecutionWatch(now = new Date()): Promise<WatchResult> 
   out.resolved += await close(sql`${executionAlerts.kind} = 'STUCK' and ${executionAlerts.actionId} in (select id from revenue_actions where status <> 'EXECUTING')`, "L'action n'est plus en exécution.");
   out.resolved += await close(sql`${executionAlerts.kind} = 'STUCK_WRITE' and ${executionAlerts.writeId} in (select id from external_writes where status <> 'PENDING')`, "La ligne du journal n'est plus en préparation.");
   out.resolved += await close(sql`${executionAlerts.actionId} in (select id from revenue_actions where status in ('REJECTED','CANCELLED','EXPIRED','ROLLED_BACK','CLOSED'))`, "L'action est arrivée à un état final.");
+  return out;
+}
 
-  // 3 bis) relance des alertes ouvertes jamais notifiées, avant la dérive (relectures PriceLabs, plus lentes) pour ne pas retarder les e-mails
-  try { out.renotified = await retryPendingNotifications(now); } catch (e) { console.error("[alertes] relance", e instanceof Error ? e.message : e); }
-
-  // 4) dérive : relecture des écritures déjà faites, au plus une action par logement et par passage (PriceLabs limite les appels)
+/**
+ * Dérive : relecture des écritures déjà faites, au plus une action par logement et par passage (PriceLabs limite les appels), plafonnée à DRIFT_BATCH relectures
+ * et bornée par un budget de temps : aucune nouvelle relecture n'est commencée au-delà de budgetMs (une relecture en cours peut durer jusqu'au délai d'attente de PriceLabs).
+ * Une erreur sur un élément n'arrête pas les autres.
+ */
+export async function runDriftWatch(now = new Date(), budgetMs = WATCH_SLOW_BUDGET_MS): Promise<DriftWatchResult> {
+  const out: DriftWatchResult = { driftChecked: 0, drift: 0, resolved: 0 };
+  const started = performance.now();
   const dueCut = new Date(+now - DRIFT_EVERY_MS), today = todayISO(now), seen = new Set<string>();
   const cands = await db.select().from(revenueActions).where(and(inArray(revenueActions.status, ["EXECUTED", "VERIFIED", "MEASURING"]), sql`${revenueActions.execution}->>'mode' = 'PRICELABS_API'`, or(isNull(revenueActions.driftCheckedAt), lte(revenueActions.driftCheckedAt, dueCut)))).orderBy(sql`${revenueActions.driftCheckedAt} asc nulls first`).limit(DRIFT_BATCH * 4);
   let tried = 0;
   for (const a of cands) {
-    if (tried >= DRIFT_BATCH) break;
+    if (tried >= DRIFT_BATCH || performance.now() - started >= budgetMs) break;
     if (seen.has(a.propertyId)) continue;
     try {
       // réserve la relecture : un seul serveur la fait, même avec plusieurs instances
@@ -268,19 +292,44 @@ export async function runExecutionWatch(now = new Date()): Promise<WatchResult> 
   return out;
 }
 
+/**
+ * Passage complet, en séquence : détection rapide, relance des e-mails, puis dérive. Utilisé par les tests et pour un passage manuel ; en production, ces trois
+ * étapes sont des tâches distinctes à verrous distincts (runExecutionWatchTick, runExecutionSlowTick), pour qu'une dérive ou une relance lente ne retarde jamais la détection.
+ */
+export async function runExecutionWatch(now = new Date(), budgetMs = WATCH_SLOW_BUDGET_MS): Promise<WatchResult> {
+  const fast = await runFastWatch(now);
+  let renotified = 0;
+  try { renotified = await retryPendingNotifications(now, budgetMs); } catch (e) { console.error("[alertes] relance", e instanceof Error ? e.message : e); }
+  const dr = await runDriftWatch(now, budgetMs);
+  return { stuck: fast.stuck, pending: fast.pending, renotified, driftChecked: dr.driftChecked, drift: dr.drift, resolved: fast.resolved + dr.resolved };
+}
+
 /** Tri stable des alertes pour l'affichage : critiques d'abord. */
 export const bySeverity = (a: Alert, b: Alert) => (a.severity === b.severity ? +b.createdAt - +a.createdAt : a.severity === "CRITICAL" ? -1 : 1);
 
-const gw = globalThis as unknown as { __nsWatchBusy?: boolean };
-/**
- * Un passage de la surveillance, avec son propre verrou : indépendant du planificateur des lectures et revues (runDue), dont les passages longs
- * (lectures PriceLabs, revues) ou le verrou « occupé » retarderaient sinon les alertes. Un passage à la fois par serveur ; plusieurs serveurs sans risque
- * (une seule alerte par clé, relectures et relances réservées en base).
- */
-export async function runExecutionWatchTick(now = new Date()): Promise<WatchResult | null> {
-  if (gw.__nsWatchBusy) return null;
-  gw.__nsWatchBusy = true;
-  try { return await runExecutionWatch(now); }
+const gw = globalThis as unknown as { __nsWatchBusy?: boolean; __nsWatchDriftBusy?: boolean; __nsWatchRetryBusy?: boolean };
+type LockKey = "__nsWatchBusy" | "__nsWatchDriftBusy" | "__nsWatchRetryBusy";
+/** Exécute `fn` sous un verrou propre à ce serveur ; null si un passage du même verrou est déjà en cours ou si `fn` échoue (l'erreur est journalisée). */
+async function locked<T>(key: LockKey, fn: () => Promise<T>): Promise<T | null> {
+  if (gw[key]) return null;
+  gw[key] = true;
+  try { return await fn(); }
   catch (e) { console.error("[alertes]", e instanceof Error ? e.message : e); return null; }
-  finally { gw.__nsWatchBusy = false; }
+  finally { gw[key] = false; }
+}
+
+/**
+ * Passage rapide de la surveillance (détection et fermeture, étapes 1 à 3), avec son propre verrou : indépendant du planificateur des lectures et revues (runDue)
+ * et du passage lent (dérive, relances), dont les appels réseau ne peuvent donc jamais le faire sauter. Un passage à la fois par serveur ; plusieurs serveurs sans risque
+ * (une seule alerte par clé).
+ */
+export const runExecutionWatchTick = (now = new Date()): Promise<FastWatchResult | null> => locked("__nsWatchBusy", () => runFastWatch(now));
+
+/**
+ * Passage lent : relance des e-mails et dérive, deux verrous distincts exécutés en parallèle (une dérive lente ne retarde pas une relance), chacun borné par WATCH_SLOW_BUDGET_MS.
+ * Un passage encore en cours fait sauter le suivant du même verrou, sans conséquence : seule la détection rapide porte le délai de 15 minutes.
+ */
+export async function runExecutionSlowTick(now = new Date(), budgetMs = WATCH_SLOW_BUDGET_MS): Promise<{ renotified: number | null; drift: DriftWatchResult | null }> {
+  const [renotified, drift] = await Promise.all([locked("__nsWatchRetryBusy", () => retryPendingNotifications(now, budgetMs)), locked("__nsWatchDriftBusy", () => runDriftWatch(now, budgetMs))]);
+  return { renotified, drift };
 }

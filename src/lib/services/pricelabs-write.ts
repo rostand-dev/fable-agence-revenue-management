@@ -177,7 +177,7 @@ const certainFailure = (e: unknown) => e instanceof PriceLabsError && e.status !
  * - `recheck` est rappelée juste avant l'envoi (coupe-circuit, drapeau, état de l'action) : un changement survenu pendant la lecture est pris en compte.
  * - L'écriture n'est « confirmée » que si la relecture donne exactement les valeurs voulues.
  */
-export async function sendPriceLabsWrite(w: PreparedWrite, opts: { recheck?: () => Promise<void> } = {}): Promise<WriteOutcome> {
+export async function sendPriceLabsWrite(w: PreparedWrite, opts: { recheck?: () => Promise<void>; /** Battement de cœur de l'exécution (US-094) : appelé avant l'envoi, après l'écriture et après la relecture ; ne lève jamais. */ heartbeat?: () => Promise<void> } = {}): Promise<WriteOutcome> {
   const writer = priceLabsWriterFor(w.target.apiKey);
   const beforeSnap = snapshotWithHash(w.before, planDates(w.plan));
   const writeId = newId("xw"), key = `${w.actionId}:APPLY`;
@@ -193,6 +193,7 @@ export async function sendPriceLabsWrite(w: PreparedWrite, opts: { recheck?: () 
   let receipt: WriteReceipt;
   try {
     await opts.recheck?.();
+    await opts.heartbeat?.();
     sent = true; // dès cet appel, PriceLabs a pu être modifié
     receipt = w.plan.kind === "LISTING_LIMITS"
       ? await writer.setListingLimits(w.target.listingId, w.target.pms, w.plan.limits)
@@ -204,10 +205,12 @@ export async function sendPriceLabsWrite(w: PreparedWrite, opts: { recheck?: () 
     return fail(`Réponse de PriceLabs incertaine (${msg(e)}) : l'écriture a peut-être été appliquée. Vérifiez dans PriceLabs avant toute nouvelle action ; les valeurs d'avant figurent dans le journal.`, "SEND", "SENT");
   }
   await patch({ status: "SENT", receipt });
+  await opts.heartbeat?.(); // l'écriture est partie : l'exécution est vivante, la relecture qui suit repart d'un délai neuf
 
   let after: RemoteState;
   try { after = await readRemoteState(w.target, dates, writer); }
   catch (e) { return fail(`Écriture envoyée mais non confirmée : ${msg(e)} Vérifiez dans PriceLabs.`, "CONFIRM", "SENT"); }
+  await opts.heartbeat?.();
   const afterSnap = snapshotWithHash(after, dates);
   const bad = mismatches(w.plan, after);
   // conservé aussi quand la relecture ne retrouve pas l'écriture (preuve de ce qui s'est passé) ; l'état d'après, son empreinte et le statut final sont inscrits d'un seul coup

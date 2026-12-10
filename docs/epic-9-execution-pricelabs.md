@@ -141,20 +141,39 @@ Plan (écrit avant l'implémentation).
 
 Constat avant correction : la surveillance était appelée en fin de `runDue` (planificateur des lectures et revues, `setInterval` de 15 min). Une action bloquée n'était donc alertée qu'à 15 min de seuil + jusqu'à 15 min de cadence = **30 min au pire** (écriture « en préparation » : 10 + 15 = 25 min), et plus encore si un passage long de lectures PriceLabs / revues précédait la surveillance, ou si un passage était encore en cours (verrou « occupé » : le passage suivant était sauté). Les alertes d'échec immédiat n'ont jamais eu ce problème.
 
-Correction : la surveillance (`runExecutionWatchTick`, `src/lib/services/execution-alerts.ts`) est une **tâche indépendante** lancée par `src/instrumentation-node.ts` toutes les `executionWatchEveryMs()` (5 min par défaut), avec son propre verrou ; elle n'est plus derrière `runDue`, ni derrière les drapeaux `sync.scheduled` / `review.scheduled` (couper les lectures ou revues ne coupe pas les alertes). Seuils ramenés à 8 min. Une seule alerte non résolue par clé reste garantie par l'index unique : aucun e-mail en double, même avec plusieurs serveurs.
+Correction : la surveillance (`runExecutionWatchTick`, `src/lib/services/execution-alerts.ts`) est une **tâche indépendante** lancée par `src/instrumentation-node.ts` toutes les `executionWatchEveryMs()` (5 min par défaut), avec son propre verrou (voir « Verrous et budgets ») ; elle n'est plus derrière `runDue`, ni derrière les drapeaux `sync.scheduled` / `review.scheduled` (couper les lectures ou revues ne coupe pas les alertes). Seuils ramenés à 8 min. Une seule alerte non résolue par clé reste garantie par l'index unique : aucun e-mail en double, même avec plusieurs serveurs.
 
 Pire cas entre l'événement et l'e-mail, Resend disponible (défaut : cadence 5 min) :
 
 | Type d'alerte | Événement | Détection | Pire cas événement → e-mail |
 |---|---|---|---|
 | WRITE_FAILED, WRITE_UNCONFIRMED, ROLLBACK_FAILED, PRECONDITION_FAILED, PROMO_MISMATCH, DRIFT à la vérification | échec dans la requête | immédiate, dans la requête | 0 min (au plus le délai d'attente de Resend, 10 s) |
-| STUCK (action restée en exécution) | dernier changement d'état (`updatedAt`) | seuil 8 min, puis prochain passage | 8 + 5 = **13 min** |
+| STUCK (action restée en exécution) | dernier battement de cœur (`updatedAt`, voir ci-dessous) | seuil 8 min, puis prochain passage | 8 + 5 = **13 min** |
 | STUCK_WRITE (ligne de journal « en préparation ») | dernière mise à jour de la ligne | seuil 8 min, puis prochain passage | 8 + 5 = **13 min** |
 | DRIFT (relecture planifiée) | constat de l'écart par la relecture | dans le passage de la relecture | 0 min après le constat ; relecture au plus tard à son échéance (6 h après la précédente) + 5 min |
 | UNREADABLE (relecture impossible) | échec de la relecture | dans le passage de la relecture | 0 min après le constat ; nouvel essai 1 h plus tard |
-| Tout type, premier envoi refusé par Resend | refus | relance au passage suivant | + 5 min (et 1 min minimum entre deux envois), soit 13 + 5 = 18 min pour STUCK |
+| Tout type, premier envoi refusé par Resend | refus | relance au passage suivant du passage lent | + 5 min (et 50 s minimum entre deux envois), soit 13 + 5 = 18 min pour STUCK ; relance limitée aux alertes de moins d'une heure |
 
 Bornes : `EXECUTION_WATCH_MINUTES` accepte 1 à 7 ; au maximum, 8 + 7 = 15 min. Le test `execution-alerts.db.test.ts` (« délai de notification : 15 minutes au plus ») rejoue la surveillance à horloge simulée, à plusieurs phases de la grille de passages, et vérifie ces bornes.
+
+### Verrous et budgets (détection rapide séparée de la dérive et des relances)
+
+La détection ne doit jamais attendre un appel réseau. Le passage est donc découpé en trois tâches à **verrous distincts** (un verrou par serveur, `globalThis`) :
+
+| Tâche | Contenu | Verrou | Réseau | Budget |
+|---|---|---|---|---|
+| Détection rapide (`runExecutionWatchTick` → `runFastWatch`) | étapes 1 à 3 : STUCK, STUCK_WRITE, fermeture automatique | `__nsWatchBusy` | aucun (base seule) | aucun besoin : quelques requêtes |
+| Relances d'e-mail (`runExecutionSlowTick` → `retryPendingNotifications`) | alertes ouvertes jamais notifiées | `__nsWatchRetryBusy` | Resend (10 s par envoi, 50 alertes au plus) | 90 s (`WATCH_SLOW_BUDGET_MS`) |
+| Dérive (`runExecutionSlowTick` → `runDriftWatch`) | relecture PriceLabs, 8 au plus par passage | `__nsWatchDriftBusy` | PriceLabs (45-60 s par relecture, reprises comprises) | 90 s |
+
+Les deux dernières tâches tournent en parallèle, à la même cadence que la détection, mais sans s'attendre : un passage lent encore en cours ne fait sauter que le passage suivant de son propre verrou, jamais la détection STUCK / STUCK_WRITE. Le budget est contrôlé avant chaque relance ou relecture : aucune nouvelle n'est commencée au-delà de 90 s, le reste est repris au passage suivant (les relectures non commencées ne sont pas réservées). Pire cas d'un passage lent : 90 s + une relecture en cours, soit environ 2 min 30 s à 3 min ; il n'entre dans aucun délai du tableau ci-dessus. `runExecutionWatch` (les trois étapes en séquence) ne sert qu'aux tests et aux passages manuels.
+
+### Battement de cœur d'une exécution
+
+`updatedAt` d'une action n'était posé qu'au passage en « en exécution » ; une exécution légitime (écriture puis relecture, avec reprises) pourrait théoriquement approcher 8 min et être prise pour bloquée. `heartbeatExecution` (`decisions.ts`) rafraîchit `updatedAt` d'une action encore en exécution : avant l'envoi, juste après l'écriture (avant la relecture), après la relecture, puis avant la transaction finale. Elle ne lève jamais d'erreur.
+
+- `interruptStuck` contrôle le seuil **dans la requête de mise à jour** : un battement arrivé entre la lecture de la page et le clic empêche le passage en échec (« vient de donner signe de vie »). Test : « battement de cœur ».
+- **Pire cas restant** : un intervalle sans battement est borné par un seul appel PriceLabs avec ses reprises (3 essais de 45 s, attentes de 0,4 s et 1,2 s : environ 2 min 20 s), soit bien moins que le seuil de 8 min. Une alerte STUCK peut encore être levée à tort si le serveur est gelé plus de 8 min sans être arrêté (processus suspendu) ; elle se résout d'elle-même quand l'action sort de l'exécution, et une personne contrôle PriceLabs avant d'interrompre. Une alerte levée juste avant un battement n'est pas retirée avant la fin de l'exécution.
 
 Limites assumées, à connaître :
 - **Dérive** : NuitSignal ne voit une modification faite chez PriceLabs qu'en relisant (PriceLabs limite les appels à 60 par minute). Le délai « 15 minutes » court donc depuis le **constat** de l'écart ; entre la modification chez PriceLabs et le constat, il peut s'écouler jusqu'à 6 h (`DRIFT_EVERY_MS`, 8 relectures par passage). Raccourcir cette période est une décision de charge d'appels, pas de code d'alerte.
@@ -164,8 +183,8 @@ Limites assumées, à connaître :
 ### Relance et absence de Resend
 
 - Colonnes `notify_attempts` et `notify_attempted_at` (migration `0044`, idempotente). Chaque envoi réserve d'abord une tentative en base (atomique : un seul serveur envoie), puis `notifiedAt` n'est posé que si Resend a accepté au moins un message.
-- À chaque passage de la surveillance (`retryPendingNotifications`), une alerte **OUVERTE** dont `notifiedAt` est nul est renotifiée, au plus **5 envois** par alerte (`MAX_NOTIFY_ATTEMPTS`, premier compris), au moins 1 min entre deux envois. Une alerte déjà notifiée, prise en compte ou résolue n'est jamais renvoyée ; une alerte rouverte par un nouveau motif repart de zéro. La clé d'idempotence Resend (`<alerte>:<destinataire>`) évite un doublon si un message est parti sans que la réponse soit revenue.
-- **Resend non configuré** (`RESEND_API_KEY` ou `EMAIL_FROM` absent) : aucune tentative n'est faite ni comptée ; l'alerte est créée, reste OUVERTE, visible dans l'écran « Alertes » et la pastille du menu. Si Resend est configuré plus tard, les alertes encore ouvertes et jamais notifiées sont envoyées au passage suivant. Comportement vérifié par test (« Resend non configuré »).
+- À chaque passage de la surveillance (`retryPendingNotifications`), une alerte **OUVERTE** dont `notifiedAt` est nul est renotifiée, au plus **5 envois** par alerte (`MAX_NOTIFY_ATTEMPTS`, premier compris), au moins 50 s entre deux envois (`NOTIFY_RETRY_AFTER_MS`, un peu moins que la cadence minimale d'1 min pour qu'un passage ne soit jamais sauté), **et seulement pour les alertes récentes** : créées, ou dont un envoi a été tenté (réouverture comprise), depuis moins d'une heure (`NOTIFY_RETRY_MAX_AGE_MS`). Au déploiement, ou quand Resend est configuré après coup, les vieilles alertes ouvertes ne partent donc pas en salve ; elles restent visibles dans l'application. Une alerte déjà notifiée, prise en compte ou résolue n'est jamais renvoyée ; une alerte rouverte par un nouveau motif repart de zéro. La prise en compte pose le plafond de tentatives : une alerte prise en compte puis remise « à traiter » (annulation) n'est jamais renotifiée. La clé d'idempotence Resend (`<alerte>:<destinataire>`) évite un doublon si un message est parti sans que la réponse soit revenue.
+- **Resend non configuré** (`RESEND_API_KEY` ou `EMAIL_FROM` absent) : aucune tentative n'est faite ni comptée ; l'alerte est créée, reste OUVERTE, visible dans l'écran « Alertes » et la pastille du menu. Si Resend est configuré plus tard, seules les alertes de moins d'une heure encore ouvertes et jamais notifiées sont envoyées au passage suivant. Comportement vérifié par test (« Resend non configuré »).
 - **Variable `EXECUTION_WATCH_MINUTES`** (facultative, 5 par défaut, entier de 1 à 7, valeur invalide = 5, lue au démarrage) : décrite dans `.env.example`, `docker-compose.yml` (`${EXECUTION_WATCH_MINUTES:-5}`, jamais vide pour Coolify), README et le code (`executionWatchEveryMs`).
 
 *(Les sections des autres US sont ajoutées au fil de l'épic.)*
