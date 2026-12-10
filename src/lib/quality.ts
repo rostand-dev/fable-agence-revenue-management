@@ -1,12 +1,16 @@
 import { RECONCILIATION_MAX_GAP_PCT, RECONCILIATION_MIN_SAMPLE, type FloorsState, type ReconciliationState, type ShadowState } from "./activation-gates";
 import type { MappingStatus } from "./mapping";
+import { DIRECT_BULK_THRESHOLD, type CoherenceFinding, type CoherenceReport, type CoherenceRule } from "./reservations/coherence";
 
 /**
  * Checklist de qualité d'un logement (US-024). Elle décide du passage Observation → Actif :
  * un point BLOQUANT non satisfait interdit l'activation ; un point d'AVERTISSEMENT ne la bloque pas mais reste affiché.
  * Une information inconnue ne valide jamais un point (aucune valeur supposée).
  */
-export type QualityKey = "identity" | "pricelabs" | "calendar" | "economics" | "mapping" | "prices" | "shadow" | "floors" | "reconciliation" | "superhote" | "provisional";
+export type QualityKey = "identity" | "pricelabs" | "calendar" | "economics" | "mapping" | "prices" | "shadow" | "floors" | "reconciliation" | "superhote" | "provisional" | CoherenceKey;
+/** Contrôles automatiques de cohérence des réservations (conseils, tous logements). */
+export type CoherenceKey = "directOverlap" | "doubleNights" | "zeroAmount" | "directBulk";
+const COHERENCE_KEY: Record<CoherenceRule, CoherenceKey> = { DIRECT_OVERLAP: "directOverlap", DOUBLE_NIGHTS: "doubleNights", ZERO_AMOUNT: "zeroAmount", DIRECT_BULK: "directBulk" };
 export type QualitySeverity = "BLOCKING" | "ADVISORY";
 export type CalendarState = { status: "OK" | "NEVER" | "FAILED" | "STALE"; days: number | null; at: string | null };
 /** Une lecture n'atteste la grille que si elle a réussi, porte des jours, et date de moins de 48 h. */
@@ -36,9 +40,11 @@ export type QualityFacts = {
   shadow: ShadowState;
   floors: FloorsState;
   reconciliation: ReconciliationState;
+  /** Résultat des contrôles de cohérence des réservations (`coherenceCheck`). */
+  coherence: CoherenceReport;
 };
-export type QualityFix = "dossier" | "pricelabs" | "superhote" | "couts" | "mapping" | "validations";
-export type QualityItem = { key: QualityKey; label: string; severity: QualitySeverity; ok: boolean; detail: string; fix: QualityFix };
+export type QualityFix = "dossier" | "pricelabs" | "superhote" | "couts" | "mapping" | "validations" | "ecarts";
+export type QualityItem = { key: QualityKey; label: string; severity: QualitySeverity; ok: boolean; detail: string; fix: QualityFix; /** Réservations en cause (contrôles de cohérence), sans donnée personnelle. */ finding?: CoherenceFinding };
 export type QualityReport = { items: QualityItem[]; blockers: QualityKey[]; warnings: QualityKey[]; canActivate: boolean };
 
 const MAPPING_DETAIL: Record<MappingStatus, string> = {
@@ -80,6 +86,25 @@ const reconciliationDetail = (r: ReconciliationState) => {
   return `Aucun échantillon de ${RECONCILIATION_MIN_SAMPLE} réservations rapproché à ce jour : importez les relevés des plateformes.`;
 };
 
+const COHERENCE_LABEL: Record<CoherenceRule, string> = {
+  DIRECT_OVERLAP: "Fiches « Direct » sans doublon d'une plateforme",
+  DOUBLE_NIGHTS: "Aucune nuit comptée deux fois",
+  ZERO_AMOUNT: "Réservations toutes chiffrées",
+  DIRECT_BULK: "Fiches « Direct » non saisies en masse",
+};
+const frDay = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("fr-FR", { dateStyle: "long", timeZone: "Europe/Paris" });
+function coherenceDetail(f: CoherenceFinding): string {
+  const n = f.count;
+  if (n === 0) return { DIRECT_OVERLAP: "Aucune fiche « Direct » ne recouvre un séjour Airbnb ou Booking.com.", DOUBLE_NIGHTS: "Aucune nuit n'est vendue deux fois.", ZERO_AMOUNT: "Aucune réservation de plateforme ou « Direct » à 0 € d'hébergement.", DIRECT_BULK: `Aucun jour avec ${DIRECT_BULK_THRESHOLD} fiches « Direct » créées ou plus.` }[f.rule];
+  const tail = " Une fiche écartée par le propriétaire ou une réservation annulée n'est pas comptée.";
+  switch (f.rule) {
+    case "DIRECT_OVERLAP": return `${n} fiche${plural(n)} « Direct » recouvre${n > 1 ? "nt" : ""} un séjour d'une plateforme : probable doublon saisi à la main, revenu et nuits à vérifier.${tail}`;
+    case "DOUBLE_NIGHTS": return `${n} nuit${plural(n)} vendue${plural(n)} plusieurs fois : le taux d'occupation et le revenu sont faussés tant que les doublons ne sont pas corrigés.${tail}`;
+    case "ZERO_AMOUNT": return `${n} réservation${plural(n)} à 0 € d'hébergement : probablement un blocage, son revenu ne compte pas.${tail}`;
+    case "DIRECT_BULK": return `${n} fiches « Direct » créées le même jour (${(f.days ?? []).map((d) => `${d.count} le ${frDay(d.date)}`).join(", ")}) : import manuel suspect, canal et montants à vérifier.${tail}`;
+  }
+}
+
 export function evaluateQuality(f: QualityFacts): QualityReport {
   const prices = pricesProblem(f.prices);
   const items: QualityItem[] = [
@@ -94,6 +119,7 @@ export function evaluateQuality(f: QualityFacts): QualityReport {
     { key: "reconciliation", label: "Réservations rapprochées (échantillon)", severity: "BLOCKING", ok: f.reconciliation.status === "OK", fix: "validations", detail: reconciliationDetail(f.reconciliation) },
     { key: "superhote", label: "SuperHote rattaché", severity: "ADVISORY", ok: f.superhoteLinked, fix: "superhote", detail: f.superhoteLinked ? "Réservations lues via SuperHote." : "Non rattaché : les réservations sont lues via PriceLabs, moins fiable." },
     { key: "provisional", label: "Valeurs économiques confirmées", severity: "ADVISORY", ok: f.provisionalCount === 0, fix: "couts", detail: f.provisionalCount === 0 ? "Aucune valeur provisoire." : `${f.provisionalCount} valeur${f.provisionalCount > 1 ? "s" : ""} provisoire${f.provisionalCount > 1 ? "s" : ""} à confirmer.` },
+    ...(Object.keys(f.coherence) as CoherenceRule[]).map((rule): QualityItem => ({ key: COHERENCE_KEY[rule], label: COHERENCE_LABEL[rule], severity: "ADVISORY", ok: f.coherence[rule].count === 0, fix: "ecarts", detail: coherenceDetail(f.coherence[rule]), finding: f.coherence[rule] })),
   ];
   const blockers = items.filter((i) => i.severity === "BLOCKING" && !i.ok).map((i) => i.key);
   const warnings = items.filter((i) => i.severity === "ADVISORY" && !i.ok).map((i) => i.key);

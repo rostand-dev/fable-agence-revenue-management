@@ -317,6 +317,13 @@ export const GLOSSARY: GlossaryEntry[] = [
     related: ["prix-recommande", "superhote", "synchronisation"],
   },
   {
+    id: "controles-coherence", term: "Contrôles de cohérence", aka: ["Alertes de cohérence"], category: "canaux",
+    plain: "Des vérifications automatiques sur vos réservations : une fiche « Direct » qui recouvre un séjour d'une plateforme, des nuits comptées deux fois, une réservation à 0 €, ou beaucoup de fiches « Direct » créées le même jour. Ce sont des conseils : ils n'empêchent pas d'activer le logement, ils signalent ce qui peut fausser vos indicateurs.",
+    example: "Une fiche « Direct » saisie à la main sur les mêmes dates qu'un séjour Booking.com : la nuit risque d'être comptée deux fois, l'alerte vous invite à vérifier.",
+    seeIn: { label: "Écarts de réservations", href: "/logements" },
+    related: ["superhote", "reservation-directe", "synchronisation"],
+  },
+  {
     id: "synchronisation", term: "Synchronisation", aka: ["Synchro", "Écart de synchro"], category: "canaux",
     plain: "L'échange automatique de données entre deux outils. Quand deux outils ne racontent pas la même chose (par exemple une réservation que PriceLabs ne voit pas), on parle d'écart de synchro.",
     example: "SuperHote indique 18 réservations ce mois-ci, PriceLabs en voit 16 : deux écarts à vérifier. SuperHote fait foi.",
