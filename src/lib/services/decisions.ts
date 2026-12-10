@@ -391,7 +391,7 @@ export async function verify(actor: Actor, actionId: string) {
     // relecture réelle chez PriceLabs, comparée à ce qui a été écrit ; une relecture impossible n'est pas une vérification réussie
     const [prop] = await db.select().from(properties).where(and(eq(properties.id, a.propertyId), eq(properties.tenantId, actor.tenantId)));
     let back;
-    try { back = await readBackPriceLabsWrite(prop, a.execution.plan as SafePlan); }
+    try { back = await readBackPriceLabsWrite(prop, a.execution.plan as SafePlan, "write"); }
     catch (e) { throw new DecisionError(e instanceof WriteError ? e.message : "Relecture PriceLabs impossible : réessayez plus tard."); }
     if (back.mismatches.length) {
       await audit(db, actor.tenantId, agentActor("audit"), "action.verification_failed", "RevenueAction", a.id, `Vérification en échec pour « ${a.label} » : l'état relu chez PriceLabs diffère de l'action approuvée (${back.mismatches.join(" ; ")}).`, { actionType: a.type, mismatches: back.mismatches });

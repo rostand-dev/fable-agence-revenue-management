@@ -35,6 +35,9 @@ async function linkedProperty(page: Page, info: TestInfo) {
   return { id, name, key, listing };
 }
 
+test.describe("Écriture témoin, verrou ouvert : parcours complet (indicateur « vérifiée » de la page Intégrations)", () => {
+// en série : le test affirme l'indicateur « vérifiée » du compte
+test.describe.configure({ mode: "serial" });
 test("Écriture témoin, verrou ouvert : confirmation, écriture, relecture, retrait, preuve conservée et indicateur", async ({ page }, info) => {
   const errors: string[] = []; page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
@@ -47,7 +50,8 @@ test("Écriture témoin, verrou ouvert : confirmation, écriture, relecture, ret
   // verrou ouvert : plus de bandeau « désactivée », une mise en garde claire à la place
   await expect(panel.getByText("Écriture désactivée sur cet environnement")).toHaveCount(0);
   await expect(panel.getByText("Une vraie écriture, aussitôt retirée")).toBeVisible();
-  await expect(panel.getByTestId("witness-indicator")).toContainText("Écriture jamais vérifiée sur ce compte");
+  // indicateur calculé pour tout le compte, les projets tournent en parallèle sur le même compte : jamais « jamais vérifiée » affirmé avant lancement
+  await expect(panel.getByTestId("witness-indicator")).toContainText(/Écriture (jamais )?vérifiée/);
   await expectNoHorizontalOverflow(page, "écriture témoin (avant lancement)");
 
   // fenêtre de confirmation : sans la case cochée, rien ne part
@@ -101,7 +105,9 @@ test("Écriture témoin, verrou ouvert : confirmation, écriture, relecture, ret
   await expect(page.getByTestId("witness-panel").getByTestId("witness-proof").first().getByText("Vérifiée : écrite, relue, retirée")).toBeVisible();
   await page.goto("/integrations");
   const card = page.locator("article.stratum", { has: page.getByRole("heading", { name: "PriceLabs" }) });
-  await expect(card.getByTestId("write-witness-indicator")).toContainText("Écriture vérifiée sur ce compte le");
+  // « vérifiée » n'est affirmé que par un seul projet (bureau) : l'indicateur est celui du compte entier, partagé par les trois projets lancés en parallèle ; les autres contrôlent seulement l'affichage
+  if (info.project.name === "bureau") await expect(card.getByTestId("write-witness-indicator")).toContainText("Écriture vérifiée sur ce compte le");
+  else await expect(card.getByTestId("write-witness-indicator")).toContainText(/Écriture (jamais )?vérifiée/);
   await expectNoHorizontalOverflow(page, "page Intégrations (écriture vérifiée)");
   await card.screenshot({ path: info.outputPath("temoin-integrations.png") });
   await info.attach("temoin-integrations", { path: info.outputPath("temoin-integrations.png"), contentType: "image/png" });
@@ -111,6 +117,7 @@ test("Écriture témoin, verrou ouvert : confirmation, écriture, relecture, ret
   await expect(page.getByText("Écriture témoin vérifiée").first()).toBeVisible();
   expect(errors).toEqual([]);
   void name;
+});
 });
 
 test("Écriture témoin : écriture refusée par PriceLabs (403), témoin en échec, jamais pris pour vérifié, aucun retrait inutile", async ({ page }, info) => {
@@ -137,7 +144,8 @@ test("Écriture témoin : écriture refusée par PriceLabs (403), témoin en éc
   await expect(proof.locator('[data-step="WRITE"]')).toContainText("Rien n'a été modifié");
   await expect(proof.locator('[data-step="READBACK"]')).toHaveAttribute("data-status", "SKIPPED");
   await expect(proof.locator('[data-step="ROLLBACK"]')).toHaveAttribute("data-status", "SKIPPED");
-  await expect(panel.getByTestId("witness-indicator")).toContainText("Écriture jamais vérifiée sur ce compte");
+  // compte entier, projets en parallèle : l'indicateur n'est pas affirmé « jamais vérifiée » ; la preuve de CE logement (witness-proof) dit qu'il est en échec
+  await expect(panel.getByTestId("witness-indicator")).toContainText(/Écriture (jamais )?vérifiée/);
   await expectNoHorizontalOverflow(page, "écriture témoin refusée par PriceLabs");
   await panel.screenshot({ path: info.outputPath("temoin-echec.png") });
   await info.attach("temoin-echec", { path: info.outputPath("temoin-echec.png"), contentType: "image/png" });

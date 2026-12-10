@@ -55,9 +55,10 @@ function reservationRows(listingId: string, today: ISODate): any[] {
 function priceItem(listing: any, today: ISODate, days = 91, mutate?: (d: any, i: number) => any): any {
   const booked = new Set<string>(), blocked = new Set<string>([addDays(today, 12), addDays(today, 13)]);
   for (const [off, nights, , status] of STAYS) if (status === "booked" && off >= 0) for (let k = 0; k < nights; k++) booked.add(addDays(today, off + k));
+  // à partir de J+80 (fenêtre de l'écriture témoin) le prix envoyé aux canaux est le prix recommandé ; avant, il s'en écarte de 2 (arrondi des canaux)
   const data = Array.from({ length: days }, (_, i) => {
     const date = addDays(today, i), price = priceOf(listing.base, listing.min, i, date), isBooked = booked.has(date), isBlocked = blocked.has(date);
-    const row = { date, price, user_price: isBooked || isBlocked ? -1 : price + 2, min_stay: [5, 6].includes(dow(date)) ? 3 : 2, booking_status: isBooked ? "Booked" : "", unbookable: isBlocked ? 1 : 0, demand_desc: isBooked || isBlocked ? "Unavailable" : i % 7 === 0 ? "High Demand" : "Normal Demand" };
+    const row = { date, price, user_price: isBooked || isBlocked ? -1 : i >= 80 ? price : price + 2,  min_stay: [5, 6].includes(dow(date)) ? 3 : 2, booking_status: isBooked ? "Booked" : "", unbookable: isBlocked ? 1 : 0, demand_desc: isBooked || isBlocked ? "Unavailable" : i % 7 === 0 ? "High Demand" : "Normal Demand" };
     return mutate ? mutate(row, i) : row;
   });
   return { id: listing.id, pms: listing.pms, currency: listing.currency, last_refreshed_at: listing.last_refreshed_at, data };

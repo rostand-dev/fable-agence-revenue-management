@@ -5,8 +5,9 @@ import { userActor, type AuditType } from "../audit/types";
 import { todayISO, type ISODate } from "../dates";
 import { euro } from "../format";
 import { checkPreconditions } from "../integrations/pricelabs-preconditions";
-import { pricelabsWriteEnabled } from "../integrations/pricelabs-write";
-import { chooseWitnessDate, completeSteps, WITNESS_REASON, WITNESS_STEP_LABEL, WITNESS_STUCK_MS, witnessBlock, witnessDates, witnessParameters, witnessPlan, witnessVerdict, type WitnessStatus, type WitnessStep } from "../integrations/pricelabs-witness";
+import { priceLabsWriterFor, pricelabsWriteEnabled } from "../integrations/pricelabs-write";
+import type { RemoteOverride } from "../integrations/pricelabs-write-port";
+import { chooseWitnessDate, completeSteps, WITNESS_REASON, WITNESS_STEP_LABEL, WITNESS_BLOCKED_ROLLBACK_HINT, WITNESS_STUCK_MS, witnessBlock, witnessDates, witnessParameters, witnessPlan, witnessVerdict, type WitnessStatus, type WitnessStep } from "../integrations/pricelabs-witness";
 import { can, denyMessage, PERMISSION_LABEL, ROLE_LABEL, type Role } from "../rbac";
 import { flagFor } from "./flags";
 import { raiseAlert } from "./execution-alerts";
@@ -107,26 +108,39 @@ async function saveSteps(id: string, steps: WitnessStep[], patch: Partial<typeof
   try { await db.update(writeWitnesses).set({ steps, updatedAt: new Date(), ...patch }).where(eq(writeWitnesses.id, id)); } catch (e) { console.error("[témoin] étape non consignée", (e as Error).message); }
 }
 
+/**
+ * Clôture la ligne du témoin : ne met à jour que s'il est encore « en cours » ou « interrompu ». Un statut terminal (vérifié, échec, refusé, retrait en échec) n'est jamais écrasé,
+ * par exemple par un témoin déclaré interrompu puis terminé par le processus d'origine, ou par un retrait relancé en parallèle. Rend la ligne mise à jour, ou null si elle était déjà terminale.
+ */
+export async function settleWitnessRow(tx: Pick<typeof db, "update">, id: string, set: Partial<typeof writeWitnesses.$inferInsert>): Promise<Witness | null> {
+  const [r] = await tx.update(writeWitnesses).set(set).where(and(eq(writeWitnesses.id, id), inArray(writeWitnesses.status, ["RUNNING", "INTERRUPTED"]))).returning();
+  return r ?? null;
+}
+
 async function runWitness(actor: Actor, p: Prop, target: Target, id: string): Promise<Witness> {
   const steps: WitnessStep[] = [];
   const meta: { date: ISODate | null; priceCents: number | null; adapter: string | null } = { date: null, priceCents: null, adapter: null };
   const push = async (s: WitnessStep, patch: Partial<typeof writeWitnesses.$inferInsert> = {}) => { steps.push(s); await saveSteps(id, steps, patch); };
-  const recheck = async () => { const again = await currentBlock(actor.tenantId, p); if (again) throw new WriteError(again); };
+  const blk: { msg: string | null } = { msg: null }; // dernier refus du coupe-circuit, du drapeau ou du verrou levé juste avant un envoi
+  const recheck = async () => { const again = await currentBlock(actor.tenantId, p); if (again) { blk.msg = again; throw new WriteError(again); } };
+  const heartbeat = () => saveSteps(id, steps); // la mise à jour de la ligne sert de battement (ne lève jamais)
   const finish = async (error: string | null = null): Promise<Witness> => {
     const done = completeSteps(steps), status = witnessVerdict(done) as WitnessStatus, now = new Date();
     const failed = done.find((s) => s.status === "FAILED");
-    const [w] = await db.transaction(async (tx) => {
-      const r = await tx.update(writeWitnesses).set({ status, steps: done, finishedAt: now, updatedAt: now, ...(status === "VERIFIED" ? { verifiedAt: now } : {}), error: status === "VERIFIED" ? null : clip(error ?? failed?.detail ?? "Écriture témoin non vérifiée.", 1000), witnessDate: meta.date, priceCents: meta.priceCents, adapter: meta.adapter }).where(eq(writeWitnesses.id, id)).returning();
-      await recordAudit(tx, { tenantId: actor.tenantId, actor: userActor(actor.id), type: AUDIT_OF[status], entity: "Property", entityId: p.id, summary: `Écriture témoin ${SUMMARY_OF[status]} (« ${p.name} »${meta.date ? `, ${meta.date}` : ""}).`, payload: auditPayload({ id, witnessDate: meta.date, priceCents: meta.priceCents, adapter: meta.adapter }, done) });
+    const w = await db.transaction(async (tx) => {
+      const r = await settleWitnessRow(tx, id, { status, steps: done, finishedAt: now, updatedAt: now, ...(status === "VERIFIED" ? { verifiedAt: now } : {}), error: status === "VERIFIED" ? null : clip(error ?? failed?.detail ?? "Écriture témoin non vérifiée.", 1000), witnessDate: meta.date, priceCents: meta.priceCents, adapter: meta.adapter });
+      if (r) await recordAudit(tx, { tenantId: actor.tenantId, actor: userActor(actor.id), type: AUDIT_OF[status], entity: "Property", entityId: p.id, summary: `Écriture témoin ${SUMMARY_OF[status]} (« ${p.name} »${meta.date ? `, ${meta.date}` : ""}).`, payload: auditPayload({ id, witnessDate: meta.date, priceCents: meta.priceCents, adapter: meta.adapter }, done) });
       return r;
     });
+    // statut déjà terminal : on rend la ligne telle qu'elle est, sans audit ni alerte
+    if (!w) return (await db.select().from(writeWitnesses).where(eq(writeWitnesses.id, id)))[0];
     if (status === "REVERT_FAILED") await raiseAlert({ tenantId: actor.tenantId, propertyId: p.id, writeId: id, kind: "ROLLBACK_FAILED", dedupeKey: `WITNESS:${id}`, title: `Écriture témoin : le prix daté du ${meta.date} n'a pas pu être retiré`, detail: `${failed?.detail ?? "Retrait impossible."} Le prix daté est égal au prix recommandé (aucun effet sur le prix publié), mais il fige la date : supprimez-le dans PriceLabs ou relancez le retrait depuis la fiche du logement.` });
     return w;
   };
 
   // 1. PRÉCONDITION : relire l'état réel (US-091). Une lecture qui échoue arrête tout : aucun appel d'écriture n'est tenté.
   let before: RemoteState;
-  try { before = await readRemoteState(target, witnessDates(todayISO())); }
+  try { before = await readRemoteState(target, witnessDates(todayISO()), undefined, "write"); }
   catch (e) {
     const m = e instanceof WriteError ? e.message : "Lecture de l'état PriceLabs impossible.";
     await push({ id: "PRECONDITION", label: WITNESS_STEP_LABEL.PRECONDITION, status: "FAILED", at: new Date().toISOString(), detail: `${m} Aucun appel d'écriture n'a été fait.` });
@@ -137,7 +151,7 @@ async function runWitness(actor: Actor, p: Prop, target: Target, id: string): Pr
     db.select({ date: calendarDays.date, state: calendarDays.state }).from(calendarDays).where(and(eq(calendarDays.propertyId, p.id), inArray(calendarDays.date, dates))),
     db.select({ night: reservationNights.night }).from(reservationNights).where(and(eq(reservationNights.propertyId, p.id), inArray(reservationNights.night, dates))),
   ]);
-  const { chosen, verdicts } = chooseWitnessDate({ today: todayISO(), local: Object.fromEntries(localRows.map((r) => [r.date, { state: r.state }])), reservedNights: nights.map((n) => n.night), remotePrices: before.prices, remoteOverrides: before.overrides, limits: { minCents: before.limits.minCents, maxCents: before.limits.maxCents } });
+  const { chosen, verdicts } = chooseWitnessDate({ today: todayISO(), local: Object.fromEntries(localRows.map((r) => [r.date, { state: r.state }])), reservedNights: nights.map((n) => n.night), remotePrices: before.prices, sentPrices: before.sentPrices, remoteOverrides: before.overrides, limits: { minCents: before.limits.minCents, maxCents: before.limits.maxCents } });
   const readAt = before.readAt;
   if (!chosen) {
     const why = verdicts.map((v) => `${v.date} : ${v.reason}`).join(" ; ");
@@ -157,7 +171,15 @@ async function runWitness(actor: Actor, p: Prop, target: Target, id: string): Pr
   const prepared: PreparedWrite = { actionId: null, witnessId: id, tenantId: actor.tenantId, propertyId: p.id, target, plan, before };
   let wrote = false, writeError: string | null = null;
   try {
-    const out = await sendPriceLabsWrite(prepared, { reason: WITNESS_REASON, recheck });
+    // juste avant l'écriture : verrous relus, puis les prix datés de la seule date choisie (un prix daté posé depuis la précondition fait refuser l'écriture : rien n'est envoyé)
+    const recheckWrite = async () => {
+      await recheck();
+      let found: RemoteOverride[];
+      try { found = await priceLabsWriterFor(target.apiKey).getOverrides(target.listingId, target.pms, chosen.date, chosen.date, "write"); }
+      catch (e) { throw new WriteError(`Prix datés du ${chosen.date} illisibles juste avant l'écriture : ${e instanceof Error ? e.message : "erreur technique"}. Rien n'est écrit.`); }
+      if (found.some((o) => o.date === chosen.date)) throw new WriteError(`Un prix daté existe désormais sur le ${chosen.date} chez PriceLabs : l'écriture témoin est refusée pour ne pas y toucher. Rien n'est écrit.`);
+    };
+    const out = await sendPriceLabsWrite(prepared, { reason: WITNESS_REASON, recheck: recheckWrite, heartbeat });
     wrote = true; meta.adapter = out.adapter;
     const apply = (await writesOfWitness(actor.tenantId, id)).find((r) => r.phase === "APPLY");
     const rc = out.receipt;
@@ -186,13 +208,15 @@ async function runWitness(actor: Actor, p: Prop, target: Target, id: string): Pr
   // 4. RETOUR ARRIÈRE : retirer le prix daté par le chemin US-093 (suppression, PriceLabs reprend son calcul), relire. Tenté dès qu'une écriture a pu partir.
   if (wrote) {
     try {
-      const rb = await rollbackPriceLabsWrite(p, actor.tenantId, id, { witness: true, recheck });
+      blk.msg = null;
+      const rb = await rollbackPriceLabsWrite(p, actor.tenantId, id, { witness: true, recheck, heartbeat });
       const rows = (await writesOfWitness(actor.tenantId, id)).filter((r) => r.phase === "ROLLBACK");
       const receipts = rows.map((r) => r.receipt as Record<string, any> | null).filter((r): r is Record<string, any> => !!r).map((r) => ({ method: r.method, endpoint: r.endpoint, status: r.status, sentAt: r.sentAt, requestHash: r.requestHash }));
       await push({ id: "ROLLBACK", label: WITNESS_STEP_LABEL.ROLLBACK, status: "OK", at: receipts.at(-1)?.sentAt ?? rb.after.readAt, detail: rb.noop ? `Relu à ${hhmm(rb.after.readAt)} : aucun prix daté sur le ${chosen.date}, rien à retirer.` : `${receipts.map((r) => `${r.method} ${r.endpoint} → ${r.status}`).join(" ; ")} : prix daté du ${chosen.date} supprimé ; relu à ${hhmm(rb.after.readAt)} : plus aucun prix daté, PriceLabs a repris son calcul.`, receipt: receipts, beforeHash: rows[0]?.stateBeforeHash ?? null, afterHash: rows.at(-1)?.stateAfterHash ?? null, writeIds: rows.map((r) => r.id) });
     } catch (e) {
-      const m = e instanceof WriteError ? e.message : "Erreur technique pendant le retrait du prix daté.";
+      let m = e instanceof WriteError ? e.message : "Erreur technique pendant le retrait du prix daté.";
       if (!(e instanceof WriteError)) console.error("[témoin] retrait", e instanceof Error ? e.message : e);
+      if (blk.msg && e instanceof WriteError && e.message.includes(blk.msg)) m = `${m} ${WITNESS_BLOCKED_ROLLBACK_HINT}`; // retrait bloqué par le coupe-circuit ou le verrou : dire quoi faire
       await push({ id: "ROLLBACK", label: WITNESS_STEP_LABEL.ROLLBACK, status: "FAILED", at: new Date().toISOString(), detail: m, writeIds: e instanceof WriteError && e.writeId ? [e.writeId] : undefined });
     }
   }

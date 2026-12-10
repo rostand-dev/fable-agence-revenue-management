@@ -42,8 +42,8 @@ export interface PriceLabsWritePort {
   restoreOverrides(id: string, pms: string, previous: RemoteOverride[]): Promise<WriteReceipt>;
   /** Supprime les dérogations des dates données : PriceLabs reprend son calcul (`DELETE /v1/listings/{id}/overrides`). */
   deleteOverrides(id: string, pms: string, dates: ISODate[]): Promise<WriteReceipt>;
-  /** Dérogations en vigueur sur [from, to] (`GET /v1/listings/{id}/overrides`). */
-  getOverrides(id: string, pms: string, from: ISODate, to: ISODate): Promise<RemoteOverride[]>;
+  /** Dérogations en vigueur sur [from, to] (`GET /v1/listings/{id}/overrides`). `priority` : file du plafond d'appels (défaut « read », lecture de fond). */
+  getOverrides(id: string, pms: string, from: ISODate, to: ISODate, priority?: "write" | "read"): Promise<RemoteOverride[]>;
 }
 
 export type PriceLabsWriterFactory = (apiKey: string) => PriceLabsWritePort;

@@ -23,6 +23,13 @@ export function reportRequestError(err: unknown, request: { path: string; method
   log.error("erreur serveur", { requestId: isServerRequestId(id) ? id : undefined, clientRequestId: clientId, method: request.method, path: request.path.split("?")[0], routeType: context.routeType, routePath: context.routePath, err });
 }
 
+/**
+ * NS_BACKGROUND_DISABLED : « 1 » coupe toute la planification interne de CETTE instance (tâches lancées depuis l'écran, planificateur, surveillance d'exécution et de dérive,
+ * conservation des données, registre LLM, surveillance d'exploitation). Les migrations et le nettoyage des battements restent faits. Absente, vide ou autre valeur : tout tourne.
+ * Sert à une seconde instance sur une base partagée (E2E, playwright.config.ts) : une seule instance fait le travail de fond.
+ */
+export const backgroundDisabled = (env: string | undefined = process.env.NS_BACKGROUND_DISABLED): boolean => (env ?? "").trim() === "1";
+
 /** Démarrage du serveur : migrations, puis planification interne — lectures et revues de chaque logement à son rythme. */
 export async function start() {
   // US-034 : avant tout autre journal, pour qu'aucune donnée personnelle (e-mail, téléphone, IBAN, carte, secret) n'atteigne les logs du serveur
@@ -35,6 +42,7 @@ export async function start() {
   try { await closeInterruptedRuns(bootedAt); } catch (e) { console.error("[démarrage] battements non nettoyés", e); }
   // Preview uniquement (DEMO_ACCOUNT_ENABLED + domaine autorisé) ; un échec ne doit jamais empêcher le démarrage.
   try { await ensureDemoAccount(); } catch (e) { console.error("[compte démo] échec", e); }
+  if (backgroundDisabled()) { log.info("travail de fond désactivé sur cette instance (NS_BACKGROUND_DISABLED=1)"); return; }
   // tâches en arrière-plan lancées depuis l'écran : reprise de celles qu'un arrêt du serveur a interrompues, puis entretien régulier
   startJobs();
   // US-120 : chaque passage de chaque tâche planifiée laisse un battement (début, fin, durée, résultat, erreur) lu par /api/health, l'écran de santé et les alertes d'exploitation

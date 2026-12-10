@@ -19,6 +19,9 @@ export const WITNESS_STUCK_MS = 8 * 60_000;
 /** Motif transmis à PriceLabs avec le prix daté : on y reconnaît l'écriture témoin. */
 export const WITNESS_REASON = "NuitSignal : écriture témoin (prix égal au prix recommandé)";
 
+/** Consigne ajoutée à l'alerte quand le retrait est bloqué par le coupe-circuit, le drapeau ou le verrou d'environnement (le prix daté reste en place). */
+export const WITNESS_BLOCKED_ROLLBACK_HINT = "Rétablir l'écriture (lever le coupe-circuit / rouvrir le verrou) puis relancer le retrait, ou supprimer le prix daté directement dans PriceLabs.";
+
 export const witnessDates = (today: ISODate): ISODate[] => Array.from({ length: WITNESS_TO_DAYS - WITNESS_FROM_DAYS + 1 }, (_, i) => addDays(today, WITNESS_FROM_DAYS + i));
 
 export type WitnessLocalDay = { state: string };
@@ -29,6 +32,7 @@ export type DateVerdict = { date: ISODate; eligible: boolean; /** Pourquoi la da
  * - connue du calendrier local ET libre (ni réservée, ni bloquée), et sans nuit de réservation ;
  * - présente dans la grille relue chez PriceLabs avec un prix recommandé positif ;
  * - sans aucun prix daté en vigueur chez PriceLabs (on ne touche jamais à un prix posé par quelqu'un) ;
+ * - dont le prix envoyé aux canaux (`user_price`), s'il est connu, est égal au prix recommandé (sinon un prix daté changerait le prix publié : « aucun effet sur le prix publié ») ;
  * - dont le prix reste entre le minimum et le maximum de l'annonce quand ils sont connus (sinon l'écriture serait refusée par la précondition).
  * Rend aussi le verdict de chaque date : l'écran dit pourquoi aucune n'a été retenue.
  */
@@ -38,6 +42,8 @@ export function chooseWitnessDate(i: {
   /** Dates qui portent une nuit de réservation (réservée ou bloquée) dans le calendrier local */
   reservedNights: Iterable<string>;
   remotePrices: Record<string, number | null | undefined>;
+  /** Prix envoyé aux canaux par date (`user_price`) ; absent ou null = inconnu (la date n'est alors pas écartée pour ce motif). */
+  sentPrices?: Record<string, number | null | undefined>;
   remoteOverrides: Pick<RemoteOverride, "date">[];
   limits: { minCents: number | null; maxCents: number | null };
 }): { chosen: { date: ISODate; priceCents: number } | null; verdicts: DateVerdict[] } {
@@ -53,6 +59,7 @@ export function chooseWitnessDate(i: {
     else if (typeof price !== "number") reason = "date absente de la grille relue chez PriceLabs ou prix inconnu";
     else if (!(price > 0) || !Number.isInteger(price)) reason = "prix recommandé inexploitable";
     else if (overridden.has(date)) reason = "un prix daté existe déjà chez PriceLabs";
+    else if (typeof i.sentPrices?.[date] === "number" && i.sentPrices[date] !== price) reason = "le prix envoyé aux canaux diffère du prix recommandé : un prix daté changerait le prix publié";
     else if (i.limits.minCents !== null && price < i.limits.minCents) reason = "le prix recommandé est sous le prix minimum de l'annonce";
     else if (i.limits.maxCents !== null && price > i.limits.maxCents) reason = "le prix recommandé dépasse le prix maximum de l'annonce";
     verdicts.push({ date, eligible: reason === null, reason });

@@ -64,7 +64,7 @@ export class FakePriceLabsWriter implements PriceLabsWritePort {
     for (const d of dates) this.of(id).delete(d);
     return this.receipt("DELETE", `/listings/${id}/overrides`, { pms, dates }, { listingId: id, dates });
   }
-  async getOverrides(id: string, pms: string, from: ISODate, to: ISODate): Promise<RemoteOverride[]> {
+  async getOverrides(id: string, pms: string, from: ISODate, to: ISODate, _priority?: "write" | "read"): Promise<RemoteOverride[]> {
     this.gate("getOverrides", [id, pms, from, to], false);
     if (this.brokenOverrideRead) throw new Error("Réponse PriceLabs inattendue : liste des dérogations absente.");
     return [...this.of(id).values()].map(mapOverride).filter((o): o is RemoteOverride => !!o && o.date >= from && o.date <= to).sort((a, b) => a.date.localeCompare(b.date));

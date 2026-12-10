@@ -31,6 +31,8 @@ export type RemoteState = {
   currency: string | null;
   limits: { minCents: number | null; baseCents: number | null; maxCents: number | null };
   prices: Record<string, number | null>;
+  /** Prix envoyé aux canaux (`user_price`) par date, null = inconnu : sert à vérifier qu'un prix daté égal au prix recommandé ne change rien au prix publié. */
+  sentPrices?: Record<string, number | null>;
   overrides: RemoteOverride[];
 };
 type Prop = typeof properties.$inferSelect;
@@ -54,19 +56,21 @@ const maxOf = (ds: string[]) => ds.reduce((a, b) => (b > a ? b : a));
  * Relit l'annonce chez PriceLabs : limites, grille et prix datés sur `dates`. Échoue fermé : une lecture impossible ou illisible lève une erreur,
  * elle n'est jamais prise pour « rien à signaler ».
  */
-export async function readRemoteState(t: Target, dates: string[], writer: PriceLabsWritePort = priceLabsWriterFor(t.apiKey)): Promise<RemoteState> {
+export async function readRemoteState(t: Target, dates: string[], writer: PriceLabsWritePort = priceLabsWriterFor(t.apiKey), priority: "write" | "read" = "read"): Promise<RemoteState> {
   try {
-    const reader = priceLabsFor(t.apiKey, { priority: "write" }); // relire l'état autour d'une écriture passe avant les lectures de fond dans la file du plafond d'appels (US-124)
+    // « write » : relire l'état autour d'une écriture (préparation, envoi, retour arrière, témoin, vérification demandée) passe avant les lectures de fond dans la file du plafond d'appels (US-124) ;
+    // la surveillance de dérive reste en « read »
+    const reader = priceLabsFor(t.apiKey, { priority });
     const listing = (await reader.listListings()).find((l) => l.id === t.listingId && l.pms === t.pms);
     if (!listing) throw new WriteError("L'annonce rattachée n'existe plus sur le compte PriceLabs : écriture impossible.");
-    let prices: Record<string, number | null> = {}, overrides: RemoteOverride[] = [];
+    let prices: Record<string, number | null> = {}, sentPrices: Record<string, number | null> = {}, overrides: RemoteOverride[] = [];
     if (dates.length) {
       const from = minOf(dates) as ISODate, to = maxOf(dates) as ISODate;
       const item = await reader.getPrices(t.listingId, t.pms, from, to);
-      for (const d of mapPrices(item)) if (d.date >= from && d.date <= to) prices[d.date] = d.priceCents;
-      overrides = await writer.getOverrides(t.listingId, t.pms, from, to);
+      for (const d of mapPrices(item)) if (d.date >= from && d.date <= to) { prices[d.date] = d.priceCents; sentPrices[d.date] = d.sentPriceCents; }
+      overrides = await writer.getOverrides(t.listingId, t.pms, from, to, priority);
     }
-    return { readAt: new Date().toISOString(), pushEnabled: listing.pushEnabled, currency: listing.currency, limits: { minCents: listing.minCents, baseCents: listing.baseCents, maxCents: listing.maxCents }, prices, overrides };
+    return { readAt: new Date().toISOString(), pushEnabled: listing.pushEnabled, currency: listing.currency, limits: { minCents: listing.minCents, baseCents: listing.baseCents, maxCents: listing.maxCents }, prices, sentPrices, overrides };
   } catch (e) {
     throw new WriteError(`Lecture de l'état PriceLabs impossible : ${msg(e)}`);
   }
@@ -103,7 +107,7 @@ export async function preparePriceLabsWrite(p: Prop, a: { id: string; tenantId: 
   if (already) throw new WriteError("Une écriture PriceLabs a déjà été engagée pour cette action : aucun second envoi. Consultez son reçu ou le journal d'écriture.", "IDEMPOTENT");
   const dates: string[] = Array.isArray(a.parameters?.dates) ? a.parameters.dates : [];
   const needsDates = a.type === "PRICE_OVERRIDE" || a.type === "RULE_EXCLUSION";
-  const before = await readRemoteState(target, needsDates ? dates : []);
+  const before = await readRemoteState(target, needsDates ? dates : [], undefined, "write");
   // la grille n'est lue que pour calculer un prix en % du prix courant ; les types à prix fixe n'en dépendent pas
   const needsGrid = needsDates && typeof a.parameters?.changePct === "number" && !(a.type === "RULE_EXCLUSION" || a.parameters?.restoresFloor);
   const state = needsGrid ? before : { ...before, prices: {} };
@@ -211,7 +215,7 @@ export async function sendPriceLabsWrite(w: PreparedWrite, opts: { /** Motif tra
   await opts.heartbeat?.(); // l'écriture est partie : l'exécution est vivante, la relecture qui suit repart d'un délai neuf
 
   let after: RemoteState;
-  try { after = await readRemoteState(w.target, dates, writer); }
+  try { after = await readRemoteState(w.target, dates, writer, "write"); }
   catch (e) { return fail(`Écriture envoyée mais non confirmée : ${msg(e)} Vérifiez dans PriceLabs.`, "CONFIRM", "SENT"); }
   await opts.heartbeat?.();
   const afterSnap = snapshotWithHash(after, dates);
@@ -229,9 +233,9 @@ export async function sendPriceLabsWrite(w: PreparedWrite, opts: { /** Motif tra
  * Temps 3. Relit l'état réel et le compare à l'écriture enregistrée dans l'action (`execution.plan`). Renvoie les écarts ; liste vide = conforme.
  * Lève `WriteError` si la relecture est impossible : une vérification qui ne peut pas lire n'est pas une vérification réussie.
  */
-export async function readBackPriceLabsWrite(p: Prop, plan: SafePlan): Promise<{ mismatches: string[]; state: StateSummary }> {
+export async function readBackPriceLabsWrite(p: Prop, plan: SafePlan, priority: "write" | "read" = "read"): Promise<{ mismatches: string[]; state: StateSummary }> {
   const t = targetOf(p), dates = planDates(plan);
-  const state = await readRemoteState(t, dates);
+  const state = await readRemoteState(t, dates, undefined, priority);
   return { mismatches: mismatches(plan, state), state: summaryOf(state, dates) };
 }
 
@@ -274,7 +278,7 @@ export async function rollbackContext(tenantId: string, actionId: string, witnes
  * Retour arrière d'une écriture PriceLabs. `recheck` est rappelée juste avant chaque envoi (coupe-circuit, drapeau, verrou).
  * Lève `WriteError` avec un message lisible ; ne change jamais l'état de l'action (c'est `rollback()` qui le fait, après succès).
  */
-export async function rollbackPriceLabsWrite(p: Prop, tenantId: string, actionId: string, opts: { recheck?: () => Promise<void>; /** `actionId` désigne alors une écriture témoin : même retour arrière, journal rattaché au témoin */ witness?: boolean } = {}): Promise<RollbackOutcome> {
+export async function rollbackPriceLabsWrite(p: Prop, tenantId: string, actionId: string, opts: { recheck?: () => Promise<void>; /** Battement de cœur (témoin) : appelé avant chaque envoi et après la relecture ; ne lève jamais. */ heartbeat?: () => Promise<void>; /** `actionId` désigne alors une écriture témoin : même retour arrière, journal rattaché au témoin */ witness?: boolean } = {}): Promise<RollbackOutcome> {
   const target = targetOf(p);
   const { apply, rollbacks } = await rollbackContext(tenantId, actionId, opts.witness);
   if (!apply || !apply.stateBefore) throw new WriteError("Aucun instantané d'avant n'est consigné pour cette action : retour arrière automatique impossible, remettez les valeurs à la main dans PriceLabs.");
@@ -284,7 +288,7 @@ export async function rollbackPriceLabsWrite(p: Prop, tenantId: string, actionId
   const sb = apply.stateBefore as { limits: { minCents: number | null; baseCents: number | null; maxCents: number | null }; overrides?: Record<string, any>[] };
   const writer = priceLabsWriterFor(target.apiKey);
   const dates = plan.kind === "OVERRIDES" ? (plan.items ?? []).map((i) => i.date) : [];
-  const now = await readRemoteState(target, dates, writer);
+  const now = await readRemoteState(target, dates, writer, "write");
 
   // 1) ce qu'il faut remettre, et ce qui est déjà conforme
   type Step = { kind: "LISTING_LIMITS" | "OVERRIDES_RESTORE" | "OVERRIDES_DELETE"; run: () => Promise<WriteReceipt>; payload: unknown };
@@ -330,6 +334,7 @@ export async function rollbackPriceLabsWrite(p: Prop, tenantId: string, actionId
     let rc: WriteReceipt;
     try {
       await opts.recheck?.();
+      await opts.heartbeat?.();
       rc = await st.run();
     } catch (e) {
       const ambiguousErr = !(e instanceof WriteError) && !certainFailure(e);
@@ -339,11 +344,12 @@ export async function rollbackPriceLabsWrite(p: Prop, tenantId: string, actionId
     }
     await upd({ status: "SENT", receipt: rc });
     receipts.push(rc);
+    await opts.heartbeat?.();
   }
 
   // 3) relecture : l'état doit être revenu à celui d'avant
   let after: RemoteState;
-  try { after = await readRemoteState(target, dates, writer); }
+  try { after = await readRemoteState(target, dates, writer, "write"); }
   catch (e) { throw new WriteError(`Retour arrière envoyé mais non confirmé : ${msg(e)} Vérifiez dans PriceLabs. Valeurs d'avant : ${manualRestoreText(apply)}.`, "CONFIRM", true, writeIds[0] ?? null); }
   const bad: string[] = [];
   if (plan.kind === "LISTING_LIMITS") { for (const k of ["minCents", "baseCents", "maxCents"] as const) if (plan.limits?.[k] !== undefined && sb.limits?.[k] !== null && after.limits[k] !== sb.limits?.[k]) bad.push(`${limitLabel(k)} relu ${eurs(after.limits[k])} au lieu de ${eurs(sb.limits?.[k])}`); }

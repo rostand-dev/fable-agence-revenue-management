@@ -41,7 +41,8 @@ test("Écriture témoin, verrou fermé : « Écriture désactivée sur cet envir
   await expect(panel.getByText("Écriture désactivée sur cet environnement").first()).toBeVisible();
   await expect(panel.getByTestId("witness-block")).toContainText("PRICELABS_WRITE_ENABLED");
   await expect(panel.getByTestId("witness-open")).toBeDisabled();
-  await expect(panel.getByTestId("witness-indicator")).toContainText("Écriture jamais vérifiée sur ce compte");
+  // l'indicateur vaut pour tout le compte et les projets tournent en parallèle sur le même compte : « jamais vérifiée » ou « vérifiée » selon le moment, jamais affirmé ici
+  await expect(panel.getByTestId("witness-indicator")).toContainText(/Écriture (jamais )?vérifiée/);
   await expect(panel.getByText("Aucune écriture témoin n'a encore été lancée")).toBeVisible();
   // aucune fenêtre de confirmation ne peut s'ouvrir
   await expect(page.getByTestId("witness-dialog")).toHaveCount(0);

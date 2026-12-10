@@ -6,13 +6,13 @@ import { addDays } from "../dates";
 import { usePriceLabsAdapter } from "../integrations/pricelabs";
 import { FakePriceLabs } from "../integrations/pricelabs-fake";
 import { buildScenario, FAKE_LISTING_ID } from "../integrations/pricelabs-scenarios";
-import { witnessDates } from "../integrations/pricelabs-witness";
+import { WITNESS_BLOCKED_ROLLBACK_HINT, witnessDates } from "../integrations/pricelabs-witness";
 import { usePriceLabsWriter } from "../integrations/pricelabs-write";
 import { FakePriceLabsWriter } from "../integrations/pricelabs-write-fake";
 import { loadProviderFacts } from "./capabilities";
 import { connectPriceLabs, selectListing } from "./pricelabs-sync";
 import { preparePriceLabsWrite, sendPriceLabsWrite, WriteError, writesOfWitness } from "./pricelabs-write";
-import { latestVerifiedWitness, retryWitnessRollback, startWitness, witnessesOf, witnessView, WitnessError } from "./pricelabs-witness";
+import { latestVerifiedWitness, retryWitnessRollback, settleWitnessRow, startWitness, witnessesOf, witnessView, WitnessError } from "./pricelabs-witness";
 import { setFlag } from "./flags";
 
 // Écriture témoin : de bout en bout sur une base réelle, avec les faux adaptateurs (aucun réseau). Le verrou d'environnement est posé par chaque test qui en a besoin.
@@ -101,6 +101,16 @@ describe("écriture témoin : parcours complet", () => {
     expect(writer.overrides.get(FAKE_LISTING_ID)?.get(WIN[1])).toMatchObject({ price: "150" });
   });
 
+  it("écarte une date dont le prix envoyé aux canaux diffère du prix recommandé (« aucun effet sur le prix publié »)", async () => {
+    openGate();
+    const { t, prop, read } = await setup("sentPrice");
+    const row = (read.scenario.prices[FAKE_LISTING_ID] as any).data.find((d: any) => d.date === WIN[0]);
+    row.user_price = Number(row.price) + 7;
+    const w = await startWitness(t.actor, prop.id, { confirmed: true });
+    expect(w.status).toBe("VERIFIED");
+    expect(w.witnessDate).toBe(WIN[1]);
+  });
+
   it("aucune date convenable : refus, rien n'est écrit, trace au journal", async () => {
     openGate();
     const { t, prop, writer } = await setup("nodate");
@@ -151,6 +161,24 @@ describe("écriture témoin : garde-fous (mêmes conditions que les vraies écri
     expect(w.status).toBe("FAILED");
     expect(writeCalls(writer)).toEqual([]);
     expect((w.steps[1] as any).detail).toContain("Coupe-circuit actif");
+    expect((await rowsOf(t.tenantId)).map((r) => r.status)).toEqual(["FAILED"]);
+  });
+
+  it("un prix daté apparu sur la date choisie juste avant l'écriture : refusé, rien n'est envoyé, relecture limitée à cette seule date", async () => {
+    openGate();
+    const { t, prop, writer } = await setup("overrideRace");
+    const real = writer.getOverrides.bind(writer);
+    let injected = false;
+    writer.getOverrides = async (id, pms, from, to, pr) => {
+      if (from === to && !injected) { injected = true; writer.overrides.set(id, new Map([[from, { date: from, price: "321", price_type: "fixed" }]])); }
+      return real(id, pms, from, to, pr);
+    };
+    const w = await startWitness(t.actor, prop.id, { confirmed: true });
+    expect(w.status).toBe("FAILED");
+    expect(injected).toBe(true);
+    expect(writeCalls(writer)).toEqual([]);
+    expect((w.steps[1] as any).detail).toContain("Un prix daté existe désormais");
+    expect(writer.overrides.get(FAKE_LISTING_ID)?.get(w.witnessDate!)).toMatchObject({ price: "321" }); // celui de quelqu'un d'autre n'est pas touché
     expect((await rowsOf(t.tenantId)).map((r) => r.status)).toEqual(["FAILED"]);
   });
 
@@ -233,7 +261,8 @@ describe("écriture témoin : échecs, un seul à la fois, isolation", () => {
     const { t, prop, writer } = await setup("noconf");
     const real = writer.getOverrides.bind(writer);
     let reads = 0;
-    writer.getOverrides = async (...a) => { reads++; if (reads === 2) writer.brokenOverrideRead = true; try { return await real(...a); } finally { if (reads === 2) writer.brokenOverrideRead = false; } };
+    // lectures des prix datés : 1 précondition, 2 juste avant l'écriture, 3 relecture après l'écriture (celle qui devient illisible)
+    writer.getOverrides = async (...a) => { reads++; if (reads === 3) writer.brokenOverrideRead = true; try { return await real(...a); } finally { if (reads === 3) writer.brokenOverrideRead = false; } };
     const w = await startWitness(t.actor, prop.id, { confirmed: true });
     expect(w.status).toBe("FAILED");
     expect(w.steps.map((s: any) => s.status)).toEqual(["OK", "OK", "FAILED", "OK"]);
@@ -264,6 +293,37 @@ describe("écriture témoin : échecs, un seul à la fois, isolation", () => {
     expect([...(writer.overrides.get(FAKE_LISTING_ID)?.values() ?? [])]).toEqual([]);
     expect((await db.select().from(schema.executionAlerts).where(eq(schema.executionAlerts.tenantId, t.tenantId)))[0].status).toBe("RESOLVED");
     expect((await latestVerifiedWitness(t.tenantId))?.id).toBe(w.id);
+  });
+
+  it("retrait bloqué par le coupe-circuit : REVERT_FAILED, et l'alerte dit quoi faire", async () => {
+    openGate();
+    const { t, prop, writer } = await setup("blockedRollback");
+    const real = writer.setPriceOverrides.bind(writer);
+    writer.setPriceOverrides = async (...a) => { const r = await real(...a); await db.insert(integrations).values({ id: newId("int"), tenantId: t.tenantId, provider: "pricelabs", status: "NOT_CONNECTED", capabilities: {}, killSwitch: true }).onConflictDoNothing(); return r; };
+    const w = await startWitness(t.actor, prop.id, { confirmed: true });
+    expect(w.status).toBe("REVERT_FAILED");
+    expect((w.steps[3] as any).detail).toContain("Coupe-circuit actif");
+    expect((w.steps[3] as any).detail).toContain(WITNESS_BLOCKED_ROLLBACK_HINT);
+    const [alert] = await db.select().from(schema.executionAlerts).where(eq(schema.executionAlerts.tenantId, t.tenantId));
+    expect(alert.detail).toContain("Rétablir l'écriture (lever le coupe-circuit / rouvrir le verrou) puis relancer le retrait, ou supprimer le prix daté directement dans PriceLabs");
+    expect(writer.overrides.get(FAKE_LISTING_ID)?.get(w.witnessDate!)).toBeTruthy(); // le prix daté est resté
+  });
+
+  it("la clôture ne met à jour qu'un témoin « en cours » ou « interrompu » : un statut terminal n'est jamais écrasé", async () => {
+    const t = await makeTenant("settle"), propId = await makeProperty(t.tenantId, "Logement settle");
+    const mk = async (status: any) => { const id = newId("wit"); await db.insert(writeWitnesses).values({ id, tenantId: t.tenantId, propertyId: propId, status, listingId: FAKE_LISTING_ID, startedBy: t.actor.id }); return id; };
+    const done = new Date();
+    for (const terminal of ["VERIFIED", "REVERT_FAILED", "FAILED", "REFUSED"]) {
+      const id = await mk(terminal);
+      expect(await settleWitnessRow(db, id, { status: "FAILED", error: "écrasé", finishedAt: done })).toBeNull();
+      const [row] = await db.select().from(writeWitnesses).where(eq(writeWitnesses.id, id));
+      expect(row.status).toBe(terminal);
+      expect(row.error).toBeNull();
+    }
+    for (const open of ["RUNNING", "INTERRUPTED"]) {
+      const id = await mk(open);
+      expect(await settleWitnessRow(db, id, { status: "VERIFIED", finishedAt: done })).toMatchObject({ id, status: "VERIFIED" });
+    }
   });
 
   it("un seul témoin à la fois par logement : un second est refusé tant que le premier est en cours ; un témoin oublié est libéré", async () => {

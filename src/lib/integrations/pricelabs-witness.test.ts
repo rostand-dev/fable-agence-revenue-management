@@ -40,6 +40,17 @@ describe("écriture témoin : choix de la date", () => {
     expect(r.chosen?.date).toBe(dates[4]);
     expect(r.verdicts.slice(0, 4).every((v) => !v.eligible)).toBe(true);
   });
+  it("écarte une date dont le prix envoyé aux canaux est connu et différent du prix recommandé ; inconnu ou égal, elle reste possible", () => {
+    const rec = prices();
+    const sentPrices: Record<string, number | null | undefined> = { ...rec };
+    sentPrices[dates[0]] = (rec[dates[0]] as number) + 500; // envoyé ≠ recommandé : un prix daté changerait le prix publié
+    sentPrices[dates[1]] = null; // inconnu : pas écartée pour ce motif
+    const r = chooseWitnessDate({ ...base, sentPrices });
+    expect(r.verdicts[0]).toMatchObject({ eligible: false, reason: expect.stringContaining("prix publié") });
+    expect(r.chosen?.date).toBe(dates[1]);
+    expect(chooseWitnessDate({ ...base, sentPrices: Object.fromEntries(dates.map((d) => [d, (rec[d] as number) + 100])) }).chosen).toBeNull();
+    expect(chooseWitnessDate({ ...base, sentPrices: rec }).chosen?.date).toBe(dates[0]);
+  });
   it("écarte un prix recommandé hors des limites de l'annonce (la précondition refuserait l'écriture)", () => {
     expect(chooseWitnessDate({ ...base, limits: { minCents: 13000, maxCents: null } }).chosen).toBeNull();
     expect(chooseWitnessDate({ ...base, limits: { minCents: null, maxCents: 12000 } }).chosen).toBeNull();

@@ -14,6 +14,7 @@ import { SANS_360 } from "./e2e/couverture";
  * - ANTHROPIC_API_BASE : adresse du faux serveur de modèle (ex. http://127.0.0.1:4011). Si elle pointe vers cette machine, le faux serveur (scripts/fake-llm-server.ts)
  *   est lancé avant l'application, qui le lit comme elle lirait Anthropic (avec la clé factice DEMO_ACCOUNT_LLM_KEY, enregistrée comme clé du propriétaire du compte de démo). Absente : les agents restent en repli déterministe.
  *   Le même faux serveur sert OpenAI (OPENAI_API_BASE), Mistral (MISTRAL_API_BASE, sous /mistral) et Agnes AI (AGNES_API_BASE, sous /agnes).
+ * - NS_BACKGROUND_DISABLED=1 est posée à la seconde instance (planificateur, surveillance, conservation, tâches de fond coupés : la base est partagée avec la première, qui seule fait ce travail).
  * - PRICELABS_API_BASE : adresse du faux serveur PriceLabs (ex. http://127.0.0.1:4010/v1). Si elle pointe vers cette machine, le faux serveur
  *   (scripts/fake-pricelabs-server.ts) est lancé avant l'application, qui le lit comme elle lirait PriceLabs. Absente : les tests PriceLabs sont ignorés.
  * - E2E_WRITE_OPEN_PORT : port de la SECONDE instance de l'application (défaut 3001), lancée avec PRICELABS_WRITE_ENABLED=true et lue par e2e/temoin-ecriture-ouvert.spec.ts (écriture témoin
@@ -101,7 +102,7 @@ export default defineConfig({
       // Elle ne sert qu'à l'écriture témoin ; le faux serveur ne parle à aucun vrai compte.
       ...(writeOpenUrl ? [
         { command: "npx tsx scripts/fake-pricelabs-server.ts", url: `${writeOpenFakeOrigin}/__health`, env: { FAKE_PRICELABS_PORT: writeOpenFakePort }, reuseExistingServer: !process.env.CI, timeout: 60_000 },
-        { command: `npm run start -- -p ${writeOpenPort}`, url: `${writeOpenUrl}/api/health`, env: { PRICELABS_WRITE_ENABLED: "true", PRICELABS_API_BASE: `${writeOpenFakeOrigin}/v1` }, reuseExistingServer: !process.env.CI, timeout: 120_000 },
+        { command: `npm run start -- -p ${writeOpenPort}`, url: `${writeOpenUrl}/api/health`, env: { PRICELABS_WRITE_ENABLED: "true", NS_BACKGROUND_DISABLED: "1", PRICELABS_API_BASE: `${writeOpenFakeOrigin}/v1` }, reuseExistingServer: !process.env.CI, timeout: 120_000 },
       ] : []),
     ],
 });
