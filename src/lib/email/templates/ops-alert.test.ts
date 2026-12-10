@@ -24,4 +24,12 @@ describe("e-mail d'alerte d'exploitation", () => {
     expect(m.html).not.toContain("<b>x</b>"); expect(m.html).toContain("&lt;b&gt;x&lt;/b&gt;"); expect(m.html).toContain("a &amp; b");
     expect(m.html).not.toContain("parametres/sante");
   });
+  it("ajoute le lien vers la procédure quand il est connu, échappé, en HTML et en texte", () => {
+    const u = "https://github.com/rostand-dev/fable-agence-revenue-management/blob/main/docs/runbooks/tache-planifiee-en-retard.md";
+    const m = opsAlertEmail({ ...base, runbookUrl: u });
+    expect(m.html).toContain(`href="${u}"`);
+    expect(m.text).toContain(`Procédure à suivre : ${u}`);
+    expect(opsAlertEmail({ ...base, runbookUrl: 'https://x/?a=1&b="2"' }).html).toContain("a=1&amp;b=&quot;2&quot;");
+    expect(opsAlertEmail(base).html).not.toContain("Procédure à suivre");
+  });
 });

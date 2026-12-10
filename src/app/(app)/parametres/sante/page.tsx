@@ -11,6 +11,7 @@ import { measuredAvailability } from "@/lib/observability/heartbeat";
 import { migrationsStatus } from "@/lib/observability/health";
 import { fmtSpan, LATE_AFTER_CADENCES, SLO_TARGET, SLOT_MS, MIN_SLOTS, type JobHealth, type JobState } from "@/lib/observability/jobs";
 import { OPS_MAIL, OPS_THRESHOLDS, overallLevel } from "@/lib/observability/ops-rules";
+import { opsAlertRunbook, runbookUrl } from "@/lib/observability/runbooks";
 import { collectSnapshot } from "@/lib/observability/snapshot";
 import { listPlatformAlerts, type PlatformAlert } from "@/lib/services/platform-alerts";
 
@@ -36,6 +37,7 @@ function AlertCard({ a, resolved }: { a: PlatformAlert; resolved?: boolean }) {
       </header>
       <div className="stratum-body stack">
         <p style={{ margin: 0, overflowWrap: "anywhere" }}>{a.detail}</p>
+        {!resolved && <p style={{ margin: 0 }}><a href={runbookUrl(opsAlertRunbook(a))} target="_blank" rel="noopener noreferrer" data-testid="runbook-lien" className="btn btn-ghost btn-sm">Procédure à suivre (nouvel onglet)</a></p>}
         <p className="muted" style={{ margin: 0 }}>Ouverte le {fmtDateTime(a.openedAt)}.{resolved && a.resolvedAt ? ` Résolue le ${fmtDateTime(a.resolvedAt)} : ${a.resolution ?? ""}` : ` ${mail}.`}</p>
       </div>
     </article>

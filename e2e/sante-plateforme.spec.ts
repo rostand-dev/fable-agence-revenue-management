@@ -85,12 +85,18 @@ test("Exploitant : une alerte ouverte s'affiche avec son motif et son état d'en
     await expect(ouverte).toContainText("Aucun passage réussi depuis 40 min");
     await expect(ouverte).toContainText("Aucun e-mail envoyé");
     await expect(page.getByTestId("sante-niveau")).toHaveAttribute("data-level", "critical");
+    // US-122 : lien vers la procédure (alerte de type JOB_LATE : runbook des tâches en retard), ouvert dans un nouvel onglet ; aucun lien sur une alerte résolue
+    const lien = ouverte.getByTestId("runbook-lien");
+    await expect(lien).toHaveAttribute("href", "https://github.com/rostand-dev/fable-agence-revenue-management/blob/main/docs/runbooks/tache-planifiee-en-retard.md");
+    await expect(lien).toHaveAttribute("target", "_blank");
+    await expect(lien).toHaveAttribute("rel", /noopener/);
     // la résolue n'est que dans le repli
     const resolues = page.getByTestId("alertes-resolues");
     await expect(page.locator(`[data-key="${doneKey}"]`)).toBeHidden();
     await resolues.locator("summary").click();
     await expect(page.locator(`[data-key="${doneKey}"]`)).toBeVisible();
     await expect(page.locator(`[data-key="${doneKey}"]`)).toContainText("Résolue");
+    await expect(page.locator(`[data-key="${doneKey}"]`).getByTestId("runbook-lien")).toHaveCount(0);
     await expectNoHorizontalOverflow(page, "santé : alertes");
     await capture(page, "sante-alertes");
 
