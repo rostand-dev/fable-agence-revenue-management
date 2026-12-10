@@ -31,7 +31,7 @@ Synthèse des « À valider » des autres documents de `docs/rgpd/`. Rien ci-des
 - [ ] Export et suppression du compte réservés au propriétaire du compte (permission `account.data`) : un autre utilisateur d'un espace passe par lui ou par l'adresse de contact ; valider ce choix (droit d'accès d'un utilisateur non propriétaire à ses propres données).
 - [ ] Journal d'audit : la fonction de pseudonymisation est une défense en profondeur (le propriétaire de la base peut toujours désactiver un déclencheur) ; décider si une séparation des rôles en base (propriétaire des migrations distinct du rôle de l'application) est exigée.
 - [ ] Délai de prévenance contractuel des clients en cas de violation ; critères de risque élevé.
-- [ ] Rédiger et jouer à blanc les runbooks `docs/runbooks/incident-*.md` (non écrits).
+- [ ] Jouer à blanc les runbooks d'incident ([violation-donnees-personnelles.md](../runbooks/violation-donnees-personnelles.md), [fuite-de-secret.md](../runbooks/fuite-de-secret.md)), rédigés dans [docs/runbooks/](../runbooks/README.md).
 - [ ] Alerte de sécurité dédiée (échecs de connexion en rafale, export massif) : à définir.
 
 ## Textes affichés

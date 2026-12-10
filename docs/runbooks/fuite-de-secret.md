@@ -20,8 +20,9 @@ Traces à examiner (lecture seule) :
 select created_at, actor, type, left(summary, 120) as resume from audit_events
 where type like 'account.%' or type like 'integration.%' or type = 'access.denied' or type = 'flag.changed'
 order by created_at desc limit 50;
-select created_at, id, user_id, expires_at from sessions order by created_at desc limit 20;
+select created_at, left(id, 6) as debut, user_id, expires_at from sessions order by created_at desc limit 20;
 ```
+**Ne jamais copier `sessions.id`** : c'est la valeur du cookie de session, en clair ; quiconque la lit peut se faire passer pour la personne. Ne jamais l'afficher en entier, ni la coller dans un message, un ticket ou le journal d'incident (6 caractères suffisent à repérer une ligne).
 
 ## Diagnostic pas à pas
 
@@ -79,14 +80,25 @@ Procédure, **dans cet ordre** :
 3. **Fermer les sessions** (§ ci-dessus) si l'exposition le justifie.
 4. **Nouvelle valeur** : `openssl rand -hex 32` (64 caractères ; 16 au minimum sont exigés). Dans Coolify → **Environment Variables** du service, remplacer `SERVICE_PASSWORD_64_APPSECRET` (la valeur lue par `docker-compose.yml` pour `APP_SECRET`), puis **Redeploy**. Ne jamais la coller dans un message, un ticket ou le dépôt.
 5. **Constater l'effet** : les lectures échouent avec « La clé enregistrée est illisible (APP_SECRET a changé ?). Saisissez-la de nouveau. » (alerte `integration:*` possible), et l'écran **IA & modèles** ne trouve plus de clé utilisable : les agents passent en repli déterministe ([fournisseur-llm-en-panne.md](fournisseur-llm-en-panne.md)). La connexion, les mots de passe (scrypt) et les sessions ne dépendent pas d'`APP_SECRET`.
-6. **Qui doit ressaisir quoi** :
+6. **Qui doit ressaisir quoi** : noter l'**heure de la rotation** (le Redeploy de l'étape 4) puis lister les clés **pas encore ressaisies**, c'est-à-dire dont la date d'enregistrement est antérieure à cette heure (`connectedAt` est écrit à chaque « Vérifier et connecter » ; `llm_credentials.updated_at` à chaque enregistrement de clé de modèle) :
    ```sql
-   select t.name as espace,
-          count(*) filter (where p.pricelabs->>'apiKeyEnc' is not null) as cles_pricelabs,
-          count(*) filter (where p.superhote->>'apiKeyEnc' is not null) as jetons_superhote
-   from properties p join tenants t on t.id = p.tenant_id where not p.is_demo group by 1 order by 1;
-   select t.name as espace, l.provider from llm_credentials l join tenants t on t.id = l.tenant_id order by 1, 2;
+   -- remplacer '<date de rotation>' par l'heure du Redeploy, au format 2026-12-10 14:30+00
+   select t.name as espace, p.name as logement, 'PriceLabs' as cle, p.pricelabs->>'connectedAt' as saisie_le
+   from properties p join tenants t on t.id = p.tenant_id
+   where not p.is_demo and p.pricelabs->>'apiKeyEnc' is not null
+     and (p.pricelabs->>'connectedAt')::timestamptz < '<date de rotation>'
+   union all
+   select t.name, p.name, 'SuperHote', p.superhote->>'connectedAt'
+   from properties p join tenants t on t.id = p.tenant_id
+   where not p.is_demo and p.superhote->>'apiKeyEnc' is not null
+     and (p.superhote->>'connectedAt')::timestamptz < '<date de rotation>'
+   union all
+   select t.name, l.provider, 'Modèle de langage', l.updated_at::text
+   from llm_credentials l join tenants t on t.id = l.tenant_id
+   where l.updated_at < '<date de rotation>'
+   order by 1, 2;
    ```
+   Chaque ligne est une clé à ressaisir ; les espaces listés sont ceux à prévenir (adresses : § Communication). Une clé enregistrée avant l'introduction de `connectedAt` n'a pas cette date (`saisie_le` vide, la comparaison l'exclut) : la contrôler à la main. Si la requête échoue sur une date mal formée, vérifier le format de `<date de rotation>`.
    Chaque propriétaire : onglet PriceLabs et onglet SuperHote de chaque logement (**Supprimer la clé** / **Supprimer le jeton** puis **Vérifier et connecter**), puis **IA & modèles › Clés fournisseurs**, puis **Activer les webhooks**.
 7. **Révoquer à la source** (cas « copie chiffrée exposée ») : chaque propriétaire régénère sa clé chez PriceLabs, son jeton chez SuperHote (Plateformes → API), ses clés chez les fournisseurs de modèles ; la ressaisie se fait avec les **nouvelles** valeurs.
 8. Rouvrir (drapeau, coupe-circuit) lorsque chaque lecture réussit.
@@ -114,8 +126,8 @@ Exposée, elle permet de **lire** toute sauvegarde dont on a le fichier **et d'e
 
 La base n'est pas publiée sur Internet (service `db` du `docker-compose.yml` sans `ports`) : le risque réel est l'accès au VPS ou à Coolify. Le mot de passe stocké **dans la base** est celui du **premier démarrage** : changer `SERVICE_PASSWORD_POSTGRES` dans Coolify ne le change pas dans PostgreSQL ; il faut changer les **deux**.
 1. Nouvelle valeur **sûre pour une URL** (elle entre dans `DATABASE_URL`) : `openssl rand -hex 24`.
-2. Dans la base : `docker exec -it "$DB" psql -U nuitsignal -d nuitsignal` puis, dans la session, `\password nuitsignal` (saisie masquée, jamais dans la ligne de commande ni l'historique du shell). L'application, déjà connectée, continue de tourner jusqu'à la prochaine connexion.
-3. Dans Coolify → Environment Variables → `SERVICE_PASSWORD_POSTGRES` = la même valeur, puis **Redeploy** (`app` reprend `DATABASE_URL`, `db` reçoit `POSTGRES_PASSWORD`, sans effet sur une base déjà initialisée). Coupure de l'ordre d'une minute.
+2. Préparer l'étape 3 (Coolify ouvert sur la variable, valeur prête dans le presse-papiers) **avant** de commencer, puis enchaîner les étapes 2 et 3 **sans pause** : le pool de connexions de l'application (`pg`) ferme ses connexions inactives après 10 s par défaut ; dès qu'il en rouvre une avec l'ancien mot de passe, il est refusé tant que `DATABASE_URL` n'a pas changé. Dans la base : `docker exec -it "$DB" psql -U nuitsignal -d nuitsignal` puis, dans la session, `\password nuitsignal` (saisie masquée, jamais dans la ligne de commande ni l'historique du shell).
+3. Immédiatement après : dans Coolify → Environment Variables → `SERVICE_PASSWORD_POSTGRES` = la même valeur, puis **Redeploy** (`app` reprend `DATABASE_URL`, `db` reçoit `POSTGRES_PASSWORD`, sans effet sur une base déjà initialisée). Coupure de l'ordre d'une minute.
 4. Vérifier : `curl -s https://<domaine>/api/health` (`"database":"ok"`), `docker logs --since 5m "$APP" 2>&1 | grep -c 'password authentication failed'` (0).
 5. Chercher les connexions étrangères pendant l'exposition :
    ```sql
@@ -147,14 +159,14 @@ Le **secret de webhook** (`whsec_…`) sert à vérifier la signature HMAC-SHA25
 
 1. Chaque secret exposé a été **remplacé** et son ancienne valeur **révoquée à la source** (fournisseur, Resend, stockage). Ne cocher « fait » qu'après avoir vérifié que l'ancienne valeur ne fonctionne plus.
 2. `curl -s https://<domaine>/api/health` : `"status":"ok"` ; écran **Santé de la plateforme** : tâches « À l'heure », pas d'alerte `integration:*` ouverte.
-3. Chaque propriétaire a ressaisi ses clés : la requête de § `APP_SECRET`, point 6, ne montre plus de clé illisible ; une lecture réussit (**Relire … maintenant**).
+3. Chaque propriétaire a ressaisi ses clés : la requête de § `APP_SECRET`, point 6, ne renvoie plus aucune ligne (aucune clé enregistrée avant la rotation) ; une lecture réussit (**Relire … maintenant**).
 4. Une sauvegarde saine existe avec la nouvelle clé (`LAST_SUCCESS`) et `verify-latest.sh` a réussi.
 5. Rouvrir dans l'ordre : lectures (`sync.scheduled`), coupe-circuit, drapeau `write.api`, puis `PRICELABS_WRITE_ENABLED=true` s'il avait été fermé.
 6. Consulter le journal d'audit (catégorie **Accès** et **Intégrations**) sur la période d'exposition : rien d'anormal, ou documenter ce qui l'est.
 
 ## Communication
 
-- **Propriétaires concernés** : ceux dont les clés sont à ressaisir ou ont été exposées (voir la requête du § `APP_SECRET`, point 6), avec ce qu'ils doivent faire (régénérer, ressaisir, changer leur mot de passe) et ce qui a été fait (accès fermés, clés révoquées, écriture coupée jusqu'à vérification).
+- **Propriétaires concernés** : ceux dont les clés sont à ressaisir ou ont été exposées (voir la requête du § `APP_SECRET`, point 6, qui liste les clés non ressaisies), avec ce qu'ils doivent faire (régénérer, ressaisir, changer leur mot de passe) et ce qui a été fait (accès fermés, clés révoquées, écriture coupée jusqu'à vérification).
   ```sql
   select t.name as espace, u.email from users u join tenants t on t.id = u.tenant_id where u.role = 'OWNER' order by t.name;
   ```

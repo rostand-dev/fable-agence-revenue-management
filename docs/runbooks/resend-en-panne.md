@@ -49,7 +49,7 @@ docker logs --since 6h "$APP" 2>&1 | jq -c 'select(.msg|tostring|startswith("[e-
 ## Mitigation
 
 1. **Surveiller à la main pendant la panne** : ouvrir l'écran **Santé de la plateforme** et l'écran **Alertes** (et la pastille du menu) au moins deux fois par jour (matin et soir). Les alertes y sont toutes, avec leur gravité.
-2. **Clé invalide ou révoquée (401)** : régénérer une clé d'envoi dans Resend, la remplacer dans Coolify (Environment Variables, `RESEND_API_KEY`), **Redeploy**. Coolify refuse les valeurs vides : ne pas vider la variable.
+2. **Clé invalide ou révoquée (401)** : régénérer une clé d'envoi dans Resend, la remplacer dans Coolify (Environment Variables, `RESEND_API_KEY`), **Redeploy**. Ne pas vider la variable (sans clé, aucun e-mail ne part).
 3. **Domaine non vérifié (403)** : rétablir les enregistrements DNS (SPF, DKIM) demandés par Resend pour le domaine de `EMAIL_FROM` ; `EMAIL_FROM` doit être de la forme `NuitSignal <no-reply@votre-domaine.fr>`.
 4. **Quota (429)** : attendre la fenêtre, ou changer de plan chez Resend. Le plafond de 6 alertes d'exploitation par heure protège déjà le quota.
 5. **Panne chez Resend** : attendre ; rien à couper côté NuitSignal. Les envois qui échouent sont retentés par l'application comme décrit plus haut.
@@ -59,9 +59,9 @@ docker logs --since 6h "$APP" 2>&1 | jq -c 'select(.msg|tostring|startswith("[e-
    HASH=$(printf '%s' "$PW" | docker exec -i "$APP" node -e "const c=require('node:crypto');const pw=require('node:fs').readFileSync(0,'utf8');const s=c.randomBytes(16);process.stdout.write('scrypt\$'+s.toString('hex')+'\$'+c.scryptSync(pw,s,64).toString('hex'))")
    unset PW
    echo "update users set password_hash = :'h' where email = :'e' returning email;" | docker exec -i "$DB" psql -U nuitsignal -d nuitsignal -v h="$HASH" -v e='adresse@exemple.fr'
-   echo "delete from sessions where user_id = (select id from users where email = :'e');" | docker exec -i "$DB" psql -U nuitsignal -d nuitsignal -v e='adresse@exemple.fr'
+   echo "delete from sessions where user_id = (select id from users where email = :'e'); delete from remember_tokens where user_id = (select id from users where email = :'e');" | docker exec -i "$DB" psql -U nuitsignal -d nuitsignal -v e='adresse@exemple.fr'
    ```
-   La première commande `psql` doit répondre une ligne (`returning email`) : zéro ligne = adresse inconnue. Le format `scrypt$<sel>$<empreinte>` est celui de `hashPassword` (`src/lib/auth.ts`). **Ce geste contourne le parcours normal et n'est pas journalisé dans le journal d'audit** (voir « Manques constatés ») : le noter dans le journal d'incident. Ne jamais envoyer le mot de passe provisoire par e-mail ni dans un message écrit.
+   Les sessions et les appareils « Rester connecté » (`remember_tokens`) de la personne sont fermés : un accès déjà ouvert n'est pas conservé. La première commande `psql` doit répondre une ligne (`returning email`) : zéro ligne = adresse inconnue. Le format `scrypt$<sel>$<empreinte>` est celui de `hashPassword` (`src/lib/auth.ts`). **Ce geste contourne le parcours normal et n'est pas journalisé dans le journal d'audit** (voir « Manques constatés ») : le noter dans le journal d'incident. Ne jamais envoyer le mot de passe provisoire par e-mail ni dans un message écrit.
 7. **Inscription impossible** (confirmation par e-mail) : attendre le retour de Resend. `SIGNUP_EMAIL_CONFIRMATION=false` **ne doit pas** être mis en production : il crée le compte sans e-mail et rend repérables les adresses déjà inscrites (il est prévu pour les previews).
 8. **Une alerte critique est restée sans e-mail** : la relayer à la main (prévenir les rôles décisionnaires de l'espace concerné : l'adresse du propriétaire d'espace est dans `users`).
 

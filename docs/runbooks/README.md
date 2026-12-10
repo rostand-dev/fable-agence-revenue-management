@@ -6,11 +6,11 @@ Ce qui est décrit existe dans le code ; ce qui manque est écrit en fin de chaq
 
 ## Comment s'en servir
 
-1. **Une alerte arrive** (e-mail d'exploitation, e-mail d'alerte d'exécution, pastille du menu, notification Coolify) : le lien « Procédure » de l'e-mail, de l'écran **Paramètres › Santé de la plateforme** (alertes d'exploitation) ou de l'écran **Alertes** (alertes d'exécution) ouvre directement le bon runbook sur GitHub. Le tableau « Alerte → runbook » plus bas dit la même chose, pour une lecture hors alerte.
+1. **Une alerte arrive** (e-mail d'exploitation, e-mail d'alerte d'exécution, pastille du menu, notification Coolify) : le lien « Procédure à suivre » de l'e-mail, de l'écran **Paramètres › Santé de la plateforme** (alertes d'exploitation) ou de l'écran **Alertes** (alertes d'exécution) ouvre directement le bon runbook sur GitHub. Le tableau « Alerte → runbook » plus bas dit la même chose, pour une lecture hors alerte.
 2. **Pas d'alerte, mais quelque chose cloche** (un site qui ne répond pas, un propriétaire qui écrit) : partir de la colonne « Symptôme » du tableau « Situation → runbook ».
 3. Dans chaque runbook, suivre l'ordre : **Symptômes et détection** (confirmer qu'on est bien dans cette situation) → **Diagnostic** (trouver la cause, sans rien modifier) → **Mitigation** (limiter les dégâts) → **Retour à la normale** (rétablir et vérifier) → **Communication** → **Post-mortem**.
 4. **Noter l'heure** (T0 = heure de prise de connaissance) dès le premier geste, dans un journal d'incident tenu hors de l'application, au format de [modele-post-mortem.md](modele-post-mortem.md). C'est ce qui permet de mesurer le RTO réalisé, de calculer ce que l'incident a coûté au budget du SLO et, pour une violation de données, de tenir le délai de 72 h.
-5. Les diagnostics ne modifient rien (commandes de lecture, requêtes `select`). Les actions qui modifient sont dans la section **Mitigation**, chacune dit ce qu'elle change et comment la défaire.
+5. Les exemples de commandes qui filtrent les journaux avec `jq` supposent `jq` installé sur le VPS (`apt install jq`) ; sans lui, remplacer par `docker logs --since 30m "$APP" 2>&1 | grep '"level":"error"'` (même lecture, sans mise en forme). Les diagnostics ne modifient rien (commandes de lecture, requêtes `select`). Les actions qui modifient sont dans la section **Mitigation**, chacune dit ce qu'elle change et comment la défaire.
 
 ## Gravité
 
@@ -46,7 +46,7 @@ NuitSignal est exploité par **une seule personne : la propriétaire de la plate
 | Écriture PriceLabs refusée, non confirmée, en dérive, retour arrière en échec, action bloquée | [pricelabs-ecriture-en-echec.md](pricelabs-ecriture-en-echec.md) | G1 / G2 |
 | Une tâche planifiée n'a pas passé depuis plus de 2 cadences | [tache-planifiee-en-retard.md](tache-planifiee-en-retard.md) | G2 / G3 |
 | Secret exposé (`APP_SECRET`, clé API, `BACKUP_ENCRYPTION_KEY`, mot de passe Postgres, jeton de webhook) | [fuite-de-secret.md](fuite-de-secret.md) | G1 |
-| Accès non autorisé à des données personnelles, ou doute | [violation-donnees-personnelles.md](violation-donnees-personnelles.md) (renvoie à `docs/rgpd/incident-violation-de-donnees.md`) | G1 |
+| Accès non autorisé à des données personnelles, ou doute | [violation-donnees-personnelles.md](violation-donnees-personnelles.md) (renvoie à [incident-violation-de-donnees.md](../rgpd/incident-violation-de-donnees.md)) | G1 |
 | Les e-mails (alertes, mot de passe oublié, confirmation d'inscription) ne partent plus | [resend-en-panne.md](resend-en-panne.md) | G2 / G3 |
 | Les agents passent en « repli déterministe » : fournisseur de modèle indisponible, clé refusée, budget atteint | [fournisseur-llm-en-panne.md](fournisseur-llm-en-panne.md) | G3 |
 
@@ -85,7 +85,7 @@ La gravité d'une alerte `ROLLBACK_FAILED` est « critique » dans le catalogue 
    curl -s -o /dev/null -w '%{http_code}\n' https://<domaine>/api/health/live     # 200 : le processus répond (aucune base consultée)
    curl -s https://<domaine>/api/health                                           # {"status":"ok",…,"summary":{"level":"ok"}}
    ```
-   `status` vaut `ok` ou `degraded` (503) ; `summary.level` vaut `ok`, `warning` ou `critical` (`null` si le calcul du niveau a échoué).
+   `status` vaut `ok` ou `degraded` (503) ; `summary.level` vaut `ok`, `warning` ou `critical` ; c'est `summary` tout entier qui vaut `null` si le calcul du niveau a échoué.
 2. **Que dit l'écran Santé ?** Ouvrir **Paramètres › Santé de la plateforme** (réservé à l'exploitante) : alertes ouvertes, état des 6 tâches planifiées, résumé (migrations, isolation, file d'ingestion, intégrations en échec, erreurs 5xx), disponibilité sur 7 et 30 jours.
 3. **Que disent les journaux ?** Coolify → application → **Logs**, recherche `"level":"error"`. Voir la partie suivante pour le détail.
 4. **Noter T0** dans le journal d'incident.
@@ -136,5 +136,5 @@ Les manques propres à une situation sont dans son runbook ; ceux qui touchent �
 - **Une seule voie d'alerte** (e-mail par Resend) et un seul destinataire : si Resend ou le VPS tombe, rien ne prévient l'exploitante depuis l'application. Il faut une **sonde extérieure** sur `/api/health/live` et les notifications de Coolify (`docs/observabilite.md`, limite connue) ; aucune sonde n'est déclarée dans le dépôt.
 - **Pas d'alerte sur le disque, la mémoire, la fraîcheur de la dernière sauvegarde** : `LAST_SUCCESS` (`/backups/LAST_SUCCESS`) se lit à la main (`docs/sauvegardes.md`) et seul l'échec de la tâche planifiée Coolify prévient.
 - **Pas de page de statut ni de bandeau d'incident** dans l'application : la communication aux propriétaires se fait par e-mail, à la main.
-- **Pas d'alerte de sécurité** (échecs de connexion en rafale, export massif) : voir `docs/rgpd/incident-violation-de-donnees.md`.
+- **Pas d'alerte de sécurité** (échecs de connexion en rafale, export massif) : voir [incident-violation-de-donnees.md](../rgpd/incident-violation-de-donnees.md).
 - **Pas de rotation applicative des secrets** : changer `APP_SECRET` rend illisibles les clés API enregistrées (à ressaisir une à une), il n'existe pas d'outil de rechiffrement ([fuite-de-secret.md](fuite-de-secret.md)).

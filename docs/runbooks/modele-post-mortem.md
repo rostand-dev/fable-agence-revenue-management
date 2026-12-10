@@ -72,7 +72,7 @@ Qui a été prévenu, quand, par quel moyen, avec quel texte (copier le message 
 
 ## Registre des violations de données personnelles
 
-À tenir pour **toute** violation, y compris celles qui ne sont pas notifiées à la CNIL (RGPD, article 33, paragraphe 5). Une ligne par violation. Le détail de la décision de notifier se trouve dans `docs/rgpd/incident-violation-de-donnees.md` (branche `feat/rgpd-conservation`, PR #161, pas encore fusionnée) et dans [violation-donnees-personnelles.md](violation-donnees-personnelles.md).
+À tenir pour **toute** violation, y compris celles qui ne sont pas notifiées à la CNIL (RGPD, article 33, paragraphe 5). Une ligne par violation. Le détail de la décision de notifier se trouve dans [incident-violation-de-donnees.md](../rgpd/incident-violation-de-donnees.md) et dans [violation-donnees-personnelles.md](violation-donnees-personnelles.md).
 
 | Champ | À renseigner |
 |---|---|

@@ -87,7 +87,7 @@ Rien n'avertit de la saturation du disque avant qu'elle ne survienne : un coup d
 
 ## Post-mortem
 
-[modele-post-mortem.md](modele-post-mortem.md). Propre à cette situation : taux de remplissage du disque au moment de la panne et croissance par mois (quelle table) ; fraîcheur de la dernière sauvegarde (`LAST_SUCCESS`) ; temps entre la panne et la détection ; décision de purge à prendre pour les tables sans conservation (le chantier de durées de conservation est dans `docs/rgpd/politique-de-conservation.md`, branche RGPD).
+[modele-post-mortem.md](modele-post-mortem.md). Propre à cette situation : taux de remplissage du disque au moment de la panne et croissance par mois (quelle table) ; fraîcheur de la dernière sauvegarde (`LAST_SUCCESS`) ; temps entre la panne et la détection ; décision de purge à prendre pour les tables sans conservation (le chantier de durées de conservation est dans [politique-de-conservation.md](../rgpd/politique-de-conservation.md)).
 
 ## Manques constatés
 

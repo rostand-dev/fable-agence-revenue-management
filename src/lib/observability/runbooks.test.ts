@@ -93,11 +93,11 @@ describe("runbooks d'incident (US-122)", () => {
     }
   });
 
-  it("les chemins du dépôt cités entre accents graves existent (docs/rgpd : PR #161 pas encore fusionnée)", () => {
+  it("les chemins du dépôt cités entre accents graves existent", () => {
     for (const f of readdirSync(DIR)) {
       for (const m of read(f).matchAll(/`((?:src|scripts|docs|drizzle|e2e)\/[A-Za-z0-9_./\-[\]()]+?)`/g)) {
         const p = m[1].replace(/[.,;:]+$/, "");
-        if (p.startsWith("docs/rgpd/") || p.includes("<") || p.includes("*") || p.endsWith("/")) continue;
+        if (p.includes("<") || p.includes("*") || p.endsWith("/")) continue;
         expect(existsSync(join(ROOT, p)), `${f} : ${p}`).toBe(true);
       }
     }

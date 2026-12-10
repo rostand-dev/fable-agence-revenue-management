@@ -1,7 +1,7 @@
 # Violation de données personnelles
 
 > **Gravité par défaut : G1.** L'horloge de **72 heures** (notification à la CNIL, art. 33 RGPD) part au moment où l'on **prend connaissance** de la violation, pas à celui de son début.
-> **La procédure de référence, les rôles, les délais et les points à valider juridiquement sont dans `docs/rgpd/incident-violation-de-donnees.md`** (ajoutée par la PR RGPD #161, pas encore fusionnée dans `main` quand ce runbook est écrit ; les fichiers `docs/rgpd/*.md` cités ici viennent de la même PR). Ce runbook **ne la recopie pas** : il donne, pour chacune de ses six étapes, **les gestes concrets sur NuitSignal** (commandes, requêtes, écrans) et remplace les « runbooks prévus » qu'elle annonce.
+> **La procédure de référence, les rôles, les délais et les points à valider juridiquement sont dans [docs/rgpd/incident-violation-de-donnees.md](../rgpd/incident-violation-de-donnees.md)**. Ce runbook **ne la recopie pas** : il donne, pour chacune de ses six étapes, **les gestes concrets sur NuitSignal** (commandes, requêtes, écrans) et remplace les « runbooks prévus » qu'elle annonce.
 > Les décisions juridiques (notifier ou non, qui signe, qualification du risque) ne sont **pas** prises ici : la procédure RGPD dit qu'elle est à valider juridiquement et à jouer à blanc.
 
 ## Symptômes et détection
@@ -59,7 +59,7 @@ Suivre les six étapes de la procédure RGPD. **Noter T0** (heure de prise de co
 
 ### 3. Évaluation du risque (< 24 h)
 
-Inventaire des données exposées : `docs/rgpd/inventaire-donnees.md` (PR RGPD) donne table par table ce que NuitSignal stocke. Combien de personnes, de quelle nature :
+Inventaire des données exposées : [inventaire-donnees.md](../rgpd/inventaire-donnees.md) donne table par table ce que NuitSignal stocke. Combien de personnes, de quelle nature :
 ```sql
 select count(*) as comptes, count(distinct tenant_id) as espaces from users;
 select t.name as espace, count(*) as utilisateurs from users u join tenants t on t.id = u.tenant_id group by 1 order by 2 desc;
@@ -118,4 +118,4 @@ Voir étape 2 ci-dessus (confinement). Règles de conduite :
 - **Pas de désactivation de compte** ni de déconnexion globale réservée à l'exploitante : le SQL de l'étape 2 est le seul moyen.
 - **Pas de modèle de registre des violations dans l'application** : il vit dans [modele-post-mortem.md](modele-post-mortem.md) et doit être tenu hors de l'application.
 - **Notification et information** : aucune fonction applicative d'envoi groupé ; messages composés à la main.
-- Le texte de `docs/rgpd/incident-violation-de-donnees.md` annonce encore des runbooks `incident-*.md` « à écrire » et dit que la rotation de `APP_SECRET` « recrée » les clés API : à corriger à la fusion de la PR RGPD (ces gestes sont ici et dans [fuite-de-secret.md](fuite-de-secret.md), et la rotation **n'en recrée aucune**).
+- Le texte de [incident-violation-de-donnees.md](../rgpd/incident-violation-de-donnees.md) a été aligné sur ces runbooks (renvois ci-dessus) ; la rotation d'`APP_SECRET` **n'en recrée aucune** clé API : chaque propriétaire ressaisit la sienne ([fuite-de-secret.md](fuite-de-secret.md)).
