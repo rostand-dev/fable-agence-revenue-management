@@ -101,6 +101,8 @@ Seuils en constantes (`OPS_THRESHOLDS`, `OPS_MAIL`), pas en variables d'environn
 
 **Limite connue** : si tout le processus tombe, rien ne peut alerter depuis le processus lui-même. Brancher une sonde extérieure sur `/api/health/live` (et les notifications de Coolify sur l'état du conteneur).
 
+**Procédure associée (US-122)** : chaque alerte d'exploitation renvoie à son runbook dans `docs/runbooks/` : lien « Procédure à suivre » sur la carte de l'alerte (écran Santé, alertes non résolues) et ligne « Procédure à suivre » dans l'e-mail. Les alertes d'exécution (écran `/alertes`, visibles de qui peut agir, et e-mail) font de même. Table de correspondance : `src/lib/observability/runbooks.ts` ; le test `runbooks.test.ts` échoue si une alerte (clé `job:*`, `ingestion-queue`, `integration:*`, `http-5xx`, ou type d'alerte d'exécution) n'a pas de runbook existant. Tableau alerte → runbook dans `docs/runbooks/README.md`.
+
 ## 5. Écran « Santé de la plateforme »
 
 `/parametres/sante`, dans le menu **Paramètres**, visible de l'exploitant seulement ; un autre compte qui ouvre l'adresse voit un refus expliqué. Réservé à l'ordinateur (hors mode poche, comme les autres écrans de Paramètres). Lecture seule : c'est ici que se trouve le détail que /api/health ne publie pas : état des 6 tâches, alertes ouvertes (et dernières résolues), résumé (migrations appliquées sur attendues, isolation, file d'ingestion, intégrations en échec répété, 5xx), disponibilité sur 7 et 30 jours, seuils.
@@ -123,5 +125,6 @@ Ce que cette mesure ne voit pas : une coupure **devant** le serveur (réseau du 
 | Battements, disponibilité | `src/lib/observability/heartbeat.ts`, `jobs.ts` (calcul du retard, pur), `catalog.ts` |
 | Instantané, règles, surveillance | `snapshot.ts`, `ops-rules.ts`, `ops-watch.ts` |
 | Alertes et e-mail | `src/lib/services/platform-alerts.ts`, `src/lib/email/templates/ops-alert.ts` |
+| Runbooks (alerte → procédure) | `src/lib/observability/runbooks.ts`, `runbooks.test.ts`, `docs/runbooks/` |
 | Santé | `src/app/api/health/route.ts`, `src/app/api/health/live/route.ts`, `src/lib/observability/health.ts`, `src/app/(app)/parametres/sante/page.tsx` |
 | Démarrage et erreurs Next | `src/instrumentation.ts`, `src/instrumentation-node.ts` |

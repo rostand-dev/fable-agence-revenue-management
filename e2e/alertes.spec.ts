@@ -37,6 +37,11 @@ test("Alertes d'exécution : liste, pastille, prise en compte, rappel sur le dos
     await expect(card(crit)).toContainText("Critique");
     await expect(card(warn)).toContainText("À surveiller");
     await expect(card(crit).getByRole("link", { name: "Ouvrir le dossier" })).toBeVisible();
+    // US-122 : chaque alerte non résolue renvoie à la procédure d'exploitation (écart et refus : écriture PriceLabs en échec)
+    for (const c of [card(crit), card(warn)]) {
+      await expect(c.getByTestId("runbook-lien")).toHaveAttribute("href", "https://github.com/rostand-dev/fable-agence-revenue-management/blob/main/docs/runbooks/pricelabs-ecriture-en-echec.md");
+      await expect(c.getByTestId("runbook-lien")).toHaveAttribute("target", "_blank");
+    }
     await expect(page.locator('[aria-label*="à traiter"]:visible').first()).toBeVisible(); // pastille : colonne (bureau) ou bouton « Plus » (mobile)
     await expectNoHorizontalOverflow(page, "écran Alertes");
     await page.getByTestId("alert-card").first().screenshot({ path: info.outputPath("alerte.png") });

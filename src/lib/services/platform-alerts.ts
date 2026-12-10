@@ -11,6 +11,7 @@ import { and, desc, eq, gte, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { db, newId, schema } from "@/db";
 import { opsAlertEmail } from "../email/templates/ops-alert";
 import { emailConfigured, sendEmail } from "../email/resend";
+import { opsAlertRunbook, runbookUrl } from "../observability/runbooks";
 import { llmAdminEmails } from "../llm-registry/admin";
 import { log } from "../observability/logger";
 import { OPS_MAIL, type Kind, type OpsAction } from "../observability/ops-rules";
@@ -82,7 +83,7 @@ export async function notifyPlatformAlert(a: PlatformAlert, now = new Date()): P
       or(isNull(platformAlerts.notifyAttemptedAt), lte(platformAlerts.notifyAttemptedAt, new Date(+now - OPS_MAIL.retryAfterMs))))).returning({ id: platformAlerts.id });
   if (!claimed.length) return false;
 
-  const mail = opsAlertEmail({ appUrl: process.env.APP_URL ?? "", severity: a.severity as "CRITICAL" | "WARNING", title: a.title, detail: a.detail, reminder, openedAt: a.openedAt });
+  const mail = opsAlertEmail({ appUrl: process.env.APP_URL ?? "", severity: a.severity as "CRITICAL" | "WARNING", title: a.title, detail: a.detail, reminder, openedAt: a.openedAt, runbookUrl: runbookUrl(opsAlertRunbook(a)) });
   // même clé d'idempotence à chaque nouvelle tentative du même envoi : Resend n'envoie pas deux fois un message déjà accepté
   const results = await Promise.all(to.map((email) => sendEmail({ to: email, ...mail, idempotencyKey: `${a.id}:${a.notifyCount}:${email}` })));
   if (!results.some(Boolean)) return false;

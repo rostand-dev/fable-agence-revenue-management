@@ -3,6 +3,8 @@ import { todayISO } from "../dates";
 import { db, newId, schema } from "@/db";
 import { recordAudit } from "../audit/log";
 import { emailConfigured, sendEmail } from "../email/resend";
+import { executionAlertBody } from "../email/templates/execution-alert";
+import { executionAlertRunbook, runbookUrl } from "../observability/runbooks";
 import { rolesWith } from "../rbac";
 import { requestHash } from "../integrations/pricelabs-write";
 import { readBackPriceLabsWrite, type SafePlan } from "./pricelabs-write";
@@ -58,7 +60,6 @@ export const DRIFT_EVERY_MS = 6 * 3600_000;
 /** Plafond de relectures par passage du planificateur : PriceLabs limite les appels (60 par minute). */
 const DRIFT_BATCH = 8;
 
-const esc = (t: string) => t.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const clip = (t: string, max: number) => (t.length > max ? t.slice(0, max - 1) + "…" : t);
 
 export type RaiseInput = { tenantId: string; kind: AlertKind; severity?: "CRITICAL" | "WARNING"; /** résout les autres alertes du même type pour la même action (un nouvel écart remplace l'ancien) */ supersedes?: boolean; title: string; detail: string; propertyId?: string | null; actionId?: string | null; writeId?: string | null; dedupeKey: string };
@@ -110,8 +111,7 @@ async function notifyAlert(a: Alert, now = new Date()): Promise<boolean> {
   const base = (process.env.APP_URL ?? "").replace(/\/$/, "");
   const link = base ? `${base}/alertes` : "";
   const subject = `[NuitSignal] ${a.severity === "CRITICAL" ? "Alerte critique" : "Alerte"} : ${ALERT_KINDS[a.kind as AlertKind]?.label ?? a.kind}`;
-  const text = `${a.title}\n\n${a.detail}\n${link ? `\nVoir et traiter l'alerte : ${link}\n` : ""}`;
-  const html = `<p><strong>${esc(a.title)}</strong></p><p>${esc(a.detail)}</p>${link ? `<p><a href="${esc(link)}">Voir et traiter l'alerte</a></p>` : ""}`;
+  const { text, html } = executionAlertBody({ title: a.title, detail: a.detail, link, runbookUrl: runbookUrl(executionAlertRunbook(a.kind)) });
   // la clé d'idempotence est la même à chaque relance : un message déjà accepté par Resend n'est pas envoyé deux fois
   const sent = await Promise.all(to.map((r) => sendEmail({ to: r.email, subject, html, text, idempotencyKey: `${a.id}:${r.email}` })));
   if (!sent.some(Boolean)) return false;

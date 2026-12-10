@@ -1,6 +1,6 @@
 # Procédure d'incident : violation de données personnelles
 
-> **Statut : procédure à valider juridiquement et à jouer à blanc (exercice) avant commercialisation.** Les runbooks opérationnels détaillés restent à écrire dans `docs/runbooks/` : les renvois ci-dessous sont des **emplacements prévus**, ces fichiers n'existent pas encore.
+> **Statut : procédure à valider juridiquement et à jouer à blanc (exercice) avant commercialisation.** Les gestes opérationnels (commandes, requêtes, écrans) sont dans les [runbooks](../runbooks/README.md) ; le runbook [violation-donnees-personnelles.md](../runbooks/violation-donnees-personnelles.md) reprend chacune des six étapes ci-dessous. Cette procédure reste à jouer à blanc.
 
 ## Principe
 
@@ -13,14 +13,14 @@ Une **violation de données personnelles** est une destruction, perte, altérati
 
 ## Déroulé
 
-| Étape | Délai visé | Qui | Actions | Runbook prévu |
+| Étape | Délai visé | Qui | Actions | Runbook |
 |---|---|---|---|---|
-| 1. Détection et qualification | Immédiat | Exploitant | Confirmer l'incident, noter l'heure de prise de connaissance (l'horloge des 72 h part là), geler les preuves (journaux, `audit_events`, `retention_runs`, `webhook_deliveries`). | `docs/runbooks/incident-qualification.md` *(à écrire)* |
-| 2. Confinement | < 4 h | Exploitant | Coupe-circuits d'intégration, rotation de `APP_SECRET` si des clés ont pu fuiter (recrée les clés API), invalidation des sessions (`sessions`, `remember_tokens`), révocation des clés SuperHote et PriceLabs concernées par l'utilisateur. | `docs/runbooks/incident-confinement.md` *(à écrire)* |
-| 3. Évaluation du risque | < 24 h | Exploitant + juriste | Quelles données (inventaire), combien de personnes, sensibilité, chiffrement, réversibilité. Décision de notifier. | `docs/runbooks/incident-evaluation.md` *(à écrire)* |
-| 4. Notification CNIL | **< 72 h** | Responsable de traitement | Téléservice de notification de la CNIL ; contenu minimal : nature, catégories et nombre de personnes et d'enregistrements, contact, conséquences probables, mesures prises. Complément possible en plusieurs fois. | `docs/runbooks/incident-notification-cnil.md` *(à écrire)* |
-| 5. Information des personnes et des clients | Sans délai si risque élevé | Responsable de traitement | E-mail (Resend) aux utilisateurs concernés : nature, conséquences, mesures conseillées (changer le mot de passe, révoquer les clés). | `docs/runbooks/incident-information.md` *(à écrire)* |
-| 6. Correction et retour d'expérience | < 30 jours | Équipe | Cause racine, correctif, test de non-régression, mise à jour de l'inventaire et du registre. | `docs/runbooks/incident-retour-experience.md` *(à écrire)* |
+| 1. Détection et qualification | Immédiat | Exploitant | Confirmer l'incident, noter l'heure de prise de connaissance (l'horloge des 72 h part là), geler les preuves (journaux, `audit_events`, `retention_runs`, `webhook_deliveries`). | [violation-donnees-personnelles.md](../runbooks/violation-donnees-personnelles.md) |
+| 2. Confinement | < 4 h | Exploitant | Coupe-circuits d'intégration, rotation de `APP_SECRET` si des clés ont pu fuiter (les clés API enregistrées deviennent illisibles : chaque propriétaire les ressaisit), invalidation des sessions (`sessions`, `remember_tokens`), révocation des clés SuperHote et PriceLabs concernées par l'utilisateur. | [fuite-de-secret.md](../runbooks/fuite-de-secret.md) et [violation-donnees-personnelles.md](../runbooks/violation-donnees-personnelles.md) |
+| 3. Évaluation du risque | < 24 h | Exploitant + juriste | Quelles données (inventaire), combien de personnes, sensibilité, chiffrement, réversibilité. Décision de notifier. | [violation-donnees-personnelles.md](../runbooks/violation-donnees-personnelles.md) |
+| 4. Notification CNIL | **< 72 h** | Responsable de traitement | Téléservice de notification de la CNIL ; contenu minimal : nature, catégories et nombre de personnes et d'enregistrements, contact, conséquences probables, mesures prises. Complément possible en plusieurs fois. | [violation-donnees-personnelles.md](../runbooks/violation-donnees-personnelles.md) |
+| 5. Information des personnes et des clients | Sans délai si risque élevé | Responsable de traitement | E-mail (Resend) aux utilisateurs concernés : nature, conséquences, mesures conseillées (changer le mot de passe, révoquer les clés). | [violation-donnees-personnelles.md](../runbooks/violation-donnees-personnelles.md) |
+| 6. Correction et retour d'expérience | < 30 jours | Équipe | Cause racine, correctif, test de non-régression, mise à jour de l'inventaire et du registre. | [modele-post-mortem.md](../runbooks/modele-post-mortem.md) |
 
 ## Ce que le produit apporte déjà
 
@@ -30,7 +30,7 @@ Une **violation de données personnelles** est une destruction, perte, altérati
 
 ## Registre des violations
 
-À tenir hors de l'application (document de l'éditeur) : date et heure de prise de connaissance, description, données et personnes concernées, conséquences, mesures, décision de notifier et sa justification, date de notification. *Modèle à ajouter dans `docs/runbooks/`.*
+À tenir hors de l'application (document de l'éditeur) : date et heure de prise de connaissance, description, données et personnes concernées, conséquences, mesures, décision de notifier et sa justification, date de notification. Modèle : [modele-post-mortem.md](../runbooks/modele-post-mortem.md) (section « registre des violations de données »).
 
 ## À valider juridiquement
 
