@@ -37,7 +37,7 @@ export default defineConfig({
           setupFiles: ["./src/test/env-restore.ts"],
         },
       },
-      ...(simulent.length ? [{ extends: true, test: { name: "simulations", include: simulent, isolate: true } }] : []),
+      ...(simulent.length ? [{ extends: true, test: { name: "simulations", include: simulent, isolate: true, setupFiles: ["./src/test/env-restore.ts"] } }] : []),
     ],
   },
   resolve: { alias: { "@": path.resolve(__dirname, "src") } },

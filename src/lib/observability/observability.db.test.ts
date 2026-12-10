@@ -4,7 +4,7 @@ import { db, schema } from "@/db";
 import { makeProperty, makeTenant } from "@/test/db";
 import { applyOpsActions, listPlatformAlerts, notifyPending, openPlatformAlertKeys, raisePlatformAlert, resolvePlatformAlert } from "../services/platform-alerts";
 import { runDriftWatch, runExecutionWatchTick } from "../services/execution-alerts";
-import { computeSummary, migrationsStatus } from "./health";
+import { computeLevel, healthLevel, migrationsStatus, resetHealthCache } from "./health";
 import { beatSummaries, closeInterruptedRuns, measuredAvailability, purgeHeartbeats, trackJob } from "./heartbeat";
 import { SLOT_MS } from "./jobs";
 import { decideOps, OPS_MAIL } from "./ops-rules";
@@ -21,9 +21,10 @@ const NOW = new Date("2026-12-10T12:00:00.000Z");
 const ago = (ms: number) => new Date(+NOW - ms);
 const beat = (job: string, startedAgo: number, status = "OK", o: Partial<typeof jobHeartbeats.$inferInsert> = {}) =>
   db.insert(jobHeartbeats).values({ id: `hb_${Math.random().toString(36).slice(2, 12)}`, job, startedAt: ago(startedAgo), finishedAt: status === "RUNNING" ? null : ago(startedAgo - 1000), durationMs: 1000, status, ...o });
-const clear = async () => { await db.delete(jobHeartbeats); await db.delete(platformAlerts); };
+// base partagée par tous les fichiers de test : la file d'ingestion laissée par d'autres fichiers fausserait les compteurs de la surveillance
+const clear = async () => { await db.delete(jobHeartbeats); await db.delete(platformAlerts); await db.delete(schema.webhookDeliveries); };
 
-beforeEach(async () => { await clear(); reset5xx(); });
+beforeEach(async () => { await clear(); reset5xx(); resetHealthCache(); });
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe("battement de cœur des tâches planifiées", () => {
@@ -39,6 +40,7 @@ describe("battement de cœur des tâches planifiées", () => {
     expect(ctx).toMatchObject({ job: "scheduler", jobId: row.id });
   });
   it("enregistre l'erreur (masquée, tronquée) et la relance telle quelle", async () => {
+    vi.spyOn(process.stdout, "write").mockImplementation(() => true); // le passage en échec est journalisé en erreur : pas de JSON dans la sortie des tests
     const boom = new Error("connexion refusée pour marie@example.org " + "x".repeat(900));
     await expect(trackJob("execution-watch", async () => { throw boom; })).rejects.toBe(boom);
     const [row] = await db.select().from(jobHeartbeats);
@@ -185,15 +187,15 @@ describe("intégrations en échec répété : compteurs seuls, tous propriétair
     const now = await failingIntegrations();
     expect(now.superhote - base.superhote).toBe(2);
     expect(now.pricelabs - base.pricelabs).toBe(1);
-    const summary = JSON.stringify(await computeSummary(NOW));
-    for (const secret of ["SecretA1", "SecretA2", "SecretB1", "SecretDemo", a.tenantId, b.tenantId, "Espace integA"]) expect(summary, secret).not.toContain(secret);
-    expect((JSON.parse(summary) as { integrations: unknown }).integrations).toEqual({ superhote: { failingProperties: now.superhote }, pricelabs: { failingProperties: now.pricelabs } });
+    // l'instantané (lu par l'écran exploitant) ne contient que des compteurs
+    const snap = JSON.stringify(await collectSnapshot(NOW));
+    for (const secret of ["SecretA1", "SecretA2", "SecretB1", "SecretDemo", a.tenantId, b.tenantId, "Espace integA"]) expect(snap, secret).not.toContain(secret);
+    expect((JSON.parse(snap) as { failing: unknown }).failing).toEqual({ superhote: now.superhote, pricelabs: now.pricelabs });
   });
-  it("le résumé de santé ne contient aucun champ d'erreur ni de détail par propriétaire", async () => {
+  it("le niveau public ne contient ni erreur de tâche ni détail par propriétaire", async () => {
     await beat("scheduler", 5 * MIN, "ERROR", { error: "secret interne marie@example.org" });
-    const s = JSON.stringify(await computeSummary(NOW));
-    expect(s).not.toContain("secret interne");
-    expect(Object.keys(JSON.parse(s))).toEqual(["level", "jobs", "ingestionQueue", "integrations", "openAlerts"]);
+    expect(["ok", "warning", "critical"]).toContain(await computeLevel(NOW));
+    expect(JSON.stringify(await healthLevel())).not.toContain("secret interne");
   });
   it("les migrations sont signalées à jour", async () => {
     const m = await migrationsStatus();
@@ -256,6 +258,40 @@ describe("e-mail d'exploitation avec anti-spam", () => {
     await raisePlatformAlert(input(), new Date(+NOW + 2 * HOUR));
     expect(sent).toHaveLength(4);
   });
+  it("rouverte dans l'heure : l'envoi est différé (notifyAttempts intact), puis envoyé par notifyPending dès que la dernière notification de la clé a plus d'une heure", async () => {
+    await raisePlatformAlert(input(), NOW);
+    expect(sent).toHaveLength(2);
+    await resolvePlatformAlert("job:scheduler", "ok", new Date(+NOW + 10 * MIN));
+    await raisePlatformAlert(input(), new Date(+NOW + 20 * MIN));
+    expect(sent).toHaveLength(2);
+    const reopened = async () => (await db.select().from(platformAlerts).where(eq(platformAlerts.status, "OPEN")))[0];
+    expect(await reopened()).toMatchObject({ notifiedAt: null, notifyAttempts: 0, notifyCount: 0 });
+    // toujours dans l'heure qui suit l'e-mail d'origine : rien, et le compteur reste à 0
+    expect(await notifyPending(new Date(+NOW + 50 * MIN))).toBe(0);
+    expect(await reopened()).toMatchObject({ notifyAttempts: 0 });
+    expect(sent).toHaveLength(2);
+    // plus d'une heure après : l'alerte, toujours ouverte, est enfin notifiée
+    expect(await notifyPending(new Date(+NOW + 61 * MIN))).toBe(1);
+    expect(sent).toHaveLength(4);
+    expect(await reopened()).toMatchObject({ notifyCount: 1, notifyAttempts: 0 });
+    expect((await reopened()).notifiedAt).not.toBeNull();
+  });
+  it("après 5 échecs d'envoi d'un rappel, une nouvelle fenêtre quotidienne remet les tentatives à 0 et le rappel repart", async () => {
+    await raisePlatformAlert(input(), NOW);
+    expect(sent).toHaveLength(2);
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 500 })));
+    const day1 = +NOW + DAY + MIN;
+    for (let i = 0; i < 8; i++) await notifyPending(new Date(day1 + i * 5 * MIN));
+    expect((await db.select().from(platformAlerts))[0]).toMatchObject({ notifyAttempts: OPS_MAIL.maxAttempts, notifyCount: 1 });
+    // même fenêtre : plus rien, même si Resend répond de nouveau
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init: { body: string }) => { sent.push({ to: JSON.parse(init.body).to, subject: JSON.parse(init.body).subject, headers: {} }); return new Response("{}", { status: 200 }); }));
+    expect(await notifyPending(new Date(day1 + 2 * HOUR))).toBe(0);
+    expect(sent).toHaveLength(2);
+    // 24 h après la dernière tentative : nouvelle fenêtre
+    expect(await notifyPending(new Date(day1 + 7 * 5 * MIN + DAY + MIN))).toBe(1);
+    expect(sent).toHaveLength(4);
+    expect((await db.select().from(platformAlerts))[0]).toMatchObject({ notifyAttempts: 0, notifyCount: 2 });
+  });
   it("plafond global : au plus 6 alertes notifiées par heure, le reste est différé puis envoyé", async () => {
     for (let i = 0; i < 8; i++) await raisePlatformAlert(input(`job:t${i}`), NOW);
     expect(new Set(sent.map((s) => s.subject)).size).toBe(1);
@@ -266,23 +302,30 @@ describe("e-mail d'exploitation avec anti-spam", () => {
 });
 
 describe("routes /api/health et /api/health/live", () => {
-  it("garde les champs historiques, ajoute le résumé, sans détail par propriétaire ni secret", async () => {
+  it("public : seulement status, tenantIsolation, commit, database et summary.level ; aucun détail ni secret", async () => {
     await beat("scheduler", 2 * MIN);
     const res = await health();
     expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toContain("no-store");
     const body = await res.json();
+    expect(Object.keys(body).sort()).toEqual(["commit", "database", "status", "summary", "tenantIsolation"]);
     expect(body).toMatchObject({ status: "ok", tenantIsolation: expect.any(String), commit: null, database: "ok" });
-    expect(body.migrations).toMatchObject({ upToDate: true });
-    expect(body.summary.jobs.map((j: { name: string }) => j.name).sort()).toEqual(["execution-drift", "execution-notify", "execution-watch", "llm-sync", "ops-watch", "scheduler"].sort());
-    expect(body.summary).toMatchObject({ ingestionQueue: { pending: expect.any(Number), abandoned: expect.any(Number) }, integrations: { superhote: { failingProperties: expect.any(Number) }, pricelabs: { failingProperties: expect.any(Number) } }, openAlerts: 0 });
-    expect(JSON.stringify(body)).not.toMatch(/secret|password|apikey|@/i);
+    expect(Object.keys(body.summary)).toEqual(["level"]);
+    expect(body.summary.level).toMatch(/^(ok|warning|critical)$/);
+    expect(JSON.stringify(body)).not.toMatch(/secret|password|apikey|@|migrations|jobs|ingestion|openAlerts|scheduler/i);
   });
   it("un retard de tâche ou une alerte n'abaisse pas le code HTTP (le conteneur ne doit pas sortir de Traefik) mais le niveau le dit", async () => {
     await raisePlatformAlert({ key: "http-5xx", kind: "HTTP_5XX", severity: "CRITICAL", title: "t", detail: "d" }, NOW);
-    const g = globalThis as unknown as { __nsHealthCache?: unknown }; g.__nsHealthCache = undefined;
     const res = await health();
     expect(res.status).toBe(200);
-    expect((await res.json()).summary).toMatchObject({ level: "critical", openAlerts: 1 });
+    expect((await res.json()).summary).toEqual({ level: "critical" });
+  });
+  it("anti-ruée : des sondes simultanées partagent un seul calcul (la promesse est gardée), puis le cache expire", async () => {
+    const a = healthLevel(1_000), b = healthLevel(1_001);
+    expect(b).toBe(a);
+    await a;
+    expect(healthLevel(1_000 + 4_999)).toBe(a);
+    expect(healthLevel(1_000 + 5_001)).not.toBe(a);
   });
   it("la sonde « vivant » ne touche pas à la base", async () => {
     const res = live();

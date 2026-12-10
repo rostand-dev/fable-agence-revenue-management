@@ -6,4 +6,4 @@ export const dynamic = "force-dynamic";
 export const POST = withRequestLog(async function POST() {
   const u = await getUser();
   return new Response(null, { status: u ? 204 : 401, headers: { "Cache-Control": "no-store" } });
-});
+}, { quiet: true });

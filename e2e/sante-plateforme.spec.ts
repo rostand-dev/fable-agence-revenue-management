@@ -94,13 +94,15 @@ test("Exploitant : une alerte ouverte s'affiche avec son motif et son état d'en
     await expectNoHorizontalOverflow(page, "santé : alertes");
     await capture(page, "sante-alertes");
 
-    // le résumé public reflète l'alerte ouverte, sans en dévoiler le contenu
+    // le niveau public reflète l'alerte ouverte, sans en dévoiler ni le nombre ni le contenu
+    // le niveau est gardé 5 secondes par le serveur (anti-ruée) : on laisse expirer le cache
     const api = await anonymous();
-    const body = await (await api.get("/api/health")).json();
-    await api.dispose();
-    expect(body.summary.openAlerts).toBeGreaterThanOrEqual(1);
-    expect(["warning", "critical"]).toContain(body.summary.level);
-    expect(JSON.stringify(body)).not.toContain(tag);
+    try {
+      await expect.poll(async () => (await (await api.get("/api/health")).json()).summary?.level, { timeout: 15_000, intervals: [1_000] }).toMatch(/^(warning|critical)$/);
+      const body = await (await api.get("/api/health")).json();
+      expect(body.summary).toEqual({ level: body.summary.level });
+      expect(JSON.stringify(body)).not.toContain(tag);
+    } finally { await api.dispose(); }
   } finally {
     await c.query("delete from platform_alerts where dedupe_key in ($1, $2)", [openKey, doneKey]);
     await c.end();
@@ -108,7 +110,7 @@ test("Exploitant : une alerte ouverte s'affiche avec son motif et son état d'en
   expect(errors, "erreurs console ou page").toEqual([]);
 });
 
-test("/api/health : champs historiques conservés, résumé ajouté, sans session ni secret ; /api/health/live minimal", async () => {
+test("/api/health : champs historiques conservés, seul le niveau de santé ajouté, sans session ni détail ; /api/health/live minimal", async () => {
   const api = await anonymous();
   try {
     const res = await api.get("/api/health");
@@ -122,13 +124,12 @@ test("/api/health : champs historiques conservés, résumé ajouté, sans sessio
     expect(raw).toMatch(/"status":"ok"/);
     // US-120
     expect(body.database).toBe("ok");
-    expect(body.migrations).toMatchObject({ upToDate: true });
+    expect(res.headers()["cache-control"]).toContain("no-store");
+    // public : rien d'autre que status, tenantIsolation, commit, database et summary.level
+    expect(Object.keys(body).sort()).toEqual(["commit", "database", "status", "summary", "tenantIsolation"]);
+    expect(Object.keys(body.summary)).toEqual(["level"]);
     expect(body.summary.level).toMatch(/^(ok|warning|critical)$/);
-    expect(body.summary.jobs.map((j: { name: string }) => j.name)).toEqual(expect.arrayContaining(["scheduler", "execution-watch", "ops-watch", "llm-sync"]));
-    for (const j of body.summary.jobs) expect(Object.keys(j).sort()).toEqual(["everySeconds", "lastOkAgeSeconds", "lateBySeconds", "name", "state"]);
-    expect(body.summary.ingestionQueue).toEqual({ pending: expect.any(Number), abandoned: expect.any(Number) });
-    expect(body.summary.integrations).toEqual({ superhote: { failingProperties: expect.any(Number) }, pricelabs: { failingProperties: expect.any(Number) } });
-    expect(raw).not.toMatch(/@|password|secret|apikey|DATABASE_URL/i);
+    expect(raw).not.toMatch(/@|password|secret|apikey|DATABASE_URL|migrations|scheduler|ingestion|openAlerts/i);
 
     const live = await api.get("/api/health/live");
     expect(live.status()).toBe(200);
@@ -137,22 +138,27 @@ test("/api/health : champs historiques conservés, résumé ajouté, sans sessio
   } finally { await api.dispose(); }
 });
 
-test("Identifiant de requête : accepté s'il est valide, sinon généré, et renvoyé (pages comme routes API)", async ({ page }) => {
+test("Identifiant de requête : toujours généré par le serveur ; celui du client est gardé à part (pages comme routes API)", async ({ page }) => {
   const api = await anonymous();
   try {
     const mine = `e2e-${Date.now().toString(36)}-req`;
-    expect((await api.get("/api/health/live", { headers: { "x-request-id": mine } })).headers()["x-request-id"]).toBe(mine);
-    const gen = (await api.get("/api/health/live")).headers()["x-request-id"];
-    expect(gen).toMatch(/^req_[a-f0-9]{20}$/);
-    // valeur douteuse : remplacée
-    const bad = (await api.get("/api/health/live", { headers: { "x-request-id": "court" } })).headers()["x-request-id"];
-    expect(bad).toMatch(/^req_[a-f0-9]{20}$/);
+    const withMine = (await api.get("/api/health/live", { headers: { "x-request-id": mine } })).headers();
+    expect(withMine["x-request-id"]).toMatch(/^req_[a-f0-9]{20}$/);
+    expect(withMine["x-client-request-id"]).toBe(mine);
+    const gen = (await api.get("/api/health/live")).headers();
+    expect(gen["x-request-id"]).toMatch(/^req_[a-f0-9]{20}$/);
+    expect(gen["x-client-request-id"]).toBeUndefined();
+    // valeur douteuse : ignorée ; un x-client-request-id envoyé directement par l'appelant n'est jamais repris
+    const bad = (await api.get("/api/health/live", { headers: { "x-request-id": "court", "x-client-request-id": "usurpe-par-client" } })).headers();
+    expect(bad["x-request-id"]).toMatch(/^req_[a-f0-9]{20}$/);
+    expect(bad["x-client-request-id"]).toBeUndefined();
   } finally { await api.dispose(); }
   // route API authentifiée (journal d'accès) et page
   const res = await page.request.get("/api/jobs", { headers: { "x-request-id": "e2e-jobs-0123456" } });
-  expect(res.headers()["x-request-id"]).toBe("e2e-jobs-0123456");
+  expect(res.headers()["x-request-id"]).toMatch(/^req_[a-f0-9]{20}$/);
+  expect(res.headers()["x-client-request-id"]).toBe("e2e-jobs-0123456");
   const pageRes = await page.goto("/parametres/sante");
-  expect(pageRes?.headers()["x-request-id"]).toMatch(/^[A-Za-z0-9._:-]{8,128}$/);
+  expect(pageRes?.headers()["x-request-id"]).toMatch(/^req_[a-f0-9]{20}$/);
 });
 
 test.describe("Autre rôle que l'exploitant", () => {

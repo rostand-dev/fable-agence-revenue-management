@@ -36,6 +36,17 @@ describe("journaux structurés (US-120)", () => {
     expect(o.level).toBe("error"); expect(o.msg).toBe("boum"); expect(o.time).toBe("2026-12-10T08:30:00.000Z");
     expect(o.err.name).toBe("Error"); expect(o.err.message).toContain("[e-mail masqué]"); expect(o.err.stack).toContain("Error");
   });
+  it("toute valeur Error d'un champ (pas seulement `err`) est sérialisée, jamais « {} »", () => {
+    const o = JSON.parse(buildLine("error", "échec", { cause: new TypeError("refusé pour a@b.fr"), other: "x" }, {}, NOW, {}));
+    expect(o.cause).toMatchObject({ name: "TypeError" });
+    expect(o.cause.message).toContain("[e-mail masqué]");
+    expect(o.cause.stack).toContain("TypeError");
+    expect(o.other).toBe("x");
+  });
+  it("porte l'identifiant du client à côté du requestId serveur", () => {
+    const o = JSON.parse(buildLine("info", "x", {}, { requestId: "req_0123456789abcdef0123", clientRequestId: "client-trace-1" }, NOW, {}));
+    expect(Object.keys(o).slice(0, 5)).toEqual(["level", "time", "msg", "requestId", "clientRequestId"]);
+  });
   it("ne plante jamais sur des champs non sérialisables", () => {
     const o = JSON.parse(buildLine("info", "x", { big: 10n as unknown }, {}, NOW, {}));
     expect(o.msg).toBe("x");

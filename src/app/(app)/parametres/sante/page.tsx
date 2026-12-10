@@ -126,7 +126,7 @@ export default async function SantePlateforme() {
         <h2 id="resume-h">Résumé</h2>
         <Recap rows={[
           ["Base de données", "joignable"],
-          ["Migrations", mig ? (mig.upToDate ? `à jour (${mig.applied} appliquées)` : <Vq>en retard : {mig.applied} sur {mig.expected}</Vq>) : <Vq>illisible</Vq>],
+          ["Migrations", mig ? (mig.upToDate ? `à jour (${mig.applied} appliquées sur ${mig.expected} attendues)` : <Vq>en retard : {mig.applied} sur {mig.expected}</Vq>) : <Vq>illisible</Vq>],
           ["Isolation entre propriétaires", iso ?? "inconnue"],
           ["File des erreurs d'ingestion", `${snap.ingestion.pending} en attente, dont ${snap.ingestion.abandoned} abandonnée${snap.ingestion.abandoned > 1 ? "s" : ""} (alerte à partir de ${OPS_THRESHOLDS.ingestionOpenAt})`],
           ["Intégrations en échec répété", failingTotal === 0 ? "aucune" : `SuperHote : ${snap.failing.superhote} logement${snap.failing.superhote > 1 ? "s" : ""} · PriceLabs : ${snap.failing.pricelabs} logement${snap.failing.pricelabs > 1 ? "s" : ""}`],

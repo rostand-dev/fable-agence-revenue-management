@@ -2,7 +2,7 @@
  * Journaux structurés (US-120) : une ligne JSON par événement sur la sortie standard, lisible dans Coolify (Logs) ou avec `docker logs … | jq`.
  *
  * Champs, dans cet ordre : `level` (debug, info, warn, error), `time` (ISO 8601, UTC), `msg`, puis quand ils sont connus
- * `requestId` (requête HTTP), `job` (nom de la tâche planifiée) et `jobId` (identifiant du passage), `tenantId`, `durationMs`, puis les champs propres à l'événement
+ * `requestId` (requête HTTP, toujours généré par le serveur), `clientRequestId` (identifiant envoyé par le client, s'il est valide), `job` (nom de la tâche planifiée) et `jobId` (identifiant du passage), `tenantId`, `durationMs`, puis les champs propres à l'événement
  * (`method`, `path`, `status`, `err`…). Le contexte (requestId, job, tenantId) suit tout l'appel asynchrone : un `console.error` d'un service, dans une requête ou
  * un passage de tâche, porte donc le même `requestId` ou `jobId`.
  *
@@ -18,7 +18,7 @@ export const LEVELS = ["debug", "info", "warn", "error"] as const;
 export type Level = (typeof LEVELS)[number];
 const RANK: Record<Level, number> = { debug: 10, info: 20, warn: 30, error: 40 };
 
-export type LogContext = { requestId?: string; job?: string; jobId?: string; tenantId?: string };
+export type LogContext = { requestId?: string; clientRequestId?: string; job?: string; jobId?: string; tenantId?: string };
 export type LogFields = Record<string, unknown> & { err?: unknown; durationMs?: number };
 type Env = Record<string, string | undefined>;
 
@@ -46,10 +46,12 @@ export function buildLine(level: Level, msg: string, fields: LogFields = {}, ctx
   const { err, durationMs, ...rest } = fields;
   const mask = maskingOn(env);
   const clean = <T,>(v: T): T => (mask ? (redactPii(v) as T) : v);
-  const extra: Record<string, unknown> = clean(rest);
+  // toute valeur Error (pas seulement la clé `err`) est sérialisée : JSON.stringify d'une Error donne `{}`
+  const extra: Record<string, unknown> = clean(Object.fromEntries(Object.entries(rest).map(([k, v]) => [k, serializeError(v)])));
   const base: Record<string, unknown> = {
     level, time: now.toISOString(), msg: mask ? maskPii(String(msg)) : String(msg),
     ...(ctx.requestId ? { requestId: ctx.requestId } : {}),
+    ...(ctx.clientRequestId ? { clientRequestId: ctx.clientRequestId } : {}),
     ...(ctx.job ? { job: ctx.job } : {}),
     ...(ctx.jobId ? { jobId: ctx.jobId } : {}),
     ...(ctx.tenantId ? { tenantId: ctx.tenantId } : {}),
@@ -58,7 +60,7 @@ export function buildLine(level: Level, msg: string, fields: LogFields = {}, ctx
   // les champs réservés (level, time, msg, requestId…) ne se laissent pas écraser par ceux de l'événement
   const out: Record<string, unknown> = { ...base };
   for (const [k, v] of Object.entries(extra)) if (!(k in base)) out[k] = v;
-  if (err !== undefined) out.err = clean(serializeError(clean(err)));
+  if (err !== undefined) out.err = clean(serializeError(err));
   try { return JSON.stringify(out); }
   catch { return JSON.stringify({ level, time: base.time, msg: base.msg, logError: "champs non sérialisables" }); }
 }

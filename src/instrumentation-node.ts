@@ -8,7 +8,7 @@ import { runLlmSyncIfDue, runObservedSuspension } from "@/lib/llm-registry/job";
 import { installStructuredConsole, log } from "@/lib/observability/logger";
 import { closeInterruptedRuns, trackJob } from "@/lib/observability/heartbeat";
 import { record5xx } from "@/lib/observability/http-errors";
-import { REQUEST_ID_HEADER } from "@/lib/observability/request-id";
+import { CLIENT_REQUEST_ID_HEADER, isServerRequestId, REQUEST_ID_HEADER } from "@/lib/observability/request-id";
 import { runOpsWatchTick } from "@/lib/observability/ops-watch";
 import { bootedAt } from "@/lib/observability/snapshot";
 import { OPS_WATCH_EVERY_MS } from "@/lib/observability/jobs";
@@ -16,9 +16,10 @@ import { syncIntervalHours } from "@/lib/llm-registry/config";
 
 /** Erreur serveur rapportée par Next (onRequestError) : journal structuré avec l'identifiant de requête, et compte pour l'alerte de rafale de 5xx. */
 export function reportRequestError(err: unknown, request: { path: string; method: string; headers: Record<string, string | string[] | undefined> }, context: { routerKind: string; routePath: string; routeType: string }) {
-  const id = request.headers[REQUEST_ID_HEADER];
+  const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+  const id = one(request.headers[REQUEST_ID_HEADER]), clientId = one(request.headers[CLIENT_REQUEST_ID_HEADER]);
   record5xx();
-  log.error("erreur serveur", { requestId: Array.isArray(id) ? id[0] : id, method: request.method, path: request.path.split("?")[0], routeType: context.routeType, routePath: context.routePath, err });
+  log.error("erreur serveur", { requestId: isServerRequestId(id) ? id : undefined, clientRequestId: clientId, method: request.method, path: request.path.split("?")[0], routeType: context.routeType, routePath: context.routePath, err });
 }
 
 /** Démarrage du serveur : migrations, puis planification interne — lectures et revues de chaque logement à son rythme. */

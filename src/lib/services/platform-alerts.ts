@@ -3,8 +3,8 @@
  *
  * - Une seule alerte non résolue par clé (index unique) ; une anomalie qui persiste ne fait que rafraîchir son détail.
  * - Résolution automatique : ops-watch.ts résout l'alerte quand la situation revient à la normale.
- * - E-mail (Resend, gabarit email/templates/ops-alert.ts) avec anti-spam (OPS_MAIL) : un e-mail à l'ouverture, un rappel par jour au plus (3 rappels), pas d'e-mail si la même clé
- *   vient d'être notifiée il y a moins d'une heure (clignotement), plafond de 6 e-mails par heure, 5 tentatives au plus. Sans Resend (RESEND_API_KEY ou EMAIL_FROM absents) ou sans
+ * - E-mail (Resend, gabarit email/templates/ops-alert.ts) avec anti-spam (OPS_MAIL) : un e-mail à l'ouverture, un rappel par jour au plus (3 rappels), e-mail différé (non abandonné) tant que la même clé
+ *   a été notifiée il y a moins d'une heure (clignotement), plafond de 6 e-mails par heure, 5 tentatives au plus par fenêtre de 24 h (compteur remis à 0 à chaque nouvelle fenêtre). Sans Resend (RESEND_API_KEY ou EMAIL_FROM absents) ou sans
  *   exploitant déclaré, rien n'est tenté : l'alerte reste visible dans « Santé de la plateforme ».
  */
 import { and, desc, eq, gte, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
@@ -53,19 +53,25 @@ export async function notifyPlatformAlert(a: PlatformAlert, now = new Date()): P
   const to = llmAdminEmails();
   if (!to.length) return false;
   const first = a.notifiedAt === null, reminder = !first;
-  if (a.status !== "OPEN" || a.notifyAttempts >= OPS_MAIL.maxAttempts) return false;
+  if (a.status !== "OPEN") return false;
   if (reminder && (a.notifyCount > OPS_MAIL.maxReminders || +now - +a.notifiedAt! < OPS_MAIL.reminderEveryMs)) return false;
+  if (a.notifyAttempts >= OPS_MAIL.maxAttempts) {
+    // 5 échecs d'envoi : plus d'essai dans cette fenêtre. Une nouvelle fenêtre quotidienne (24 h après la dernière tentative) remet le compteur à 0, sinon un rappel ou une première
+    // notification qui a échoué 5 fois ne serait plus jamais renvoyé alors que l'alerte reste ouverte.
+    if (!a.notifyAttemptedAt || +now - +a.notifyAttemptedAt < OPS_MAIL.reminderEveryMs) return false;
+    const reset = await db.update(platformAlerts).set({ notifyAttempts: 0 })
+      .where(and(eq(platformAlerts.id, a.id), eq(platformAlerts.status, "OPEN"), gte(platformAlerts.notifyAttempts, OPS_MAIL.maxAttempts), eq(platformAlerts.notifyAttemptedAt, a.notifyAttemptedAt))).returning({ id: platformAlerts.id });
+    if (!reset.length) return false;
+    log.info("alerte d'exploitation : nouvelle fenêtre d'envoi, compteur de tentatives remis à zéro", { alertKey: a.dedupeKey });
+  }
   if (a.notifyAttemptedAt && +now - +a.notifyAttemptedAt < OPS_MAIL.retryAfterMs) return false;
 
   const hourAgo = new Date(+now - 3600_000);
   if (first) {
     // même clé notifiée il y a moins d'une heure (alerte qui clignote) : visible dans l'application, pas de nouvel e-mail
     const [recent] = await db.select({ id: platformAlerts.id }).from(platformAlerts).where(and(eq(platformAlerts.dedupeKey, a.dedupeKey), ne(platformAlerts.id, a.id), gte(platformAlerts.notifiedAt, new Date(+now - OPS_MAIL.reopenQuietMs)))).limit(1);
-    if (recent) {
-      await db.update(platformAlerts).set({ notifyAttempts: OPS_MAIL.maxAttempts }).where(eq(platformAlerts.id, a.id));
-      log.info("alerte d'exploitation : e-mail non renvoyé (même alerte notifiée il y a moins d'une heure)", { alertKey: a.dedupeKey });
-      return false;
-    }
+    // différé, pas abandonné : notifyAttempts n'est pas touché, notifyPending renvoie l'e-mail dès que la dernière notification de la clé a plus d'une heure (si l'alerte est encore ouverte)
+    if (recent) { log.debug("alerte d'exploitation : e-mail différé (même clé notifiée il y a moins d'une heure)", { alertKey: a.dedupeKey }); return false; }
   }
   // plafond global : au-delà, on réessaie au passage suivant (l'alerte n'est pas perdue, seulement différée)
   const [sent] = await db.select({ n: sql<number>`count(*)::int` }).from(platformAlerts).where(gte(platformAlerts.notifiedAt, hourAgo));
