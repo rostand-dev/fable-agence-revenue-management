@@ -183,7 +183,7 @@ jobs:
   # Compilation de production de Next.js : détecte les erreurs que le typecheck seul ne voit pas.
   build:
     name: Build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # Même système que les morceaux E2E, qui réutilisent cette compilation.
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -218,7 +218,7 @@ jobs:
   tests-e2e-morceaux:
     name: E2E (morceau ${{ matrix.morceau }}/4)
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # Playwright : ubuntu-latest (26.04) n'a plus certaines polices requises par --with-deps ; à réexaminer avant la fin du support de 24.04.
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -379,7 +379,7 @@ jobs:
     needs: changements
     # En cas de doute (job « Changements » en échec), la landing est testée.
     if: ${{ !cancelled() && needs.changements.outputs.landing != 'false' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # Playwright : ubuntu-latest (26.04) n'a plus certaines polices requises par --with-deps ; à réexaminer avant la fin du support de 24.04.
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
