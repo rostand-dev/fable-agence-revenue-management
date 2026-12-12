@@ -61,7 +61,7 @@ jobs:
         if: steps.config.outputs.run == 'true'
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         if: steps.config.outputs.run == 'true'
         with:
           node-version: 22
