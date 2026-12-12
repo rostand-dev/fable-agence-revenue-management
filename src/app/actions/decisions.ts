@@ -49,5 +49,5 @@ export async function resetDemoAction(_: FormState, __: FormData) {
 export async function chatAction(_: FormState, fd: FormData) {
   const q = s(fd, "question").trim();
   if (q.length < 2) return { error: "Écrivez une question." };
-  return run((a) => askAgent(a.tenantId, s(fd, "agentId"), s(fd, "opportunityId") || null, q.slice(0, 600)));
+  return run((a) => askAgent(a.tenantId, s(fd, "agentId"), s(fd, "opportunityId") || null, q.slice(0, 600), a.role));
 }

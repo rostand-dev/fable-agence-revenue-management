@@ -4,7 +4,22 @@
  */
 import type { FakeLlmReply, FakeLlmRequest } from "./fake-llm-server";
 
+/** Faits de l'espace reçus par un agent en conversation (« Faits de l'espace » dans son prompt) : le faux modèle les restitue, pour vérifier de bout en bout ce qu'il a reçu. */
+function contextEcho(req: FakeLlmRequest): string | null {
+  if (!req.system.includes("Faits de l'espace")) return null;
+  const q = req.user.toLowerCase();
+  if (q.includes("périmètre de données")) return "Sections reçues : " + Array.from(req.system.matchAll(/^## (.+)$/gm)).map((m) => m[1]).join(" | ") + ".";
+  if (q.includes("logement")) {
+    const block = req.system.split("## logements du portefeuille\n")[1]?.split("\n\n")[0] ?? "";
+    const names = Array.from(block.matchAll(/^- (.+?) \(/gm)).map((m) => m[1]);
+    return names.length ? "Logements connus : " + names.join(", ") + "." : "Aucun logement dans mon périmètre.";
+  }
+  return null;
+}
+
 export function e2eFakeReply(req: FakeLlmRequest): FakeLlmReply {
+  const echo = contextEcho(req);
+  if (echo) return echo;
   if (req.body?.stream) return "Réponse de test de l'agent, fondée sur les faits du dossier.";
   // chat d'un agent servi en un seul bloc (fournisseurs autres qu'Anthropic)
   if (req.system.includes("Tu réponds au propriétaire en 2 à 5 phrases")) return "Réponse de test de l'agent, fondée sur les faits du dossier.";

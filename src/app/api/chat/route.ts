@@ -29,7 +29,7 @@ export const POST = withRequestLog(async function POST(req: Request) {
     async start(ctrl) {
       const send = (o: unknown) => { try { ctrl.enqueue(enc.encode(JSON.stringify(o) + "\n")); } catch { /* navigateur parti */ } };
       try {
-        const c = await prepareChat(user.tenantId, agentId, opportunityId, question);
+        const c = await prepareChat(user.tenantId, agentId, opportunityId, question, user.role);
         let r = null, err: unknown;
         if (c.llm) {
           try { r = await streamLlm(c.llm, { system: c.system, messages: c.messages, maxTokens: CHAT_MAX_TOKENS }, (text) => send({ t: "delta", text })); }
