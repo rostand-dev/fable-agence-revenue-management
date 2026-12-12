@@ -138,6 +138,8 @@ export const AUDIT_TYPES = {
   "passkey.added": { category: "ACCESS", label: "Passkey ajoutée" },
   "passkey.removed": { category: "ACCESS", label: "Passkey retirée" },
   "passkey.login": { category: "ACCESS", label: "Connexion par passkey" },
+  "identity.linked": { category: "ACCESS", label: "Compte Google lié" },
+  "identity.unlinked": { category: "ACCESS", label: "Compte Google délié" },
   "access.denied": { category: "ACCESS", label: "Action refusée (droits insuffisants)" },
   // données personnelles (US-123) : droits de la personne titulaire du compte, puis conservation
   "account.data_exported": { category: "ACCESS", label: "Export des données du compte" },

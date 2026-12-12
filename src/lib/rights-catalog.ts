@@ -21,7 +21,7 @@ export const ACTION_RIGHTS: Record<string, Right> = {
   // actions/auth.ts
   signupAction: own, confirmSignupAction: own, loginAction: own, logoutAction: own, logoutEverywhereAction: own, verifyMfaLoginAction: own, requestPasswordResetAction: own, resetPasswordAction: own,
   // actions/mfa.ts (US-010) : sécurité personnelle du compte, ouverte à tous les rôles ; mot de passe et second facteur redemandés pour désactiver ou régénérer
-  startMfaEnrollmentAction: own, confirmMfaEnrollmentAction: own, disableMfaAction: own, regenerateRecoveryCodesAction: own, passkeyLoginOptionsAction: own, passkeyLoginAction: own, passkeySecondFactorOptionsAction: own, passkeySecondFactorVerifyAction: own, passkeyRegisterOptionsAction: own, passkeyRegisterFinishAction: own, renamePasskeyAction: own, removePasskeyAction: own, passkeyProofOptionsAction: own, passkeyProofVerifyAction: own,
+  startMfaEnrollmentAction: own, startGoogleLinkAction: own, unlinkGoogleAction: own, confirmMfaEnrollmentAction: own, disableMfaAction: own, regenerateRecoveryCodesAction: own, passkeyLoginOptionsAction: own, passkeyLoginAction: own, passkeySecondFactorOptionsAction: own, passkeySecondFactorVerifyAction: own, passkeyRegisterOptionsAction: own, passkeyRegisterFinishAction: own, renamePasskeyAction: own, removePasskeyAction: own, passkeyProofOptionsAction: own, passkeyProofVerifyAction: own,
   // actions/account.ts (US-123) : réservés au propriétaire du compte (`account.data`), mot de passe redemandé ; l'annulation par lien n'a pas de session
   requestAccountDeletionAction: { permission: "account.data" }, cancelAccountDeletionAction: { open: "Annulation par le lien reçu par e-mail, sans session : le jeton à usage limité fait foi, et il ne permet que d'annuler une suppression." },
   // actions/costs.ts, seasons.ts
@@ -101,6 +101,8 @@ export const GET_ROUTES: Record<string, "lecture" | { ecrit: string }> = {
   "api/health/live": "lecture",
   "api/rapports/[id]/export": { ecrit: "Consigne l'export au journal d'audit." },
   "api/rapports/historique": { ecrit: "Consigne l'export au journal d'audit." },
+  "api/auth/google/start": { ecrit: "Pose le cookie chiffré state/nonce/PKCE (10 minutes) et note la tentative pour la limitation de débit ; rien n'est lié ni créé avant le retour de Google." },
+  "api/auth/google/callback": { ecrit: "Retour de Google : ouvre une session, crée le compte (inscription) ou lie l'identité d'un compte connecté ; chaque issue est consignée au journal et limitée en débit." },
   "api/session/restore": { ecrit: "Rouvre la session d'un appareil « Rester connecté » (jeton rotatif) et le consigne au journal." },
   "api/v1/owners": { ecrit: "Crée le propriétaire par défaut de l'espace s'il n'existe pas encore (rejouable, jamais deux)." },
   "api/v1/properties": "lecture",

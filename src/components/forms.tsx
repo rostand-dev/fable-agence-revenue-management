@@ -9,6 +9,7 @@ import { isSubmitter, PENDING_DELAY_MS, SLOW_AFTER_MS, SLOW_LABEL, submitState }
 import type { Permission } from "@/lib/rbac";
 import { Icon } from "./Icon";
 import { PasskeyProofButton } from "./PasskeyUi";
+import { GoogleReauthLink } from "./GoogleBits";
 import { LockContext, ScopeContext, useDelayed, useFocusBack, useReportBusy } from "./pending";
 import { useRefusal } from "./Rights";
 import { dismissKey, dismissRetries, dismissToast, toast } from "@/lib/toasts";
@@ -20,7 +21,7 @@ import { useShowIntent, type Intent } from "./optimistic";
  * `note` : information à garder sous les yeux après une réussite ; elle reste dans le formulaire jusqu'à l'envoi suivant.
  * `undoable` : le geste réussi peut encore être annulé ; la notification le propose alors (si le formulaire porte `undo`).
  */
-export type FormState = { error?: string; ok?: string; note?: string; reauth?: boolean; /** L'action demande aussi le code du second facteur (champ `mfaCode`). */ mfa?: boolean; /** Une passkey peut remplacer le code (avec `mfa`). */ passkey?: boolean; field?: string; offline?: boolean; undoable?: boolean; proof?: string; /** Une tâche en arrière-plan vient d'être lancée : l'écran en suit l'avancement. */ job?: boolean } | null;
+export type FormState = { error?: string; ok?: string; note?: string; reauth?: boolean; /** Compte sans mot de passe : l'action demande de confirmer l'identité avec Google (bouton à la place du champ mot de passe). */ google?: boolean; /** L'action demande aussi le code du second facteur (champ `mfaCode`). */ mfa?: boolean; /** Une passkey peut remplacer le code (avec `mfa`). */ passkey?: boolean; field?: string; offline?: boolean; undoable?: boolean; proof?: string; /** Une tâche en arrière-plan vient d'être lancée : l'écran en suit l'avancement. */ job?: boolean } | null;
 type ServerAction = (prev: FormState, fd: FormData) => Promise<FormState>;
 
 /** Sujet d'un geste annulable : le dossier ou l'alerte que désigne le formulaire. */
@@ -214,6 +215,13 @@ export function ActionForm({ action, children, hidden, style, className, id, res
           <input ref={mfaCode} id={`${reauthId}-mfa`} name="mfaCode" type="text" autoComplete="one-time-code" autoCapitalize="characters" spellCheck={false} maxLength={14} required={!state.passkey} aria-describedby={`${reauthId}-mfa-help`} />
           <span className="help" id={`${reauthId}-mfa-help`}>Code à 6 chiffres de votre application d'authentification, ou un code de secours. Demandé pour modifier une clé API quand la double authentification est active.{state.passkey ? " Vous pouvez aussi vérifier une passkey." : ""}</span>
           {state.passkey && <PasskeyProofButton />}
+        </div>
+      )}
+      {state?.google && (
+        <div className="field reauth-field" style={{ marginTop: 12 }} data-testid="reauth-google">
+          <p style={{ margin: 0, fontWeight: 600 }}>Confirmez votre identité</p>
+          <span className="help">Votre compte n'a pas de mot de passe. Par sécurité, Google redemande la connexion avant de modifier une clé API ; vous reviendrez sur cette page pour valider.</span>
+          <GoogleReauthLink />
         </div>
       )}
       {state?.reauth && (

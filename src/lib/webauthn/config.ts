@@ -88,9 +88,9 @@ export function cleanPasskeyName(raw: string | null | undefined, fallback: strin
 
 /**
  * Retirer une passkey est refusé quand elle est le dernier moyen de connexion sans mot de passe d'un compte qui n'a pas (ou plus) de mot de passe.
- * `hasPassword` : le compte a un mot de passe utilisable.
+ * `hasPassword` : le compte a un autre moyen de se connecter que cette passkey : mot de passe utilisable, ou compte Google lié (US-010).
  */
 export function canRemovePasskey(o: { hasPassword: boolean; passkeys: number }): { ok: true } | { ok: false; reason: string } {
-  if (o.passkeys <= 1 && !o.hasPassword) return { ok: false, reason: "Cette passkey est votre dernier moyen de connexion : définissez d'abord un mot de passe ou ajoutez un autre moyen de connexion." };
+  if (o.passkeys <= 1 && !o.hasPassword) return { ok: false, reason: "Cette passkey est votre dernier moyen de connexion : définissez d'abord un mot de passe, liez un compte Google ou ajoutez un autre moyen de connexion." };
   return { ok: true };
 }

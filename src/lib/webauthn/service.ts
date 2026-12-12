@@ -108,9 +108,13 @@ export async function removePasskey(u: MfaUser, passkeyId: string): Promise<{ ok
   const out = await db.transaction(async (tx) => {
     const [cred] = await tx.select().from(schema.webauthnCredentials).where(and(eq(schema.webauthnCredentials.id, passkeyId), eq(schema.webauthnCredentials.userId, u.id)));
     if (!cred) return { error: "Cette passkey n'existe plus.", name: undefined };
+    // verrou sur l'utilisateur : un retrait de passkey et une déliaison de Google simultanés ne peuvent pas laisser le compte sans moyen de connexion
+    await tx.execute(sql`select 1 from users where id = ${u.id} for update`);
     const [row] = await tx.select({ hash: schema.users.passwordHash }).from(schema.users).where(eq(schema.users.id, u.id));
     const [{ n }] = await tx.select({ n: sql<number>`count(*)::int` }).from(schema.webauthnCredentials).where(eq(schema.webauthnCredentials.userId, u.id));
-    const verdict = canRemovePasskey({ hasPassword: !!row?.hash, passkeys: n });
+    const [{ g }] = await tx.select({ g: sql<number>`count(*)::int` }).from(schema.userIdentities).where(eq(schema.userIdentities.userId, u.id));
+    // un compte Google lié est un autre moyen de connexion : la dernière passkey peut alors être retirée
+    const verdict = canRemovePasskey({ hasPassword: !!row?.hash || g > 0, passkeys: n });
     if (!verdict.ok) return { error: verdict.reason, name: undefined };
     await tx.delete(schema.webauthnCredentials).where(eq(schema.webauthnCredentials.id, cred.id));
     // plus aucun second facteur : codes de secours supprimés, sessions encore en attente supprimées (les ouvrir donnerait accès sans vérification)

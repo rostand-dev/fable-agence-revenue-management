@@ -20,7 +20,8 @@ export const users = pgTable("users", {
   tenantId: text("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
   email: text("email").notNull().unique(),
   name: text("name").notNull(),
-  passwordHash: text("password_hash").notNull(),
+  /** Vide pour un compte créé par Google (US-010) : la personne n'a pas de mot de passe tant qu'elle n'en définit pas un (lien « Mot de passe oublié »). */
+  passwordHash: text("password_hash"),
   role: text("role").notNull().default("OWNER"),
   createdAt: created(),
 });
@@ -31,6 +32,8 @@ export const sessions = pgTable("sessions", {
   expiresAt: ts("expires_at").notNull(),
   /** Dernière saisie du mot de passe dans cette session. Vide si la session vient d'un jeton « Rester connecté » : les actions sensibles (clés API) redemandent alors le mot de passe. */
   passwordVerifiedAt: ts("password_verified_at"),
+  /** Dernière confirmation de l'identité chez Google dans cette session (connexion ou « Confirmer avec Google ») : remplace le mot de passe pour les actions sensibles d'un compte sans mot de passe et sans second facteur. */
+  idpVerifiedAt: ts("idp_verified_at"),
   /** Mot de passe correct, second facteur (MFA) attendu : la session ne donne accès à rien et expire vite (10 min, sans prolongation). Faux dans tous les autres cas. */
   mfaPending: boolean("mfa_pending").notNull().default(false),
   /** Dernier second facteur vérifié dans cette session. Vide pour une session rétablie par « Rester connecté » : les actions sensibles le redemandent. */
@@ -78,6 +81,17 @@ export const webauthnCredentials = pgTable("webauthn_credentials", {
   createdAt: created(),
   lastUsedAt: ts("last_used_at"),
 }, (t) => [uniqueIndex("webauthn_credentials_credential_id").on(t.credentialId), index("webauthn_credentials_user").on(t.userId)]);
+
+/** Identités OIDC liées à un compte (US-010) : Google seulement. `subject` (« sub ») est l'identifiant stable chez le fournisseur ; l'e-mail du fournisseur est informatif (jamais utilisé pour relier un compte). */
+export const userIdentities = pgTable("user_identities", {
+  id: id(),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  provider: text("provider").notNull(),
+  subject: text("subject").notNull(),
+  email: text("email").notNull(),
+  createdAt: created(),
+  lastLoginAt: ts("last_login_at"),
+}, (t) => [uniqueIndex("user_identities_provider_subject").on(t.provider, t.subject), index("user_identities_user").on(t.userId)]);
 
 /** Défis WebAuthn : à usage unique et courts (5 minutes). Supprimés à la première lecture (réussie ou non). `purpose` : register, login (sans compte connu), assert (session en attente ou ouverte). */
 export const webauthnChallenges = pgTable("webauthn_challenges", {

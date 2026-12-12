@@ -3,10 +3,12 @@ import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth";
 import { isProtectedDemoAccount } from "@/lib/privacy/account-guard";
-import { mfaIssuerFromEnv } from "@/lib/mfa/policy";
+import { isMfaFresh, mfaIssuerFromEnv } from "@/lib/mfa/policy";
 import { qrSvg } from "@/lib/mfa/qr";
 import { allowSecondFactorAttempt, confirmEnrollment, disableMfa, hasMfa, regenerateRecoveryCodes, startEnrollment, TOO_MANY_MFA } from "@/lib/mfa/service";
 import { groupSecret, otpauthUri } from "@/lib/mfa/totp";
+import { hasPassword } from "@/lib/oidc/service";
+import { isIdpFresh } from "@/lib/oidc/config";
 import { MFA_FIELD, verifyPasswordNow, verifySecondFactorAlways } from "@/lib/reauth";
 
 /** `enroll` : secret et QR à scanner (activation en cours) ; `codes` : codes de secours, montrés une seule fois ; `field` : champ en cause. */
@@ -35,6 +37,8 @@ export async function confirmMfaEnrollmentAction(_: MfaState, fd: FormData): Pro
   // le mot de passe est exigé à chaque activation (une session volée ne doit pas suffire à poser un second facteur) ; contrôlé avant le code, qui n'est alors pas consommé
   const badPw = await verifyPasswordNow(u, String(fd.get("password") ?? ""), "activer la double authentification");
   if (badPw) return badPw;
+  // compte sans mot de passe : une session sans preuve récente (Google ou second facteur déjà en place) ne suffit pas à poser un second facteur
+  if (!(await hasPassword(u.id)) && !isIdpFresh(u.idpVerifiedAt) && !isMfaFresh(u.mfaVerifiedAt)) return { error: "Pour activer la double authentification, confirmez d'abord votre identité avec Google : bouton « Confirmer avec Google ».", field: "google" };
   if (!(await allowSecondFactorAttempt(u.id, await headers()))) return { error: TOO_MANY_MFA, field: MFA_FIELD };
   const codes = await confirmEnrollment(u, u.sessionId, String(fd.get(MFA_FIELD) ?? ""));
   if (!codes) return { error: "Code incorrect ou expiré. Vérifiez l'heure de votre téléphone et saisissez le code affiché maintenant.", field: MFA_FIELD };

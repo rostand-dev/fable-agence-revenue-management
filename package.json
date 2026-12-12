@@ -22,6 +22,7 @@
     "e2e:landing": "playwright test -c landing/playwright.config.ts",
     "fixtures:pricelabs": "tsx scripts/pricelabs-fixture.ts",
     "fake:pricelabs": "tsx scripts/fake-pricelabs-server.ts",
+    "fake:oidc": "tsx scripts/fake-oidc-server.ts",
     "charge:seed": "tsx scripts/charge/seed.ts",
     "charge:run": "tsx scripts/charge/run.ts",
     "charge:fumee": "tsx scripts/charge/run.ts --fumee"
@@ -30,7 +31,9 @@
     "@simplewebauthn/browser": "^14.2.0",
     "@simplewebauthn/server": "^14.2.0",
     "drizzle-orm": "^0.45.4",
+    "jose": "^6.3.1",
     "next": "^16.4.6",
+    "openid-client": "^6.9.1",
     "pg": "^8.23.1",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",

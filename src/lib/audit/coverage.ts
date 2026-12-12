@@ -34,6 +34,9 @@ export const ACTION_COVERAGE: Record<string, Coverage> = {
   renamePasskeyAction: { exempt: "Change seulement le libellé d'une passkey de la personne : aucun effet sur la connexion ni sur les droits." },
   removePasskeyAction: { events: ["passkey.removed", "mfa.attempts_limited", "mfa.recovery_used"] },
   passkeyProofOptionsAction: { exempt: "Génère un défi à usage unique pour la session ouverte ; aucune donnée du compte n'est modifiée." },
+  // actions/identities.ts (US-010, connexion Google)
+  startGoogleLinkAction: { exempt: "Prépare l'aller chez Google après contrôle du mot de passe et du second facteur ; rien n'est lié avant le retour de Google, où l'événement identity.linked est écrit (route /api/auth/google/callback)." },
+  unlinkGoogleAction: { events: ["identity.unlinked", "mfa.attempts_limited", "mfa.recovery_used"] },
   passkeyProofVerifyAction: { exempt: "Pose une preuve de session de deux minutes (second facteur frais) sans modifier le compte ; l'action sensible qui l'utilise écrit son propre événement." },
   // actions/account.ts (US-123)
   requestAccountDeletionAction: { events: ["account.deletion_requested", "access.denied"] },

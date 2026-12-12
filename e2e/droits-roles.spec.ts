@@ -238,7 +238,7 @@ test("Analyste : écrans de saisie réservés, formulaires verrouillés avec exp
     await expect(page.locator(".rights-notice")).toHaveCount(2); // réglages de l'espace, puis fonctions des logements
     await expect(page.getByLabel("Nom de l'espace")).toBeDisabled();
     // export, suppression de son propre compte (US-123), double authentification et passkeys (US-010) : droits de la personne, quel que soit son rôle
-    expect((await activeSubmits(page)).filter((b) => !["Exporter mes données", "Supprimer mon compte", "Activer la double authentification", "Ajouter cette passkey"].includes(b))).toEqual([]);
+    expect((await activeSubmits(page)).filter((b) => !["Exporter mes données", "Supprimer mon compte", "Activer la double authentification", "Ajouter cette passkey", "Continuer vers Google", "Délier mon compte Google"].includes(b))).toEqual([]);
     await expect(page.getByRole("button", { name: "Se déconnecter partout" })).toBeEnabled();
     await shot(page, "compte-analyste");
     await page.goto("/modeles/budget");
