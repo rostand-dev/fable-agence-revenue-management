@@ -193,16 +193,18 @@ Les US-090 à 094 sont codées et testées contre un faux serveur, mais jamais v
 
 ### Ce que fait le témoin
 
-Un prix daté **égal au prix déjà recommandé** par PriceLabs est posé sur une date lointaine et libre, relu, puis retiré. Le prix publié ne change pas. Quatre étapes, chacune horodatée à la seconde, avec son reçu et ses empreintes :
+Un prix daté **égal au prix déjà publié** (celui envoyé aux canaux, `user_price`) de la date est posé sur une date lointaine et libre, relu, puis retiré. Le prix publié ne change pas, quelle que soit la date. (Si le prix publié d'une date est inconnu, le prix recommandé le remplace.) Quatre étapes, chacune horodatée à la seconde, avec son reçu et ses empreintes :
 
 | Étape | Ce qui se passe |
 |---|---|
-| 1. Précondition | État réel relu chez PriceLabs (annonce, limites, grille de J+80 à J+89, prix datés) ; choix de la date ; mêmes préconditions que toute écriture (US-091). **Une lecture qui échoue arrête tout : aucun appel d'écriture.** |
-| 2. Écriture | `POST /listings/{id}/overrides`, prix fixe égal au prix recommandé, motif « NuitSignal : écriture témoin… ». Journal d'abord (`external_writes`, clé d'idempotence `<témoin>:APPLY`), instantané d'avant et son empreinte, reçu (US-090, US-092). |
-| 3. Relecture | Le prix daté est relu et comparé à ce qui a été écrit ; instantané d'après et empreinte. Un écart = écriture non confirmée, jamais vérifiée. |
+| 1. Précondition | État réel relu chez PriceLabs (annonce, limites, grille de J+45 à J+89, prix datés) ; choix de la date ; mêmes préconditions que toute écriture (US-091). **Une lecture qui échoue arrête tout : aucun appel d'écriture.** |
+| 2. Écriture | `POST /listings/{id}/overrides`, prix fixe égal au prix publié de la date, motif « NuitSignal : écriture témoin… ». Journal d'abord (`external_writes`, clé d'idempotence `<témoin>:APPLY`), instantané d'avant et son empreinte, reçu (US-090, US-092). |
+| 3. Relecture | Le prix daté relu est comparé à la valeur écrite (le prix publié), jamais au recommandé ; instantané d'après et empreinte. Un écart = écriture non confirmée, jamais vérifiée. |
 | 4. Retour arrière | `DELETE /listings/{id}/overrides` par le chemin US-093 (la date n'avait aucun prix daté avant : il est supprimé, PriceLabs reprend son calcul), puis relecture : plus aucun prix daté. |
 
-**Choix de la date** (`chooseWitnessDate`, pur et testé) : la première date de J+80 à J+89 qui est libre dans le calendrier local (ni réservée, ni bloquée, aucune nuit de réservation), présente dans la grille relue avec un prix recommandé positif entre le minimum et le maximum de l'annonce, et **sans aucun prix daté** chez PriceLabs. Aucune ne convient : témoin refusé, rien n'est écrit, chaque date dit pourquoi.
+**Choix de la date** (`chooseWitnessDate`, pur et testé) : la première date de **J+45 à J+89** (constantes `WITNESS_FROM_DAYS` et `WITNESS_TO_DAYS`) qui est libre dans le calendrier local (ni réservée, ni bloquée, aucune nuit de réservation), présente dans la grille relue avec un prix recommandé positif, et **sans aucun prix daté** chez PriceLabs.
+
+**Prix écrit = prix publié.** La grille PriceLabs est recalculée chaque jour et le dernier prix synchronisé vers les canaux (`user_price`, `sentPrices`) est en retard sur le prix recommandé (`price`) : sur un vrai compte, presque aucune date n'a `price = user_price` (exemple relevé : 2027-03-04, recommandé 91, publié 97). Écrire le recommandé aurait donc *changé* le prix publié, et exiger l'égalité bloquait tout. Le témoin écrit désormais le **prix publié** de la date : un prix daté fixe égal à ce que les canaux affichent déjà ne change rien, quelle que soit la date. Le prix publié doit être entier, positif et entre le minimum et le maximum de l'annonce (sinon la date est écartée) ; **inconnu**, il est remplacé par le recommandé (soumis aux mêmes bornes). La fenêtre est élargie (45 dates au lieu de 10) pour laisser plus de choix. La relecture compare le prix daté relu à la valeur écrite. Aucune date ne convient : témoin refusé, rien n'est écrit ; le détail donne les 3 premiers motifs puis compte les autres par motif (`noWitnessDateMessage`, `WITNESS_REASONS_SHOWN`).
 
 **Suppression d'un prix daté : prise en charge.** Le contrat documenté (tableau ci-dessus : `DELETE /v1/listings/{id}/overrides`, 204) et le faux serveur la gèrent, et US-093 s'en sert déjà. Le retour arrière du témoin est donc une vraie suppression, pas un simple « même valeur laissée en place ». Pourquoi pas l'option « ne pas retirer » : un prix daté fixe, même égal au prix recommandé, **fige** la date (PriceLabs cesse de la recalculer tant qu'il existe). Si le retrait échoue malgré tout, le témoin passe en « Écrite mais non retirée », une alerte critique est levée, et l'écran propose « Retirer le prix daté maintenant » (même chemin, reprise sûre) ; on peut aussi le supprimer à la main dans PriceLabs (la date est indiquée).
 
@@ -245,7 +247,7 @@ Un prix daté **égal au prix déjà recommandé** par PriceLabs est posé sur u
 ### Limites connues
 
 - La preuve vaut pour **l'annonce et la clé testées** et pour le comportement de l'API au moment du test ; elle ne garantit pas les écritures futures (limites de débit, changement de contrat).
-- Un prix daté de NuitSignal, même égal au recommandé, fige la date tant qu'il existe : la fenêtre est de quelques secondes ; un arrêt brutal du serveur entre l'écriture et le retrait laisse le témoin « interrompu » (8 min plus tard) et demande le retrait manuel ou « Retirer le prix daté maintenant ».
+- Un prix daté de NuitSignal, même égal au prix publié, fige la date tant qu'il existe : la fenêtre est de quelques secondes ; un arrêt brutal du serveur entre l'écriture et le retrait laisse le témoin « interrompu » (8 min plus tard) et demande le retrait manuel ou « Retirer le prix daté maintenant ».
 - Le témoin n'éprouve ni l'écriture du prix minimum ou de base (`POST /listings`), ni le retour arrière de ces valeurs : ceux-ci passent par les vraies actions, à faible portée au début.
 
 *(Les sections des autres US sont ajoutées au fil de l'épic.)*

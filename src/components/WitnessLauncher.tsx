@@ -30,8 +30,8 @@ export function WitnessLauncher({ propertyId, propertyName, label = "Lancer l'é
           </div>
           <div className="confirm-body">
             <ol className="witness-explain">
-              <li>NuitSignal relit l'état chez PriceLabs et choisit une date libre entre J+80 et J+89, sans prix daté.</li>
-              <li>Il écrit sur cette date un prix daté <strong>égal au prix déjà recommandé</strong> par PriceLabs.</li>
+              <li>NuitSignal relit l'état chez PriceLabs et choisit une date libre entre J+45 et J+89, sans prix daté.</li>
+              <li>Il écrit sur cette date un prix daté <strong>égal au prix déjà publié</strong> sur les canaux pour cette date : le prix publié ne change pas.</li>
               <li>Il relit pour vérifier, puis supprime ce prix daté : PriceLabs reprend son calcul.</li>
             </ol>
             <p className="help" style={{ margin: 0 }}>Chaque étape est consignée (reçu, empreintes avant et après, journal d'audit). Si une relecture échoue, rien n'est envoyé.</p>

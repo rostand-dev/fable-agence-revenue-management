@@ -781,7 +781,7 @@ export const writeWitnesses = pgTable("write_witnesses", {
   tenantId: text("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
   propertyId: text("property_id").notNull().references(() => properties.id, { onDelete: "cascade" }),
   status: text("status").notNull(),
-  /** Date de séjour choisie (J+80 à J+89), null tant que la lecture préalable n'a pas abouti */
+  /** Date de séjour choisie (J+45 à J+89), null tant que la lecture préalable n'a pas abouti */
   witnessDate: date("witness_date", { mode: "string" }),
   /** Prix recommandé par PriceLabs pour cette date, en centimes, et prix écrit (égaux par construction) */
   priceCents: integer("price_cents"),

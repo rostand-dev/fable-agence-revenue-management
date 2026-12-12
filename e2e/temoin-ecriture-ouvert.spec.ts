@@ -58,7 +58,7 @@ test("Écriture témoin, verrou ouvert : confirmation, écriture, relecture, ret
   await panel.getByTestId("witness-open").click();
   const dialog = page.getByTestId("witness-dialog");
   await expect(dialog.getByRole("heading", { name: "Lancer l'écriture témoin ?" })).toBeVisible();
-  await expect(dialog.getByText("égal au prix déjà recommandé")).toBeVisible();
+  await expect(dialog.getByText("égal au prix déjà publié")).toBeVisible();
   await expectNoHorizontalOverflow(page, "fenêtre de confirmation de l'écriture témoin");
   await dialog.screenshot({ path: info.outputPath("temoin-confirmation.png") });
   await info.attach("temoin-confirmation", { path: info.outputPath("temoin-confirmation.png"), contentType: "image/png" });
@@ -82,7 +82,9 @@ test("Écriture témoin, verrou ouvert : confirmation, écriture, relecture, ret
   const steps = proof.getByTestId("witness-step");
   await expect(steps).toHaveCount(4);
   for (const s of ["PRECONDITION", "WRITE", "READBACK", "ROLLBACK"]) await expect(proof.locator(`[data-step="${s}"]`)).toHaveAttribute("data-status", "OK");
-  await expect(proof.locator('[data-step="PRECONDITION"]')).toContainText("prix recommandé");
+  await expect(proof.locator('[data-step="PRECONDITION"]')).toContainText(/prix publié .* \(prix recommandé .*\)/); // le faux serveur publie le recommandé + 2 € avant J+80 : publié ≠ recommandé, et c'est le publié qui est écrit
+  await expect(proof.locator('[data-step="PRECONDITION"]')).toContainText("le prix envoyé aux canaux ne change pas");
+  await expect(proof.getByText("égal au prix publié").first()).toBeVisible();
   await expect(proof.locator('[data-step="WRITE"]')).toContainText(`POST /listings/${listing}/overrides → 200`);
   await expect(proof.locator('[data-step="ROLLBACK"]')).toContainText(`DELETE /listings/${listing}/overrides → 204`);
   await expect(proof.locator('[data-step="WRITE"] time')).toHaveAttribute("datetime", /^\d{4}-\d{2}-\d{2}T/);

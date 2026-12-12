@@ -40,16 +40,19 @@ const auditOf = async (tenantId: string, type: string) => (await db.select().fro
 const writeCalls = (w: FakePriceLabsWriter) => w.calls.filter((c) => c.method !== "getOverrides");
 
 describe("écriture témoin : parcours complet", () => {
-  it("écrit un prix daté égal au prix recommandé, le relit, le retire, relit : VERIFIED, journal, empreintes, audit", async () => {
+  it("écrit un prix daté égal au prix PUBLIÉ (≠ recommandé), le relit, le retire, relit : VERIFIED, journal, empreintes, audit", async () => {
     openGate();
     const { t, prop, read, writer, priorities } = await setup("ok");
     const w = await startWitness(t.actor, prop.id, { confirmed: true });
     expect(w.status).toBe("VERIFIED");
     expect(w.verifiedAt).toBeTruthy();
-    // la date est dans la fenêtre J+80 à J+89, le prix écrit est le prix recommandé relu chez PriceLabs
+    // la date est dans la fenêtre J+45 à J+89 (la première : J+45), le prix écrit est le prix publié (user_price), différent du recommandé dans le scénario nominal avant J+80
     expect(WIN).toContain(w.witnessDate);
-    const recommended = (await read.getPrices(FAKE_LISTING_ID, "superhote", w.witnessDate as any, w.witnessDate as any)).data[0].price;
-    expect(w.priceCents).toBe(Math.round(recommended * 100));
+    expect(w.witnessDate).toBe(WIN[0]);
+    const day = (await read.getPrices(FAKE_LISTING_ID, "superhote", w.witnessDate as any, w.witnessDate as any)).data[0];
+    expect(day.user_price).not.toBe(day.price);
+    expect(w.priceCents).toBe(Math.round(day.user_price * 100));
+    expect((w.steps[0] as any).detail).toContain("le prix envoyé aux canaux ne change pas");
     // un POST puis un DELETE, rien d'autre ; plus aucun prix daté à la fin (PriceLabs a repris son calcul)
     const calls = writeCalls(writer);
     expect(calls.map((c) => c.method)).toEqual(["setPriceOverrides", "deleteOverrides"]);
@@ -101,11 +104,36 @@ describe("écriture témoin : parcours complet", () => {
     expect(writer.overrides.get(FAKE_LISTING_ID)?.get(WIN[1])).toMatchObject({ price: "150" });
   });
 
-  it("écarte une date dont le prix envoyé aux canaux diffère du prix recommandé (« aucun effet sur le prix publié »)", async () => {
+  it("écrit le prix publié même quand il diffère du recommandé ; la relecture compare à ce prix écrit", async () => {
     openGate();
-    const { t, prop, read } = await setup("sentPrice");
+    const { t, prop, read, writer } = await setup("sentPrice");
     const row = (read.scenario.prices[FAKE_LISTING_ID] as any).data.find((d: any) => d.date === WIN[0]);
     row.user_price = Number(row.price) + 7;
+    const w = await startWitness(t.actor, prop.id, { confirmed: true });
+    expect(w.status).toBe("VERIFIED");
+    expect(w.witnessDate).toBe(WIN[0]);
+    expect(w.priceCents).toBe(Math.round(row.user_price * 100));
+    expect((writeCalls(writer)[0].args[2] as any[])[0]).toEqual({ date: WIN[0], priceCents: Math.round(row.user_price * 100) });
+    expect((w.steps[2] as any).detail).toContain("identique à celui écrit");
+  });
+
+  it("prix publié inconnu (user_price absent) : repli sur le prix recommandé", async () => {
+    openGate();
+    const { t, prop, read } = await setup("sentUnknown");
+    const row = (read.scenario.prices[FAKE_LISTING_ID] as any).data.find((d: any) => d.date === WIN[0]);
+    row.user_price = -1;
+    const w = await startWitness(t.actor, prop.id, { confirmed: true });
+    expect(w.status).toBe("VERIFIED");
+    expect(w.witnessDate).toBe(WIN[0]);
+    expect(w.priceCents).toBe(Math.round(row.price * 100));
+    expect((w.steps[0] as any).detail).toContain("prix publié inconnu");
+  });
+
+  it("prix publié hors des bornes de l'annonce : la date est sautée", async () => {
+    openGate();
+    const { t, prop, read } = await setup("sentBounds");
+    const row = (read.scenario.prices[FAKE_LISTING_ID] as any).data.find((d: any) => d.date === WIN[0]);
+    row.user_price = 99999;
     const w = await startWitness(t.actor, prop.id, { confirmed: true });
     expect(w.status).toBe("VERIFIED");
     expect(w.witnessDate).toBe(WIN[1]);
@@ -117,7 +145,8 @@ describe("écriture témoin : parcours complet", () => {
     await db.update(schema.calendarDays).set({ state: "BLOCKED" }).where(and(eq(schema.calendarDays.propertyId, prop.id), eq(schema.calendarDays.state, "FREE")));
     const w = await startWitness(t.actor, prop.id, { confirmed: true });
     expect(w.status).toBe("REFUSED");
-    expect(w.error).toContain("Aucune date de J+80 à J+89 ne convient");
+    expect(w.error).toContain("Aucune date de J+45 à J+89 ne convient");
+    expect(w.error).toContain("autres dates écartées");
     expect(writeCalls(writer)).toEqual([]);
     expect(await rowsOf(t.tenantId)).toEqual([]);
     expect(await auditOf(t.tenantId, "witness.refused")).toHaveLength(1);
