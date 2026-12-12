@@ -41,7 +41,7 @@ export default async function Compte({ searchParams }: { searchParams: Promise<{
   return (
     <Page title="Compte & sécurité" sub="Compte, droits, fonctions et sécurité" crumbs={[{ label: "Paramètres", href: "/parametres" }, { label: "Compte & sécurité" }]}>
       <LegacyAnchor targets={MOVED} />
-      <div className="page-head"><h1>Compte &amp; sécurité</h1><p>Votre espace est isolé : vos logements, vos décisions et votre journal ne sont visibles que de vous.</p></div>
+      <div className="page-head"><h1>Compte &amp; sécurité</h1><p>Votre espace est isolé : vos logements, vos décisions et votre journal ne sont visibles que des membres de votre espace.</p></div>
       <section className="section" style={{ marginTop: 0 }}>
         <h2>Compte</h2>
         <Recap rows={[["Nom", user.name], ["Adresse e-mail", user.email, true], ["Rôle", ROLE_LABEL[user.role]]]} />
@@ -92,7 +92,7 @@ export default async function Compte({ searchParams }: { searchParams: Promise<{
             <p className="section-note">Une archive ZIP avec vos données au format JSON et un fichier CSV par rubrique : compte, propriétaires, logements, annonces, réservations, relevés et confirmations que vous avez saisis, actions approuvées, journal d'audit, conversations avec les agents. Le LISEZ-MOI de l'archive précise ce qu'elle ne contient pas. Vos mots de passe et clés ne sont jamais inclus. Réservé au propriétaire du compte.</p>
             <ExportDataForm mfa={mfaMode} passkeys={passkeysAvailable && passkeyRows.length > 0} reauth={reauth} />
             <h3 style={{ marginTop: 28 }}>Supprimer mon compte</h3>
-            <p className="section-note">Votre compte, vos logements, vos réservations, vos décisions, vos clés et vos conversations seront supprimés <strong>définitivement {ACCOUNT_DELETION_GRACE_DAYS} jours après votre demande</strong>. Pendant ce délai, vous reconnecter (ou ouvrir le lien reçu par e-mail) annule la suppression : ne vous connectez plus si vous voulez qu'elle aille à son terme. Passé ce délai, la connexion est refusée jusqu'à la purge. Le journal d'audit est conservé sans votre nom ni votre adresse e-mail : il est en ajout seul pour garantir la traçabilité des décisions, et plus rien ne le rattache à vous.</p>
+            <p className="section-note">Votre compte, vos logements, vos réservations, vos décisions, vos clés et vos conversations seront supprimés, ainsi que les comptes des autres membres de l'espace s'il y en a, <strong>définitivement {ACCOUNT_DELETION_GRACE_DAYS} jours après votre demande</strong>. Pendant ce délai, vous reconnecter (ou ouvrir le lien reçu par e-mail) annule la suppression : ne vous connectez plus si vous voulez qu'elle aille à son terme. Passé ce délai, la connexion est refusée jusqu'à la purge. Le journal d'audit est conservé sans votre nom ni votre adresse e-mail : il est en ajout seul pour garantir la traçabilité des décisions, et plus rien ne le rattache à vous.</p>
             <DeleteAccountForm graceDays={ACCOUNT_DELETION_GRACE_DAYS} mfa={mfaMode} passkeys={passkeysAvailable && passkeyRows.length > 0} reauth={reauth} />
           </>
         )}

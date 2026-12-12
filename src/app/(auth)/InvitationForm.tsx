@@ -17,7 +17,6 @@ export function InvitationSummaryBlock({ s }: { s: InvitationSummary }) {
     <dl className="invite-recap" data-testid="invitation-resume">
       <div><dt>Espace</dt><dd>{s.tenantName}</dd></div>
       <div><dt>Rôle</dt><dd>{s.roleLabel}</dd></div>
-      <div><dt>Adresse e-mail</dt><dd>{s.email}</dd></div>
       {s.inviterName && <div><dt>Invité par</dt><dd>{s.inviterName}</dd></div>}
     </dl>
   );

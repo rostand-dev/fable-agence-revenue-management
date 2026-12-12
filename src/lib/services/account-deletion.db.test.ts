@@ -103,6 +103,24 @@ describe("purge définitive après 30 jours", () => {
     expect(await purgeAccount(d.id, new Date(+T0 + 31 * day))).toEqual({ purged: false, reason: "demande annulée" });
   });
 
+  it("un espace avec des membres (US-010) : la demande du propriétaire efface l'espace ET leurs comptes, leurs noms et adresses quittent le journal", async () => {
+    const a = await account("Equipe");
+    const membre = { id: newId("usr"), name: "Marguerite Membre", email: `marguerite-${newId("x")}@exemple.test` };
+    await db.insert(schema.users).values({ id: membre.id, tenantId: a.tenantId, email: membre.email, name: membre.name, passwordHash: "scrypt$x$y", role: "ANALYST" });
+    await db.insert(schema.sessions).values({ id: newId("ses"), userId: membre.id, expiresAt: new Date(Date.now() + day) });
+    await recordAudit(db, { tenantId: a.tenantId, actor: `user:${membre.id}`, type: "account.login", entity: "User", entityId: membre.id, summary: `${membre.name} se connecte (${membre.email}).` });
+    await requestAccountDeletion(a.user, T0);
+    await makeDue(a.userId);
+    const r = await purgeAccount((await tokenOf(a.userId)).id, new Date(+T0 + 31 * day));
+    expect(r).toMatchObject({ purged: true, tenantDeleted: true });
+    expect(await db.select().from(schema.users).where(eq(schema.users.tenantId, a.tenantId))).toHaveLength(0);
+    expect(await db.select().from(schema.users).where(eq(schema.users.id, membre.id))).toHaveLength(0);
+    expect(await db.select().from(schema.sessions).where(eq(schema.sessions.userId, membre.id))).toHaveLength(0);
+    const text = JSON.stringify((await db.select().from(schema.auditEvents).where(eq(schema.auditEvents.tenantId, a.tenantId))).map((e) => [e.summary, e.payload]));
+    expect(text).not.toContain("Marguerite");
+    expect(text).not.toContain(membre.email);
+  });
+
   it("efface l'espace entier (snapshots immuables, rapports, tables sans clé étrangère compris), garde l'audit sans nom ni adresse, laisse les autres espaces intacts", async () => {
     const a = await account("Purge"), b = await account("Voisin");
     await seedDemo(a.tenantId); await seedDemo(b.tenantId);

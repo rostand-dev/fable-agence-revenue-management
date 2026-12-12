@@ -17,7 +17,7 @@ export function InviteForm({ grantable }: { grantable: Role[] }) {
         <div className="field"><label htmlFor="invite-email">Adresse e-mail</label><input id="invite-email" name="email" type="email" required maxLength={254} autoComplete="off" inputMode="email" autoCapitalize="none" spellCheck={false} /></div>
         <div className="field"><label htmlFor="invite-role">Rôle</label><select id="invite-role" name="role" defaultValue={grantable.includes("ANALYST") ? "ANALYST" : grantable[0]}>{roleOptions(grantable)}</select></div>
       </div>
-      <span className="help" style={{ display: "block", marginTop: 8 }}>La personne reçoit un lien personnel, à usage unique. Son adresse ne peut pas être modifiée à l'acceptation.</span>
+      <p className="team-hint" style={{ marginTop: 8 }}>La personne reçoit un lien personnel, à usage unique. Son adresse ne peut pas être modifiée à l'acceptation.</p>
       <div style={{ marginTop: 12 }}><Submit icon="plus" pendingLabel="Envoi de l'invitation…" style={{ minHeight: 44 }}>Envoyer l'invitation</Submit></div>
     </ActionForm>
   );
@@ -44,7 +44,7 @@ export function MemberList({ members }: { members: TeamMember[] }) {
                 <div className="field"><label htmlFor={`role-${m.id}`}>Rôle de {m.name}</label><select id={`role-${m.id}`} name="role" defaultValue={m.role}>{roleOptions(Array.from(new Set([m.role, ...m.assignable])))}</select></div>
                 <Submit className="btn" icon="check" pendingLabel="Enregistrement…" style={{ minHeight: 44 }}>Changer le rôle</Submit>
               </div>
-              {m.lastOwner && <span className="help">Dernier propriétaire du compte : son rôle ne peut pas être rétrogradé tant qu'un autre propriétaire n'est pas nommé.</span>}
+              {m.lastOwner && <p className="team-hint">Dernier propriétaire du compte : son rôle ne peut pas être rétrogradé tant qu'un autre propriétaire n'est pas nommé.</p>}
             </ActionForm>
           )}
           {m.removable ? (
@@ -55,7 +55,7 @@ export function MemberList({ members }: { members: TeamMember[] }) {
                 <Submit className="btn btn-danger" icon="cross" pendingLabel="Retrait…" style={{ minHeight: 44 }}>Retirer {m.name} définitivement</Submit>
               </ActionForm>
             </details>
-          ) : m.lastOwner ? <p className="help team-lock">Dernier propriétaire du compte : il ne peut pas être retiré.</p> : null}
+          ) : m.lastOwner ? <p className="team-hint">Dernier propriétaire du compte : il ne peut pas être retiré.</p> : null}
         </li>
       ))}
     </ul>
@@ -79,7 +79,7 @@ export function InvitationList({ invitations }: { invitations: TeamInvitation[] 
               <ActionForm need="members.manage" action={resendInvitationAction} hidden={{ invitationId: i.id }} replay={false} writes><Submit className="btn" icon="send" pendingLabel="Envoi…" style={{ minHeight: 44 }}>Renvoyer</Submit></ActionForm>
               <ActionForm need="members.manage" action={revokeInvitationAction} hidden={{ invitationId: i.id }} replay={false}><Submit className="btn btn-ghost" icon="cross" pendingLabel="Révocation…" style={{ minHeight: 44 }}>Révoquer</Submit></ActionForm>
             </div>
-          ) : <p className="help">Seul un propriétaire du compte gère cette invitation.</p>}
+          ) : <p className="team-hint">Seul un propriétaire du compte gère cette invitation.</p>}
         </li>
       ))}
     </ul>

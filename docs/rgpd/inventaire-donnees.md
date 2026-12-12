@@ -1,6 +1,6 @@
 # Inventaire des données personnelles stockées (US-123)
 
-Relevé fait le 10/12/2026 dans le code (`src/db/schema.ts`, adaptateurs SuperHote et PriceLabs, services d'ingestion, relevés, journal d'audit, agents, e-mails) et dans les migrations `drizzle/0000`–`0048`. Il liste **ce qui existe réellement**, pas ce que la documentation promet. Il alimente le [registre des traitements](registre-des-traitements.md) et la [politique de conservation](politique-de-conservation.md).
+Relevé fait le 10/12/2026 dans le code (`src/db/schema.ts`, adaptateurs SuperHote et PriceLabs, services d'ingestion, relevés, journal d'audit, agents, e-mails) et dans les migrations `drizzle/0000`–`0053`. Il liste **ce qui existe réellement**, pas ce que la documentation promet. Il alimente le [registre des traitements](registre-des-traitements.md) et la [politique de conservation](politique-de-conservation.md).
 
 ## Constat principal
 
@@ -30,6 +30,8 @@ La pseudonymisation à 3 ans décidée le 10/12/2026 s'applique donc surtout à 
 | Mot de passe | `users.password_hash` (scrypt, sel unique ; **vide** pour un compte créé par Google), `signup_confirmations.password_hash` | Jamais exporté. |
 | Identités de connexion (Google, OIDC) | `user_identities` : fournisseur (`google`), identifiant du fournisseur (`sub`), **adresse e-mail du fournisseur**, dates de liaison et de dernière connexion ; `sessions.idp_verified_at` | Rien d'autre n'est lu chez Google (ni contacts, ni jetons conservés). Supprimées avec le compte. Jamais utilisées pour relier un compte par l'e-mail. |
 | Rôle, date de création | `users.role`, `users.created_at` | |
+| Membres de l'espace | `users` (un espace, plusieurs comptes, un rôle chacun) | Nom, adresse, rôle et présence d'un second facteur sont visibles des membres autorisés (droit `members.manage`). **Retrait d'un membre** : son compte est supprimé (sessions, appareils reconnus, passkeys, second facteur en cascade) ; ses actions passées restent dans le journal d'audit (identifiant opaque, nom dans les anciens résumés : limite assumée). |
+| Invitations | `tenant_invitations` : adresse normalisée, rôle, auteur, **hash SHA-256 du jeton** (jamais le jeton), dates d'expiration, d'acceptation, de révocation | Adresse de la personne invitée **absente du journal d'audit** avant acceptation (identifiant d'invitation seulement). Adresse envoyée à Resend pour l'e-mail d'invitation. Supprimées avec l'espace ; les invitations d'un membre retiré sont révoquées. |
 | Sessions, appareils reconnus | `sessions`, `remember_tokens` (hash SHA-256), `password_resets` (hash) | Aucun jeton en clair. |
 | Passkeys | `webauthn_credentials` (identifiant et clé publique du justificatif, compteur, nom donné par la personne), `webauthn_challenges` (défis à usage unique, 5 min) | Aucun secret : clé publique seulement ; supprimées avec le compte. |
 | Double authentification | `user_mfa_factors` (secret TOTP chiffré, dernier pas utilisé), `mfa_recovery_codes` (hash) | Aucun secret ni code en clair ; supprimés avec le compte. |

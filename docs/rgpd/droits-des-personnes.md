@@ -16,7 +16,7 @@ Délai de réponse légal : **un mois** (art. 12 RGPD), prorogeable de deux mois
 
 ### Ce que la suppression efface et conserve
 
-- **Efface** : l'espace et tout ce qu'il contient (logements, annonces, réservations, snapshots, décisions, rapports, conversations, clés, propriétaires, tâches), l'utilisateur, ses sessions et appareils, ses inscriptions en attente.
+- **Efface** : l'espace et tout ce qu'il contient (logements, annonces, réservations, snapshots, décisions, rapports, conversations, clés, propriétaires, tâches), tous les comptes des membres de l'espace (la suppression est réservée au propriétaire et vaut pour l'espace entier), leurs sessions et appareils, leurs inscriptions et invitations en attente. Un membre qui souhaite partir sans supprimer l'espace est retiré par un administrateur (son compte est alors effacé).
 - **Conserve** : le journal d'audit de l'espace, **sans le nom ni l'adresse** de la personne (remplacés par « [compte supprimé] » dans les résumés et détails) ; l'auteur reste un identifiant opaque (`user:<id>`) qui ne renvoie plus à personne ; une trace de preuve (`account_deletions`, `account.purged`).
 - **Pourquoi conserver le journal** : il est en ajout seul par construction (déclencheurs) : la traçabilité des décisions et l'intégrité de la chaîne d'événements sont sa raison d'être (preuve en cas de litige, sécurité). Le supprimer entièrement est techniquement refusé par la base ; le pseudonymiser est la solution la moins intrusive. **Durée finale à valider.**
 - **Sauvegardes** : l'effacement atteint les sauvegardes à leur rotation (durée à confirmer avec l'hébergeur).

@@ -27,6 +27,8 @@ const SCREENS: Screen[] = [
   { route: "/" }, { route: "/portefeuille" }, { route: "/alertes" }, { route: "/logements" }, ordinateur("/logements/nouveau"),
   ordinateur("/bilan"), { route: "/rapports" }, { route: "/historique" }, { route: "/equipe" }, { route: "/equipe/[id]" },
   ordinateur("/methode"), { route: "/glossaire" },
+  // US-010 : Équipe & accès (membres de l'espace), consultable sur téléphone
+  { route: "/parametres/equipe" },
   ...["/proprietaires", "/integrations", "/integrations/erreurs", "/modeles", "/modeles/cles", "/modeles/agents", "/modeles/budget", "/modeles/catalogue", "/parametres", "/parametres/compte", "/parametres/priorisation", "/parametres/demo"].map((r) => ordinateur(r)),
   // US-120 : « Santé de la plateforme » n'est dans le menu que pour l'exploitant (LLM_ADMIN_EMAILS) ; l'écran, lui, répond à tout compte (refus expliqué)
   ordinateur("/parametres/sante", "operateur"),

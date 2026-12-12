@@ -72,6 +72,10 @@ services:
       - REMEMBER_ME_DAYS=${REMEMBER_ME_DAYS:-30}
       # Facultatif : nom affiché dans l'application d'authentification pour la double authentification (défaut « NuitSignal », jamais vide). Ex. « NuitSignal (staging) » pour distinguer les environnements.
       - MFA_ISSUER_NAME=${MFA_ISSUER_NAME:-NuitSignal}
+      # Double authentification obligatoire par rôle (US-010) : rôles séparés par des virgules, ex. OWNER,TENANT_ADMIN,REVENUE_MANAGER (« all » = tous). Défaut « none » (facultative pour tous) ; jamais vide. Compte de démonstration exempté.
+      - MFA_REQUIRED_ROLES=${MFA_REQUIRED_ROLES:-none}
+      # Facultatif : durée de validité du lien d'invitation d'un membre, en jours (défaut 7, de 1 à 30). Le lien est personnel et à usage unique.
+      - INVITATION_VALID_DAYS=${INVITATION_VALID_DAYS:-7}
       # Passkeys (WebAuthn) : domaine de la partie de confiance. Défaut : le domaine parent de production (couvre connect. et staging.) ; ne plus le changer une fois des passkeys créées. En local (docker compose up sur localhost), les passkeys restent désactivées : poser WEBAUTHN_RP_ID=localhost.
       # Sur une preview (autre domaine), les passkeys sont désactivées proprement ; la double authentification par application reste disponible. Jamais vide.
       - WEBAUTHN_RP_ID=${WEBAUTHN_RP_ID:-nuitsignal.rosyops.io}

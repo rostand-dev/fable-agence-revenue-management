@@ -2196,3 +2196,4 @@ fieldset.locked :is(input, select, textarea):disabled { opacity: .55; cursor: no
   .team-actions > form, .team-actions .btn, .team-role-row .btn { width: 100%; }
   .team-remove, .team-remove > summary, .team-remove .btn { width: 100%; }
 }
+.team-hint { margin: 0; color: var(--quiet); font-size: 13.5px; line-height: 1.5; }
