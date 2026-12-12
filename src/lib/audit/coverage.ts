@@ -24,6 +24,17 @@ export const ACTION_COVERAGE: Record<string, Coverage> = {
   confirmMfaEnrollmentAction: { events: ["mfa.enabled", "mfa.attempts_limited"] },
   disableMfaAction: { events: ["mfa.disabled", "mfa.recovery_used", "mfa.attempts_limited"] },
   regenerateRecoveryCodesAction: { events: ["mfa.recovery_regenerated", "mfa.recovery_used", "mfa.attempts_limited"] },
+  // actions/passkeys.ts (US-010)
+  passkeyLoginOptionsAction: { exempt: "Génère un défi à usage unique sans désigner de compte ni rien modifier du compte ; l'événement est écrit à la connexion réussie." },
+  passkeyLoginAction: { events: ["passkey.login", "account.deletion_cancelled"] },
+  passkeySecondFactorOptionsAction: { exempt: "Génère un défi à usage unique pour la session en attente ; aucune donnée du compte n'est modifiée, la connexion est consignée à sa réussite." },
+  passkeySecondFactorVerifyAction: { events: ["account.login", "mfa.attempts_limited", "account.deletion_cancelled"] },
+  passkeyRegisterOptionsAction: { exempt: "Prépare l'ajout (défi à usage unique) après contrôle du mot de passe ; la passkey n'existe qu'une fois vérifiée, l'événement est écrit à ce moment." },
+  passkeyRegisterFinishAction: { events: ["passkey.added"] },
+  renamePasskeyAction: { exempt: "Change seulement le libellé d'une passkey de la personne : aucun effet sur la connexion ni sur les droits." },
+  removePasskeyAction: { events: ["passkey.removed", "mfa.attempts_limited", "mfa.recovery_used"] },
+  passkeyProofOptionsAction: { exempt: "Génère un défi à usage unique pour la session ouverte ; aucune donnée du compte n'est modifiée." },
+  passkeyProofVerifyAction: { exempt: "Pose une preuve de session de deux minutes (second facteur frais) sans modifier le compte ; l'action sensible qui l'utilise écrit son propre événement." },
   // actions/account.ts (US-123)
   requestAccountDeletionAction: { events: ["account.deletion_requested", "access.denied"] },
   cancelAccountDeletionAction: { events: ["account.deletion_cancelled"] },

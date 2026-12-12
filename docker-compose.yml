@@ -72,6 +72,13 @@ services:
       - REMEMBER_ME_DAYS=${REMEMBER_ME_DAYS:-30}
       # Facultatif : nom affiché dans l'application d'authentification pour la double authentification (défaut « NuitSignal », jamais vide). Ex. « NuitSignal (staging) » pour distinguer les environnements.
       - MFA_ISSUER_NAME=${MFA_ISSUER_NAME:-NuitSignal}
+      # Passkeys (WebAuthn) : domaine de la partie de confiance. Défaut : le domaine parent de production (couvre connect. et staging.) ; ne plus le changer une fois des passkeys créées.
+      # Sur une preview (autre domaine), les passkeys sont désactivées proprement ; la double authentification par application reste disponible. Jamais vide.
+      - WEBAUTHN_RP_ID=${WEBAUTHN_RP_ID:-nuitsignal.rosyops.io}
+      # Origines (schéma + hôte) autorisées à utiliser les passkeys, séparées par des virgules. Défaut : l'adresse publique (APP_URL). Jamais vide.
+      - WEBAUTHN_ORIGINS=${WEBAUTHN_ORIGINS:-${SERVICE_URL_APP:-http://localhost:3000}}
+      # Nom affiché quand on crée une passkey (défaut « NuitSignal », jamais vide).
+      - WEBAUTHN_RP_NAME=${WEBAUTHN_RP_NAME:-NuitSignal}
       # Clé API Resend pour envoyer les e-mails (mot de passe oublié, confirmation d'inscription, alertes d'exécution PriceLabs). Vide = aucun e-mail envoyé (les alertes restent visibles dans l'écran « Alertes »).
       - RESEND_API_KEY=${RESEND_API_KEY:-}
       # Expéditeur des e-mails, sur un domaine vérifié dans Resend. Ex. : NuitSignal <no-reply@votre-domaine.fr>

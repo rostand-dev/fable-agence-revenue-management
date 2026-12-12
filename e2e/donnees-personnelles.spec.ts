@@ -88,7 +88,7 @@ test.describe("Compte : export et suppression", () => {
     const u = await tenantOf(tenant);
     await page.getByLabel("Adresse e-mail").fill(u.email);
     await page.getByLabel("Mot de passe").fill(PASSWORD);
-    await page.getByRole("button", { name: "Se connecter" }).click();
+    await page.getByRole("button", { name: "Se connecter", exact: true }).click();
     const avertissement = page.getByTestId("connexion-annule-suppression");
     await expect(avertissement).toContainText("Vous connecter annule cette suppression");
     expect((await sql("select cancelled_at from account_deletions where tenant_id = $1", [tenant])).rows[0].cancelled_at).toBeNull(); // rien n'est annulé avant la confirmation
@@ -110,7 +110,7 @@ test.describe("Compte : export et suppression", () => {
     await page.goto("/connexion");
     await page.getByLabel("Adresse e-mail").fill(u.email);
     await page.getByLabel("Mot de passe").fill(PASSWORD);
-    await page.getByRole("button", { name: "Se connecter" }).click();
+    await page.getByRole("button", { name: "Se connecter", exact: true }).click();
     await expect(page.getByRole("alert").filter({ hasText: "Compte en cours de suppression définitive" })).toBeVisible();
     await expect(page).toHaveURL(/\/connexion/);
     await expectNoHorizontalOverflow(page, "connexion refusée (suppression échue)");

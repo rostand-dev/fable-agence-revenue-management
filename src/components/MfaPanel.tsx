@@ -3,12 +3,13 @@ import { useActionState, useRef, useState } from "react";
 import { confirmMfaEnrollmentAction, disableMfaAction, regenerateRecoveryCodesAction, startMfaEnrollmentAction, type MfaState } from "@/app/actions/mfa";
 import { Submit } from "@/components/forms";
 import { Icon } from "@/components/Icon";
+import { SecondFactorField } from "@/components/PasskeyUi";
 import { PendingFields } from "@/components/pending";
 
 const Err = ({ state }: { state: MfaState }) => state.error ? <div className="banner banner-attention" role="alert" style={{ marginTop: 12 }}><Icon name="alert" /><div><p className="banner-title">{state.error}</p></div></div> : null;
 
 /** Codes de secours : affichés une seule fois, avec copie et téléchargement. */
-function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void }) {
+export function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void }) {
   const [copied, setCopied] = useState(false);
   const text = codes.join("\n");
   async function copy() {
@@ -37,20 +38,18 @@ function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void 
 }
 
 /** Mot de passe + second facteur : exigés à chaque désactivation et à chaque régénération des codes. */
-function ProofFields({ prefix }: { prefix: string }) {
+function ProofFields({ prefix, passkeys }: { prefix: string; passkeys: boolean }) {
   return (
     <>
       <div className="field"><label htmlFor={`${prefix}-password`}>Votre mot de passe</label><input id={`${prefix}-password`} name="password" type="password" autoComplete="current-password" required /></div>
-      <div className="field" style={{ marginTop: 12 }}>
-        <label htmlFor={`${prefix}-code`}>Code de vérification</label>
-        <input id={`${prefix}-code`} name="mfaCode" type="text" autoComplete="one-time-code" autoCapitalize="characters" spellCheck={false} maxLength={14} required aria-describedby={`${prefix}-help`} />
-        <span className="help" id={`${prefix}-help`}>Code à 6 chiffres de votre application, ou un code de secours. Si votre dernier code vient d'être utilisé, attendez le suivant (30 secondes).</span>
+      <div style={{ marginTop: 12 }}>
+        <SecondFactorField prefix={prefix} inputId={`${prefix}-code`} mode="always" passkeys={passkeys} help={`Code à 6 chiffres de votre application, ou un code de secours. Si votre dernier code vient d'être utilisé, attendez le suivant (30 secondes).${passkeys ? " Vous pouvez aussi vérifier une passkey." : ""}`} />
       </div>
     </>
   );
 }
 
-export function MfaPanel({ enabled, recoveryLeft, demo }: { enabled: boolean; recoveryLeft: number; demo: boolean }) {
+export function MfaPanel({ enabled, recoveryLeft, demo, passkeys = false, protectedByPasskey = false }: { enabled: boolean; recoveryLeft: number; demo: boolean; /** Des passkeys utilisables ici peuvent remplacer le code. */ passkeys?: boolean; /** Le compte est déjà protégé par au moins une passkey (sans application d'authentification). */ protectedByPasskey?: boolean }) {
   const [start, startAction] = useActionState<MfaState, FormData>(startMfaEnrollmentAction, {});
   const [confirm, confirmAction] = useActionState<MfaState, FormData>(confirmMfaEnrollmentAction, {});
   const [disable, disableAction] = useActionState<MfaState, FormData>(disableMfaAction, {});
@@ -61,6 +60,19 @@ export function MfaPanel({ enabled, recoveryLeft, demo }: { enabled: boolean; re
   const codes = (confirm.codes ?? regen.codes);
   const showCodes = codes && seen !== codes ? codes : null;
   const section = useRef<HTMLDivElement>(null);
+  const regenBlock = (
+          <details style={{ marginTop: 16 }}>
+            <summary className="btn" style={{ minHeight: 44 }}>Régénérer les codes de secours</summary>
+            <form action={regenAction} className="stack" style={{ ["--gap" as any]: "12px", marginTop: 12, maxWidth: 420 }} noValidate>
+              <PendingFields>
+                <p className="muted" style={{ margin: 0 }}>Les anciens codes, utilisés ou non, cesseront de fonctionner.</p>
+                <ProofFields prefix="regen" passkeys={passkeys} />
+                <Err state={regen} />
+                <div><Submit icon="undo" pendingLabel="Génération…">Générer de nouveaux codes</Submit></div>
+              </PendingFields>
+            </form>
+          </details>
+  );
 
   if (demo) return <div className="banner banner-tech" role="note" data-testid="mfa-demo"><Icon name="shield" /><div><p className="banner-title">Double authentification indisponible</p><p className="banner-body">Le compte de démonstration est partagé : il n'a jamais de double authentification.</p></div></div>;
 
@@ -100,6 +112,13 @@ export function MfaPanel({ enabled, recoveryLeft, demo }: { enabled: boolean; re
           </form>
         </div>
       )}
+      {!enabled && protectedByPasskey && !showCodes && (
+        <div data-testid="mfa-passkey-only" style={{ marginTop: 16 }}>
+          <p className="muted" style={{ margin: 0 }} data-testid="mfa-recovery-left">Votre compte est protégé par vos passkeys. {recoveryLeft} code{recoveryLeft > 1 ? "s" : ""} de secours restant{recoveryLeft > 1 ? "s" : ""}.</p>
+          {regen.ok && !showCodes && <div className="banner banner-sain" role="status" style={{ marginTop: 12 }}><Icon name="check" /><div><p className="banner-title">{regen.ok}</p></div></div>}
+          {regenBlock}
+        </div>
+      )}
       {enabled && (
         <div data-testid="mfa-active">
           <div className="banner banner-sain" role="status"><Icon name="check" /><div>
@@ -108,23 +127,13 @@ export function MfaPanel({ enabled, recoveryLeft, demo }: { enabled: boolean; re
           </div></div>
           {disable.ok && <div className="banner banner-sain" role="status" style={{ marginTop: 12 }}><Icon name="check" /><div><p className="banner-title">{disable.ok}</p></div></div>}
           {regen.ok && !showCodes && <div className="banner banner-sain" role="status" style={{ marginTop: 12 }}><Icon name="check" /><div><p className="banner-title">{regen.ok}</p></div></div>}
-          <details style={{ marginTop: 16 }}>
-            <summary className="btn" style={{ minHeight: 44 }}>Régénérer les codes de secours</summary>
-            <form action={regenAction} className="stack" style={{ ["--gap" as any]: "12px", marginTop: 12, maxWidth: 420 }} noValidate>
-              <PendingFields>
-                <p className="muted" style={{ margin: 0 }}>Les anciens codes, utilisés ou non, cesseront de fonctionner.</p>
-                <ProofFields prefix="regen" />
-                <Err state={regen} />
-                <div><Submit icon="undo" pendingLabel="Génération…">Générer de nouveaux codes</Submit></div>
-              </PendingFields>
-            </form>
-          </details>
+          {regenBlock}
           <details style={{ marginTop: 12 }}>
             <summary className="btn btn-danger" style={{ minHeight: 44 }}>Désactiver la double authentification</summary>
             <form action={disableAction} className="stack" style={{ ["--gap" as any]: "12px", marginTop: 12, maxWidth: 420 }} noValidate>
               <PendingFields>
                 <p className="muted" style={{ margin: 0 }}>Votre compte ne sera plus protégé que par son mot de passe. Un e-mail d'alerte vous sera envoyé.</p>
-                <ProofFields prefix="disable" />
+                <ProofFields prefix="disable" passkeys={passkeys} />
                 <Err state={disable} />
                 <div><Submit className="btn btn-danger" icon="cross" pendingLabel="Désactivation…">Désactiver</Submit></div>
               </PendingFields>

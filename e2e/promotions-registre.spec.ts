@@ -152,7 +152,7 @@ test.describe("rôles", () => {
     await page.goto("/connexion");
     await page.getByLabel("Adresse e-mail").fill(u.email);
     await page.getByLabel("Mot de passe").fill(u.password);
-    await page.getByRole("button", { name: "Se connecter" }).click();
+    await page.getByRole("button", { name: "Se connecter", exact: true }).click();
     await page.waitForURL((url) => !url.pathname.startsWith("/connexion"), { timeout: 15_000 });
   }
   test("Analyste : le registre est lisible mais sans bouton de modification ; opérateur OTA : il peut le tenir", async ({ page }) => {

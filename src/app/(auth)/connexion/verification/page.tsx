@@ -1,6 +1,9 @@
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getPendingMfaUser, getUser } from "@/lib/auth";
 import { MFA_PENDING_MINUTES } from "@/lib/mfa/policy";
+import { hasTotp, passkeyCount } from "@/lib/mfa/service";
+import { passkeysEnabledFor, requestOrigin } from "@/lib/webauthn/config";
 import { rememberDaysFromEnv } from "@/lib/remember-policy";
 import { AuthFrame } from "../../AuthFrame";
 import { MfaLoginForm } from "../../MfaLoginForm";
@@ -10,7 +13,11 @@ export const dynamic = "force-dynamic";
 /** Second temps de la connexion. Sans session « en attente » (expirée, jamais ouverte) : retour à la connexion. */
 export default async function Page({ searchParams }: { searchParams: Promise<{ memoriser?: string }> }) {
   if (await getUser()) redirect("/");
-  if (!(await getPendingMfaUser())) redirect("/connexion?verification=expiree");
+  const pending = await getPendingMfaUser();
+  if (!pending) redirect("/connexion?verification=expiree");
   const { memoriser } = await searchParams;
-  return <AuthFrame><MfaLoginForm minutes={MFA_PENDING_MINUTES} rememberDays={rememberDaysFromEnv()} rememberChecked={memoriser === "1"} /></AuthFrame>;
+  const [totp, passkeys] = [await hasTotp(pending.id), (await passkeyCount(pending.id)) > 0];
+  // passkeys du compte : proposées seulement depuis une origine déclarée ; ailleurs (preview), le code de l'application ou un code de secours restent possibles
+  const passkeysUsable = passkeys && passkeysEnabledFor(requestOrigin(await headers()));
+  return <AuthFrame><MfaLoginForm minutes={MFA_PENDING_MINUTES} rememberDays={rememberDaysFromEnv()} rememberChecked={memoriser === "1"} totp={totp} passkeys={passkeysUsable} passkeysUnavailable={passkeys && !passkeysUsable} /></AuthFrame>;
 }

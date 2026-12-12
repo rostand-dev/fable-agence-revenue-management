@@ -78,7 +78,7 @@ test.describe("Autre rôle que l'exploitant", () => {
       await p.goto("/connexion");
       await p.getByLabel("Adresse e-mail").fill(u.email);
       await p.getByLabel("Mot de passe").fill(u.password);
-      await p.getByRole("button", { name: "Se connecter" }).click();
+      await p.getByRole("button", { name: "Se connecter", exact: true }).click();
       await p.waitForURL((url) => !url.pathname.startsWith("/connexion"), { timeout: 15_000 });
       await p.goto(`/logements/${id}/validations`);
       const bloc = p.getByTestId("pilot");

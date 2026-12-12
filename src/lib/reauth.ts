@@ -3,16 +3,17 @@ import { db, schema } from "@/db";
 import { headers } from "next/headers";
 import { verifyPassword, type CurrentUser } from "@/lib/auth";
 import { isMfaFresh } from "@/lib/mfa/policy";
-import { allowSecondFactorAttempt, checkSecondFactor, hasMfa, TOO_MANY_MFA } from "@/lib/mfa/service";
+import { allowSecondFactorAttempt, checkSecondFactor, hasMfa, passkeyCount, TOO_MANY_MFA } from "@/lib/mfa/service";
+import { consumePasskeyProof } from "@/lib/webauthn/service";
 import { rateKey } from "@/lib/password-reset";
 import { allowAttempt } from "@/lib/rate-limit";
 
-/** `reauth` : le formulaire doit demander le mot de passe ; `mfa` : il doit demander le code du second facteur. L'un, l'autre ou les deux. */
-export type ReauthRefusal = { error: string; reauth?: true; mfa?: true };
+/** `reauth` : le formulaire doit demander le mot de passe ; `mfa` : il doit demander le code du second facteur (`passkey` : la personne peut aussi le donner avec une passkey). L'un, l'autre ou les deux. */
+export type ReauthRefusal = { error: string; reauth?: true; mfa?: true; passkey?: true };
 export const REAUTH_FIELD = "confirmPassword";
 /** Champ du formulaire qui porte le code du second facteur (code à 6 chiffres ou code de secours). */
 export const MFA_FIELD = "mfaCode";
-export const MFA_PROMPT = "Saisissez le code à 6 chiffres de votre application d'authentification (ou un code de secours).";
+export const MFA_PROMPT = "Saisissez le code à 6 chiffres de votre application d'authentification (ou un code de secours), ou vérifiez votre passkey.";
 
 /** Faut-il redemander le second facteur ? Oui si la MFA est active et que cette session ne l'a pas vérifié dans les dernières minutes (jamais, pour une session rétablie par « Rester connecté »). */
 export async function secondFactorNeeded(u: CurrentUser): Promise<boolean> {
@@ -20,9 +21,12 @@ export async function secondFactorNeeded(u: CurrentUser): Promise<boolean> {
   return hasMfa(u.id);
 }
 
-/** Contrôle le code saisi et marque la session. Retourne null s'il est bon, sinon le message. */
+/**
+ * Contrôle le second facteur et marque la session. Retourne null s'il est bon, sinon le message.
+ * Sans code saisi : une passkey vérifiée dans les dernières minutes dans cette session fait foi (preuve à usage unique).
+ */
 async function checkMfaCode(u: CurrentUser, code: string): Promise<string | null> {
-  if (!code.trim()) return MFA_PROMPT;
+  if (!code.trim()) return (await consumePasskeyProof(u.sessionId)) ? null : MFA_PROMPT;
   if (!(await allowSecondFactorAttempt(u.id, await headers()))) return TOO_MANY_MFA;
   const r = await checkSecondFactor(u, code);
   if (!r.ok) return "Code incorrect ou déjà utilisé. Attendez le code suivant de votre application, ou utilisez un code de secours.";
@@ -40,7 +44,7 @@ async function checkMfaCode(u: CurrentUser, code: string): Promise<string | null
 export async function confirmPasswordIfNeeded(u: CurrentUser, fd: FormData): Promise<ReauthRefusal | null> {
   const needPassword = !u.passwordVerified, needMfa = await secondFactorNeeded(u);
   if (!needPassword && !needMfa) return null;
-  const flags = { ...(needPassword ? { reauth: true as const } : {}), ...(needMfa ? { mfa: true as const } : {}) };
+  const flags = { ...(needPassword ? { reauth: true as const } : {}), ...(needMfa ? { mfa: true as const } : {}), ...(needMfa && (await passkeyCount(u.id)) > 0 ? { passkey: true as const } : {}) };
   const pw = String(fd.get(REAUTH_FIELD) ?? ""), code = String(fd.get(MFA_FIELD) ?? "");
   if ((needPassword && !pw) || (needMfa && !code.trim())) return { error: needPassword ? "Pour modifier une clé API, confirmez votre mot de passe" + (needMfa ? " et saisissez votre code de vérification." : ".") : "Pour modifier une clé API, saisissez votre code de vérification.", ...flags };
   if (needPassword) {
@@ -52,7 +56,7 @@ export async function confirmPasswordIfNeeded(u: CurrentUser, fd: FormData): Pro
   if (needMfa) {
     const bad = await checkMfaCode(u, code);
     // le mot de passe est déjà validé : seul le code reste à redonner
-    if (bad) return { error: bad, mfa: true };
+    if (bad) return { error: bad, mfa: true, ...(flags.passkey ? { passkey: true as const } : {}) };
   }
   return null;
 }

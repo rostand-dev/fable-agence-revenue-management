@@ -173,7 +173,7 @@ test("Prix à valider : pastille dans le menu (trois largeurs, tous les comptes)
       await q.goto("/connexion");
       await q.getByLabel("Adresse e-mail").fill(autre.email);
       await q.getByLabel("Mot de passe").fill(autre.password);
-      await q.getByRole("button", { name: "Se connecter" }).click();
+      await q.getByRole("button", { name: "Se connecter", exact: true }).click();
       await q.waitForURL((u) => !u.pathname.startsWith("/connexion"), { timeout: 15_000 });
       await q.goto("/modeles");
       await expect(q.getByRole("navigation", { name: "Navigation du cockpit" }).getByRole("link", { name: /^Catalogue|IA & modèles/ }).getByRole("img", { name: /prix en attente de l'exploitant/ }).first()).toBeVisible();

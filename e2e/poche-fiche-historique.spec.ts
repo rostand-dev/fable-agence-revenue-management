@@ -204,7 +204,7 @@ test.describe("Sur téléphone, historique d'un rôle sans journal", () => {
       await page.goto("/connexion");
       await page.getByLabel("Adresse e-mail").fill(u.email);
       await page.getByLabel("Mot de passe").fill(u.password);
-      await page.getByRole("button", { name: "Se connecter" }).click();
+      await page.getByRole("button", { name: "Se connecter", exact: true }).click();
       await page.waitForURL((url) => !url.pathname.startsWith("/connexion"), { timeout: 15_000 });
       await page.goto("/historique");
       await expect(page.getByTestId("pk-decision").first()).toBeVisible();

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { headers } from "next/headers";
 import { eq } from "drizzle-orm";
 import { logoutEverywhereAction } from "@/app/actions/auth";
 import { renameTenantAction } from "@/app/actions/portfolio";
@@ -17,7 +18,10 @@ import { RightsNotice } from "@/components/Rights";
 import { DeleteAccountForm, ExportDataForm, type MfaMode } from "@/components/PersonalData";
 import { MfaPanel } from "@/components/MfaPanel";
 import { isMfaFresh } from "@/lib/mfa/policy";
-import { hasMfa, recoveryCodesLeft } from "@/lib/mfa/service";
+import { hasMfa, hasTotp, recoveryCodesLeft } from "@/lib/mfa/service";
+import { PasskeyPanel, type AddMode } from "@/components/PasskeyPanel";
+import { passkeysOf } from "@/lib/webauthn/service";
+import { passkeysEnabledFor, requestOrigin, webauthnConfig } from "@/lib/webauthn/config";
 import { RetentionPanel } from "@/components/RetentionPanel";
 import { isLlmAdmin } from "@/lib/llm-registry/admin";
 import { DEMO_ACCOUNT_REFUSAL, isProtectedDemoAccount } from "@/lib/privacy/account-guard";
@@ -29,8 +33,11 @@ const MOVED: Record<string, string> = { "equipe-ia": "/modeles/agents", "modeles
 export default async function Compte() {
   const user = await requireUser();
   const [flagRows, props] = await Promise.all([loadFlags(user.tenantId), db.select({ id: schema.properties.id, name: schema.properties.name }).from(schema.properties).where(eq(schema.properties.tenantId, user.tenantId)).orderBy(schema.properties.name)]);
-  const demo = isProtectedDemoAccount(user.email), mfaOn = !demo && (await hasMfa(user.id)), recoveryLeft = mfaOn ? await recoveryCodesLeft(user.id) : 0;
-  const mfaMode: MfaMode = !mfaOn ? "off" : isMfaFresh(user.mfaVerifiedAt) ? "fresh" : "needed";
+  const demo = isProtectedDemoAccount(user.email), totpOn = !demo && (await hasTotp(user.id)), anyFactor = !demo && (await hasMfa(user.id));
+  const passkeyRows = demo ? [] : await passkeysOf(user.id), recoveryLeft = anyFactor ? await recoveryCodesLeft(user.id) : 0;
+  const cfg = webauthnConfig(), passkeysAvailable = passkeysEnabledFor(requestOrigin(await headers()), cfg);
+  const mfaMode: MfaMode = !anyFactor ? "off" : isMfaFresh(user.mfaVerifiedAt) ? "fresh" : "needed";
+  const day = (d: Date) => d.toLocaleDateString("fr-FR", { timeZone: "Europe/Paris", day: "numeric", month: "long", year: "numeric" });
   const canData = can(user.role, "account.data");
   return (
     <Page title="Compte & sécurité" sub="Compte, droits, fonctions et sécurité" crumbs={[{ label: "Paramètres", href: "/parametres" }, { label: "Compte & sécurité" }]}>
@@ -68,7 +75,9 @@ export default async function Compte() {
         <h2>Sécurité</h2>
         <p className="section-note">Si vous avez coché « Rester connecté » sur un appareil, il reste reconnu jusqu'à {rememberDaysFromEnv()} jours. « Se déconnecter partout » ferme toutes vos sessions et fait oublier tous vos appareils, celui-ci compris.</p>
         <h3 style={{ marginTop: 20 }}>Double authentification</h3>
-        <MfaPanel enabled={mfaOn} recoveryLeft={recoveryLeft} demo={demo} />
+        <MfaPanel enabled={totpOn} recoveryLeft={recoveryLeft} demo={demo} passkeys={passkeysAvailable && passkeyRows.length > 0} protectedByPasskey={passkeyRows.length > 0} />
+        <h3 style={{ marginTop: 28 }}>Passkeys</h3>
+        <PasskeyPanel items={passkeyRows.map((p) => ({ id: p.id, name: p.name, created: day(p.createdAt), lastUsed: p.lastUsedAt ? day(p.lastUsedAt) : null, synced: p.deviceType === "multiDevice" }))} available={passkeysAvailable} rpHost={cfg.rpId} demo={demo} addMode={mfaMode satisfies AddMode} hasTotp={totpOn} />
         <h3 style={{ marginTop: 28 }}>Appareils</h3>
         <ActionForm action={logoutEverywhereAction}><Submit className="btn btn-danger" icon="cross" pendingLabel="Déconnexion…">Se déconnecter partout</Submit></ActionForm>
       </section>
@@ -79,10 +88,10 @@ export default async function Compte() {
           <>
             <h3 style={{ marginTop: 20 }}>Exporter mes données</h3>
             <p className="section-note">Une archive ZIP avec vos données au format JSON et un fichier CSV par rubrique : compte, propriétaires, logements, annonces, réservations, relevés et confirmations que vous avez saisis, actions approuvées, journal d'audit, conversations avec les agents. Le LISEZ-MOI de l'archive précise ce qu'elle ne contient pas. Vos mots de passe et clés ne sont jamais inclus. Réservé au propriétaire du compte.</p>
-            <ExportDataForm mfa={mfaMode} />
+            <ExportDataForm mfa={mfaMode} passkeys={passkeysAvailable && passkeyRows.length > 0} />
             <h3 style={{ marginTop: 28 }}>Supprimer mon compte</h3>
             <p className="section-note">Votre compte, vos logements, vos réservations, vos décisions, vos clés et vos conversations seront supprimés <strong>définitivement {ACCOUNT_DELETION_GRACE_DAYS} jours après votre demande</strong>. Pendant ce délai, vous reconnecter (ou ouvrir le lien reçu par e-mail) annule la suppression : ne vous connectez plus si vous voulez qu'elle aille à son terme. Passé ce délai, la connexion est refusée jusqu'à la purge. Le journal d'audit est conservé sans votre nom ni votre adresse e-mail : il est en ajout seul pour garantir la traçabilité des décisions, et plus rien ne le rattache à vous.</p>
-            <DeleteAccountForm graceDays={ACCOUNT_DELETION_GRACE_DAYS} mfa={mfaMode} />
+            <DeleteAccountForm graceDays={ACCOUNT_DELETION_GRACE_DAYS} mfa={mfaMode} passkeys={passkeysAvailable && passkeyRows.length > 0} />
           </>
         )}
       </section>
