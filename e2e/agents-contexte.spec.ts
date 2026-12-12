@@ -1,5 +1,4 @@
 import { expect, test } from "@playwright/test";
-import pg from "pg";
 import { expectNoHorizontalOverflow } from "./helpers/layout";
 import { hasDatabase } from "./helpers/roles";
 import { VERSION_COMPLETE } from "./helpers/view";
@@ -8,13 +7,6 @@ import { VERSION_COMPLETE } from "./helpers/view";
 test.use({ ...VERSION_COMPLETE, actionTimeout: 20_000 });
 
 // Incident : hors dossier, Lina répondait « aucun logement dans les faits fournis ». Chaque agent reçoit désormais les faits de son périmètre.
-async function noms(): Promise<string[]> {
-  const db = new pg.Client({ connectionString: process.env.DATABASE_URL }); await db.connect();
-  try {
-    const t = (await db.query<{ tenant_id: string }>("select tenant_id from users where email = $1", [process.env.E2E_EMAIL])).rows[0].tenant_id;
-    return (await db.query<{ name: string }>("select name from properties where tenant_id = $1 order by created_at", [t])).rows.map((r) => r.name);
-  } finally { await db.end(); }
-}
 async function poser(page: import("@playwright/test").Page, agent: string, question: string) {
   await page.goto(`/equipe/${agent}?tab=conversation`);
   await page.locator("#q").fill(question);
@@ -24,11 +16,10 @@ async function poser(page: import("@playwright/test").Page, agent: string, quest
 
 test("Lina connaît les logements de l'espace (plus de « aucun logement dans les faits fournis »)", async ({ page }) => {
   test.skip(!hasDatabase() || !!process.env.E2E_BASE_URL?.trim(), "base locale seulement");
-  const logements = await noms();
-  expect(logements.length).toBeGreaterThan(0);
+  // logements de démonstration permanents (d'autres tests créent et suppriment des logements dans le même espace : on ne compare pas la liste entière)
   const log = await poser(page, "direction", "quels sont les noms de logement connus ?");
-  await expect(log).toContainText(logements[0], { timeout: 30_000 });
-  for (const n of logements) await expect(log).toContainText(n);
+  await expect(log).toContainText("Châtillon", { timeout: 30_000 });
+  await expect(log).toContainText("Évry");
   await expect(log).not.toContainText("Aucun nom de logement");
   await expect(log).not.toContainText("faits fournis");
   await expectNoHorizontalOverflow(page, "chat : Lina connaît les logements");
