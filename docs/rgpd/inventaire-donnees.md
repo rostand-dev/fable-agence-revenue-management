@@ -30,6 +30,7 @@ La pseudonymisation à 3 ans décidée le 10/12/2026 s'applique donc surtout à 
 | Mot de passe | `users.password_hash` (scrypt, sel unique), `signup_confirmations.password_hash` | Jamais exporté. |
 | Rôle, date de création | `users.role`, `users.created_at` | |
 | Sessions, appareils reconnus | `sessions`, `remember_tokens` (hash SHA-256), `password_resets` (hash) | Aucun jeton en clair. |
+| Double authentification | `user_mfa_factors` (secret TOTP chiffré, dernier pas utilisé), `mfa_recovery_codes` (hash) | Aucun secret ni code en clair ; supprimés avec le compte. |
 | Tentatives sensibles | `auth_attempts` | Clés hachées : ni e-mail ni adresse IP en clair. Purgées après 24 h. |
 | Clés des modèles de langage | `llm_credentials.api_key_enc` (AES-256-GCM) | Secret, pas une donnée de personne ; supprimé avec l'espace. |
 | Conversations avec les agents | `chat_messages.content` | **Texte libre saisi par l'utilisateur** : peut contenir n'importe quelle donnée personnelle qu'il choisit d'y écrire. |

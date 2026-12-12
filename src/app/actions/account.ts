@@ -4,7 +4,7 @@ import type { FormState } from "@/components/forms";
 import { destroySession, requireUser } from "@/lib/auth";
 import { forgetThisDevice } from "@/lib/remember";
 import { isProtectedDemoAccount, DEMO_ACCOUNT_REFUSAL } from "@/lib/privacy/account-guard";
-import { verifyPasswordNow } from "@/lib/reauth";
+import { verifyPasswordNow, verifySecondFactorNow } from "@/lib/reauth";
 import { refused } from "@/lib/rights";
 import { cancelDeletionByToken, DELETION_CONFIRM_WORD, requestAccountDeletion } from "@/lib/services/account-deletion";
 
@@ -19,6 +19,8 @@ export async function requestAccountDeletionAction(_: FormState, fd: FormData): 
   if (isProtectedDemoAccount(u.email)) return { error: DEMO_ACCOUNT_REFUSAL };
   const bad = await verifyPasswordNow(u, String(fd.get("password") ?? ""), "supprimer votre compte");
   if (bad) return bad;
+  const badCode = await verifySecondFactorNow(u, String(fd.get("mfaCode") ?? ""));
+  if (badCode) return badCode;
   if (String(fd.get("confirmation") ?? "").trim().toUpperCase() !== DELETION_CONFIRM_WORD) return { error: `Pour confirmer, saisissez le mot ${DELETION_CONFIRM_WORD}.`, field: "confirmation" };
   const r = await requestAccountDeletion({ id: u.id, name: u.name, email: u.email, tenantId: u.tenantId });
   if (!r.ok) return { error: "Une demande de suppression est déjà en cours pour ce compte." };

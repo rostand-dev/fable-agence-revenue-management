@@ -1,27 +1,59 @@
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { headers } from "next/headers";
 import { verifyPassword, type CurrentUser } from "@/lib/auth";
+import { isMfaFresh } from "@/lib/mfa/policy";
+import { allowSecondFactorAttempt, checkSecondFactor, hasMfa, TOO_MANY_MFA } from "@/lib/mfa/service";
 import { rateKey } from "@/lib/password-reset";
 import { allowAttempt } from "@/lib/rate-limit";
 
-export type ReauthRefusal = { error: string; reauth: true };
+/** `reauth` : le formulaire doit demander le mot de passe ; `mfa` : il doit demander le code du second facteur. L'un, l'autre ou les deux. */
+export type ReauthRefusal = { error: string; reauth?: true; mfa?: true };
 export const REAUTH_FIELD = "confirmPassword";
+/** Champ du formulaire qui porte le code du second facteur (code à 6 chiffres ou code de secours). */
+export const MFA_FIELD = "mfaCode";
+export const MFA_PROMPT = "Saisissez le code à 6 chiffres de votre application d'authentification (ou un code de secours).";
+
+/** Faut-il redemander le second facteur ? Oui si la MFA est active et que cette session ne l'a pas vérifié dans les dernières minutes (jamais, pour une session rétablie par « Rester connecté »). */
+export async function secondFactorNeeded(u: CurrentUser): Promise<boolean> {
+  if (isMfaFresh(u.mfaVerifiedAt)) return false;
+  return hasMfa(u.id);
+}
+
+/** Contrôle le code saisi et marque la session. Retourne null s'il est bon, sinon le message. */
+async function checkMfaCode(u: CurrentUser, code: string): Promise<string | null> {
+  if (!code.trim()) return MFA_PROMPT;
+  if (!(await allowSecondFactorAttempt(u.id, await headers()))) return TOO_MANY_MFA;
+  const r = await checkSecondFactor(u, code);
+  if (!r.ok) return "Code incorrect ou déjà utilisé. Attendez le code suivant de votre application, ou utilisez un code de secours.";
+  await db.update(schema.sessions).set({ mfaVerifiedAt: new Date() }).where(eq(schema.sessions.id, u.sessionId));
+  return null;
+}
 
 /**
  * Garde des actions sensibles (enregistrer, remplacer ou retirer une clé API).
  * Une session ouverte par mot de passe passe tout de suite. Une session rétablie par « Rester connecté » doit d'abord
  * recevoir le mot de passe (champ `confirmPassword`) ; une fois vérifié, elle est marquée et ne le redemande plus.
+ * Avec la double authentification active, le code du second facteur (champ `mfaCode`) est aussi exigé quand la session ne l'a pas vérifié récemment.
  * Retourne null si l'action peut continuer, sinon le refus à renvoyer au formulaire.
  */
 export async function confirmPasswordIfNeeded(u: CurrentUser, fd: FormData): Promise<ReauthRefusal | null> {
-  if (u.passwordVerified) return null;
-  const pw = String(fd.get(REAUTH_FIELD) ?? "");
-  if (!pw) return { error: "Pour modifier une clé API, confirmez votre mot de passe.", reauth: true };
-  if (!(await allowAttempt("reauth-user", rateKey("user", u.id), 10)))
-    return { error: "Trop de tentatives. Réessayez dans une heure.", reauth: true };
-  const [row] = await db.select({ hash: schema.users.passwordHash }).from(schema.users).where(eq(schema.users.id, u.id));
-  if (!row || !verifyPassword(pw, row.hash)) return { error: "Mot de passe incorrect.", reauth: true };
-  await db.update(schema.sessions).set({ passwordVerifiedAt: new Date() }).where(eq(schema.sessions.id, u.sessionId));
+  const needPassword = !u.passwordVerified, needMfa = await secondFactorNeeded(u);
+  if (!needPassword && !needMfa) return null;
+  const flags = { ...(needPassword ? { reauth: true as const } : {}), ...(needMfa ? { mfa: true as const } : {}) };
+  const pw = String(fd.get(REAUTH_FIELD) ?? ""), code = String(fd.get(MFA_FIELD) ?? "");
+  if ((needPassword && !pw) || (needMfa && !code.trim())) return { error: needPassword ? "Pour modifier une clé API, confirmez votre mot de passe" + (needMfa ? " et saisissez votre code de vérification." : ".") : "Pour modifier une clé API, saisissez votre code de vérification.", ...flags };
+  if (needPassword) {
+    if (!(await allowAttempt("reauth-user", rateKey("user", u.id), 10))) return { error: "Trop de tentatives. Réessayez dans une heure.", ...flags };
+    const [row] = await db.select({ hash: schema.users.passwordHash }).from(schema.users).where(eq(schema.users.id, u.id));
+    if (!row || !verifyPassword(pw, row.hash)) return { error: "Mot de passe incorrect.", ...flags };
+    await db.update(schema.sessions).set({ passwordVerifiedAt: new Date() }).where(eq(schema.sessions.id, u.sessionId));
+  }
+  if (needMfa) {
+    const bad = await checkMfaCode(u, code);
+    // le mot de passe est déjà validé : seul le code reste à redonner
+    if (bad) return { error: bad, mfa: true };
+  }
   return null;
 }
 
@@ -29,6 +61,7 @@ export async function confirmPasswordIfNeeded(u: CurrentUser, fd: FormData): Pro
  * Mot de passe exigé À CHAQUE FOIS (données personnelles : export du compte, suppression), même sur une session ouverte par mot de passe :
  * un appareil laissé ouvert ne suffit pas à emporter ou à détruire un compte. Même limitation de tentatives que pour les clés API.
  * `field` : champ du formulaire qui porte le mot de passe. Retourne null si le mot de passe est correct.
+ * Avec la double authentification active, le code du second facteur est ensuite exigé (champ `mfaCode`) quand la session ne l'a pas vérifié récemment : voir `verifySecondFactorNow`.
  */
 export async function verifyPasswordNow(u: CurrentUser, password: string, what: string): Promise<{ error: string; field: string } | null> {
   if (!password) return { error: `Pour ${what}, saisissez votre mot de passe.`, field: "password" };
@@ -37,4 +70,20 @@ export async function verifyPasswordNow(u: CurrentUser, password: string, what: 
   if (!row || !verifyPassword(password, row.hash)) return { error: "Mot de passe incorrect.", field: "password" };
   await db.update(schema.sessions).set({ passwordVerifiedAt: new Date() }).where(eq(schema.sessions.id, u.sessionId));
   return null;
+}
+
+/** Second facteur d'une action sensible (export, suppression) : null si la MFA est inactive, récemment vérifiée ou si le code est bon. */
+export async function verifySecondFactorNow(u: CurrentUser, code: string): Promise<{ error: string; field: string } | null> {
+  if (!(await secondFactorNeeded(u))) return null;
+  const bad = await checkMfaCode(u, code);
+  return bad ? { error: bad, field: MFA_FIELD } : null;
+}
+
+/**
+ * Gestion de la double authentification elle-même (désactiver, régénérer les codes) : second facteur exigé À CHAQUE FOIS, quelle que soit la fraîcheur de la session,
+ * en plus du mot de passe. Retourne null si le code est bon.
+ */
+export async function verifySecondFactorAlways(u: CurrentUser, code: string): Promise<{ error: string; field: string } | null> {
+  const bad = await checkMfaCode(u, code);
+  return bad ? { error: bad, field: MFA_FIELD } : null;
 }

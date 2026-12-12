@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { db, ensureMigrated, schema } from "@/db";
 import { recordAudit } from "@/lib/audit/log";
 import { userActor } from "@/lib/audit/types";
-import { createSession, getUser } from "@/lib/auth";
+import { createSession, getPendingMfaUser, getUser } from "@/lib/auth";
 import { clientIp, rateKey } from "@/lib/password-reset";
 import { allowAttempt } from "@/lib/rate-limit";
 import { restoreFromRemember, readRememberCookie } from "@/lib/remember";
@@ -23,7 +23,8 @@ export const GET = withRequestLog(async function GET(req: Request) {
   const failed = url.searchParams.get("expire") === "1" ? "/connexion?expire=1" : "/connexion";
   await ensureMigrated();
   if (await getUser()) redirect(next);
-  if (!(await readRememberCookie())) redirect(failed);
+  if (!(await readRememberCookie())) redirect((await getPendingMfaUser()) ? "/connexion/verification" : failed); // mot de passe donné, second facteur attendu : on y retourne
+
   if (!(await allowAttempt("remember-restore", rateKey("ip", clientIp(await headers())), 300))) redirect(failed);
   const who = await restoreFromRemember();
   if (!who) redirect(failed);
@@ -31,6 +32,8 @@ export const GET = withRequestLog(async function GET(req: Request) {
   if (!u) redirect(failed);
   // comme pour la connexion : pas de session ouverte sans événement dans le journal
   await recordAudit(db, { tenantId: u.tenantId, actor: userActor(u.id), type: "account.login_remembered", entity: "User", entityId: u.id, summary: `${u.name} est reconnecté(e) automatiquement (appareil reconnu).` });
-  await createSession(who.userId); // session sans « mot de passe vérifié » : les clés API le redemanderont
+  // appareil reconnu : pas de second facteur à la reconnexion (la MFA a été donnée avant que l'appareil soit mémorisé). Session sans « mot de passe vérifié » ni « second facteur vérifié » :
+  // les clés API, l'export et la suppression le redemandent.
+  await createSession(who.userId);
   redirect(next);
 });

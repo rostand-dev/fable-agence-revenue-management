@@ -4,7 +4,9 @@ import { redirect } from "next/navigation";
 import { and, eq, gt, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, ensureMigrated, newId, schema } from "@/db";
-import { createSession, destroySession, getUser, hashPassword, verifyPassword } from "@/lib/auth";
+import { completeMfaLogin, createSession, destroySession, getPendingMfaUser, getUser, hashPassword, verifyPassword } from "@/lib/auth";
+import { isProtectedDemoAccount } from "@/lib/privacy/account-guard";
+import { allowSecondFactorAttempt, checkSecondFactor, hasMfa, TOO_MANY_MFA } from "@/lib/mfa/service";
 import { forgetAllDevices, forgetThisDevice, issueRememberToken } from "@/lib/remember";
 import { recordAudit } from "@/lib/audit/log";
 import { userActor } from "@/lib/audit/types";
@@ -111,12 +113,39 @@ export async function loginAction(_: AuthState, fd: FormData): Promise<AuthState
   const deletion = await deletionStateAtLogin(u.id);
   if (deletion.state === "due") return { error: DELETION_IN_PROGRESS_MESSAGE, values: { email } };
   if (deletion.state === "grace" && fd.get("cancel_deletion") !== "1") return { deletionPending: frenchDay(deletion.purgeAt), values: { email } };
+  // double authentification active (jamais pour le compte de démonstration) : session « en attente », le second facteur se donne sur /connexion/verification.
+  // Le jeton « Rester connecté » n'est PAS posé ici : sans le second facteur, il rouvrirait une session complète. La case est reportée sur l'écran suivant.
+  if (!isProtectedDemoAccount(u.email) && (await hasMfa(u.id))) {
+    await createSession(u.id, { passwordVerified: true, mfaPending: true });
+    redirect(`/connexion/verification${fd.get("remember") === "on" ? "?memoriser=1" : ""}`);
+  }
   // la trace d'abord : pas de session ouverte sans événement de connexion
   await recordAudit(db, { tenantId: u.tenantId, actor: userActor(u.id), type: "account.login", entity: "User", entityId: u.id, summary: `${u.name} se connecte.` });
   await createSession(u.id, { passwordVerified: true });
   if (fd.get("remember") === "on") await issueRememberToken(u.id); // case « Rester connecté », décochée par défaut
   // US-123 : se reconnecter pendant le délai de grâce d'une suppression de compte l'annule (l'e-mail d'annulation part tout de suite)
   if (await cancelDeletionOnLogin(u.id).catch(() => false)) redirect("/?suppression=annulee");
+  redirect("/");
+}
+
+export type MfaLoginState = { error?: string };
+
+/**
+ * Second temps de la connexion : code à 6 chiffres ou code de secours. La session « en attente » n'a aucun accès avant ; elle expire 10 minutes après le mot de passe.
+ * Essais limités (compte et IP), anti-rejeu (un code ne sert qu'une fois). Le journal reçoit `account.login` ICI, une fois la personne réellement connectée.
+ */
+export async function verifyMfaLoginAction(_: MfaLoginState, fd: FormData): Promise<MfaLoginState> {
+  await ensureMigrated();
+  const pending = await getPendingMfaUser();
+  if (!pending) redirect("/connexion?verification=expiree");
+  if (!(await allowSecondFactorAttempt(pending.id, await headers()))) return { error: TOO_MANY_MFA };
+  const r = await checkSecondFactor(pending, String(fd.get("code") ?? ""));
+  if (!r.ok) return { error: "Code incorrect ou déjà utilisé. Attendez le code suivant de votre application, ou saisissez un code de secours." };
+  await recordAudit(db, { tenantId: pending.tenantId, actor: userActor(pending.id), type: "account.login", entity: "User", entityId: pending.id, summary: `${pending.name} se connecte (double authentification${r.method === "recovery" ? ", code de secours" : ""}).`, payload: { methode: r.method } });
+  await completeMfaLogin(pending.sessionId);
+  if (fd.get("remember") === "on") await issueRememberToken(pending.id);
+  // même règle qu'au mot de passe : se reconnecter pendant le délai de grâce d'une suppression de compte l'annule (la personne l'a confirmé à l'écran précédent)
+  if (await cancelDeletionOnLogin(pending.id).catch(() => false)) redirect("/?suppression=annulee");
   redirect("/");
 }
 

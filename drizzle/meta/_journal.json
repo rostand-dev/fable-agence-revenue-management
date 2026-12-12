@@ -351,6 +351,13 @@
       "when": 1796941114780,
       "tag": "0049_ecriture_temoin",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1797039718800,
+      "tag": "0050_mfa_totp",
+      "breakpoints": true
     }
   ]
 }

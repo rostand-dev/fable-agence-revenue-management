@@ -1,7 +1,7 @@
 import type { OnboardingState } from "@/lib/onboarding";
 import type { StatementLine } from "@/lib/statements/types";
 import { sql } from "drizzle-orm";
-import { pgTable, text, integer, bigserial, boolean, timestamp, jsonb, date, real, doublePrecision, numeric, primaryKey, index, uniqueIndex } from "drizzle-orm/pg-core";
+import { pgTable, text, integer, bigint, bigserial, boolean, timestamp, jsonb, date, real, doublePrecision, numeric, primaryKey, index, uniqueIndex } from "drizzle-orm/pg-core";
 
 const id = () => text("id").primaryKey();
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
@@ -31,8 +31,32 @@ export const sessions = pgTable("sessions", {
   expiresAt: ts("expires_at").notNull(),
   /** Dernière saisie du mot de passe dans cette session. Vide si la session vient d'un jeton « Rester connecté » : les actions sensibles (clés API) redemandent alors le mot de passe. */
   passwordVerifiedAt: ts("password_verified_at"),
+  /** Mot de passe correct, second facteur (MFA) attendu : la session ne donne accès à rien et expire vite (10 min, sans prolongation). Faux dans tous les autres cas. */
+  mfaPending: boolean("mfa_pending").notNull().default(false),
+  /** Dernier second facteur vérifié dans cette session. Vide pour une session rétablie par « Rester connecté » : les actions sensibles le redemandent. */
+  mfaVerifiedAt: ts("mfa_verified_at"),
   createdAt: created(),
 });
+
+/** Facteur TOTP d'un utilisateur (un seul). Tant que `confirmedAt` est vide, l'activation n'est pas terminée et la connexion ne demande rien. Le secret est chiffré (lib/secret.ts, APP_SECRET). */
+export const userMfaFactors = pgTable("user_mfa_factors", {
+  id: id(),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  secretEnc: text("secret_enc").notNull(),
+  /** Dernier pas TOTP (30 s) accepté : un code déjà utilisé, ou plus ancien, est refusé (anti-rejeu). */
+  lastUsedStep: bigint("last_used_step", { mode: "number" }),
+  confirmedAt: ts("confirmed_at"),
+  createdAt: created(),
+}, (t) => [uniqueIndex("user_mfa_factors_user").on(t.userId)]);
+
+/** Codes de secours : seul le hash est conservé ; `usedAt` renseigné = code consommé. */
+export const mfaRecoveryCodes = pgTable("mfa_recovery_codes", {
+  id: id(),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  codeHash: text("code_hash").notNull(),
+  usedAt: ts("used_at"),
+  createdAt: created(),
+}, (t) => [index("mfa_recovery_codes_user").on(t.userId)]);
 
 /** Jetons « Rester connecté » : seul le hash SHA-256 est conservé. Un jeton change à chaque utilisation (même `familyId`) ; un jeton déjà utilisé qui revient révoque toute la famille. */
 export const rememberTokens = pgTable("remember_tokens", {

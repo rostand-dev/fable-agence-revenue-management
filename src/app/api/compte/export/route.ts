@@ -3,7 +3,7 @@ import { apiError, apiWriter, isResponse } from "@/lib/api/v1";
 import { recordAudit } from "@/lib/audit/log";
 import { userActor } from "@/lib/audit/types";
 import { DEMO_ACCOUNT_REFUSAL, isProtectedDemoAccount } from "@/lib/privacy/account-guard";
-import { verifyPasswordNow } from "@/lib/reauth";
+import { verifyPasswordNow, verifySecondFactorNow } from "@/lib/reauth";
 import { buildAccountExport, ExportTooLargeError } from "@/lib/services/account-data";
 
 export const dynamic = "force-dynamic";
@@ -22,10 +22,13 @@ export async function POST(req: Request) {
   const user = await apiWriter(req, "account.data");
   if (isResponse(user)) return user;
   if (isProtectedDemoAccount(user.email)) return fail(403, "FORBIDDEN", DEMO_ACCOUNT_REFUSAL);
-  let password = "";
-  try { password = String((await req.formData()).get("password") ?? ""); } catch { return fail(400, "INVALID_BODY", "Requête illisible.", "password"); }
+  let password = "", mfaCode = "";
+  try { const form = await req.formData(); password = String(form.get("password") ?? ""); mfaCode = String(form.get("mfaCode") ?? ""); } catch { return fail(400, "INVALID_BODY", "Requête illisible.", "password"); }
   const bad = await verifyPasswordNow(user, password, "exporter vos données");
   if (bad) return fail(403, "BAD_PASSWORD", bad.error, bad.field);
+  // double authentification active et non vérifiée récemment : le code est exigé après le mot de passe
+  const badCode = await verifySecondFactorNow(user, mfaCode);
+  if (badCode) return fail(403, "BAD_SECOND_FACTOR", badCode.error, badCode.field);
   try {
     const out = await buildAccountExport({ id: user.id, tenantId: user.tenantId });
     const rows = out.manifest.sections.reduce((n, s) => n + s.rows, 0);

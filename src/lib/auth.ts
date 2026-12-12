@@ -9,6 +9,7 @@ import { addLogContext } from "@/lib/observability/logger";
 import { START_URL } from "@/lib/pwa/manifest";
 import { forgetThisDevice } from "@/lib/remember";
 import { normalizeRole, type Role } from "@/lib/rbac";
+import { MFA_PENDING_MINUTES } from "@/lib/mfa/policy";
 import { idleMsFromEnv, isExpired, newExpiry, refreshedExpiry } from "@/lib/session-policy";
 
 const COOKIE = "ns_session";
@@ -24,15 +25,19 @@ export function verifyPassword(pw: string, stored: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-/** `passwordVerified` : la personne vient de saisir son mot de passe (connexion, inscription). Faux pour une session rétablie par « Rester connecté » ou la démo. */
-export async function createSession(userId: string, opts: { passwordVerified?: boolean } = {}): Promise<void> {
+/**
+ * `passwordVerified` : la personne vient de saisir son mot de passe (connexion, inscription). Faux pour une session rétablie par « Rester connecté » ou la démo.
+ * `mfaPending` : le mot de passe est correct mais l'utilisateur a une double authentification : la session ne donne accès à rien (`getUser` renvoie null), expire en
+ * MFA_PENDING_MINUTES sans se prolonger, et ne s'ouvre qu'après le second facteur (`completeMfaLogin`).
+ */
+export async function createSession(userId: string, opts: { passwordVerified?: boolean; mfaPending?: boolean } = {}): Promise<void> {
   // connexion par mot de passe : un jeton « Rester connecté » laissé par quelqu'un d'autre sur ce navigateur ne doit pas rouvrir sa session plus tard
   if (opts.passwordVerified) await forgetThisDevice();
   const id = randomBytes(32).toString("hex");
-  const expiresAt = newExpiry(idleMsFromEnv());
+  const expiresAt = opts.mfaPending ? newExpiry(MFA_PENDING_MINUTES * 60_000) : newExpiry(idleMsFromEnv());
   // ménage au passage : les sessions échues ne servent plus à rien
   await db.delete(schema.sessions).where(lt(schema.sessions.expiresAt, new Date()));
-  await db.insert(schema.sessions).values({ id, userId, expiresAt, passwordVerifiedAt: opts.passwordVerified ? new Date() : null });
+  await db.insert(schema.sessions).values({ id, userId, expiresAt, passwordVerifiedAt: opts.passwordVerified ? new Date() : null, mfaPending: !!opts.mfaPending });
   // cookie de session (sans date) : l'échéance qui fait foi est celle de la base, repoussée à chaque activité
   (await cookies()).set(COOKIE, id, { httpOnly: true, sameSite: "lax", secure: (process.env.APP_URL ?? "").startsWith("https"), path: "/" });
 }
@@ -44,7 +49,7 @@ export async function destroySession(): Promise<void> {
 
 /** `sessionId` et `passwordVerified` servent aux actions sensibles (clés API) : voir lib/reauth.ts. */
 /** `role` : droits dans le circuit de décision (US-084, voir lib/rbac.ts). */
-export type CurrentUser = { sessionId: string; passwordVerified: boolean; id: string; name: string; email: string; role: Role; tenantId: string; tenantName: string; settings: Record<string, any> };
+export type CurrentUser = { sessionId: string; passwordVerified: boolean; /** Dernier second facteur vérifié dans cette session (null : jamais, ex. session rétablie par « Rester connecté »). */ mfaVerifiedAt: Date | null; id: string; name: string; email: string; role: Role; tenantId: string; tenantName: string; settings: Record<string, any> };
 
 export const getUser = cache(async (): Promise<CurrentUser | null> => {
   await ensureMigrated();
@@ -59,13 +64,31 @@ export const getUser = cache(async (): Promise<CurrentUser | null> => {
     await db.delete(schema.sessions).where(eq(schema.sessions.id, id));
     return null;
   }
+  // second facteur attendu : cette session ne donne accès à rien et ne se prolonge pas (voir getPendingMfaUser)
+  if (r.s.mfaPending) return null;
   // expiration glissante : chaque requête authentifiée repousse l'échéance du délai d'inactivité (SESSION_IDLE_MINUTES, 15 min par défaut), par paliers d'une minute
   const next = refreshedExpiry(r.s.expiresAt, idleMsFromEnv());
   if (next) await db.update(schema.sessions).set({ expiresAt: next }).where(eq(schema.sessions.id, id));
   // les lignes de journal de cette requête (routes API, tâches lancées) portent l'espace du propriétaire ; sans effet dans une page (pas de contexte de journal)
   addLogContext({ tenantId: r.u.tenantId });
-  return { sessionId: id, passwordVerified: !!r.s.passwordVerifiedAt, id: r.u.id, name: r.u.name, email: r.u.email, role: normalizeRole(r.u.role), tenantId: r.u.tenantId, tenantName: r.t.name, settings: r.t.settings ?? {} };
+  return { sessionId: id, passwordVerified: !!r.s.passwordVerifiedAt, mfaVerifiedAt: r.s.mfaVerifiedAt, id: r.u.id, name: r.u.name, email: r.u.email, role: normalizeRole(r.u.role), tenantId: r.u.tenantId, tenantName: r.t.name, settings: r.t.settings ?? {} };
 });
+/** Session « en attente du second facteur » : seule la route du second facteur la lit. */
+export type PendingMfaUser = { sessionId: string; id: string; name: string; email: string; tenantId: string };
+export const getPendingMfaUser = cache(async (): Promise<PendingMfaUser | null> => {
+  await ensureMigrated();
+  const id = (await cookies()).get(COOKIE)?.value;
+  if (!id) return null;
+  const [r] = await db.select({ s: schema.sessions, u: schema.users }).from(schema.sessions).innerJoin(schema.users, eq(schema.users.id, schema.sessions.userId)).where(eq(schema.sessions.id, id)).limit(1);
+  if (!r || !r.s.mfaPending) return null;
+  if (isExpired(r.s.expiresAt)) { await db.delete(schema.sessions).where(eq(schema.sessions.id, id)); return null; }
+  return { sessionId: id, id: r.u.id, name: r.u.name, email: r.u.email, tenantId: r.u.tenantId };
+});
+/** Second facteur réussi : la session s'ouvre pour de bon (expiration glissante habituelle) et garde l'heure de la vérification. */
+export async function completeMfaLogin(sessionId: string): Promise<void> {
+  await db.update(schema.sessions).set({ mfaPending: false, mfaVerifiedAt: new Date(), expiresAt: newExpiry(idleMsFromEnv()) }).where(eq(schema.sessions.id, sessionId));
+}
+
 /** Toute page et toute action du cockpit passe par ici : l'isolation par propriétaire en dépend. */
 export async function requireUser(): Promise<CurrentUser> {
   const u = await getUser();
