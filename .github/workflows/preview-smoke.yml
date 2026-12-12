@@ -118,7 +118,7 @@ jobs:
         run: npx playwright test --grep @smoke --project=bureau --project=mobile-390
       # Dépôt public : un artefact est téléchargeable par tout le monde. On ne joint donc que les captures d'écran (données de démonstration),
       # jamais les traces ni le rapport HTML, qui peuvent contenir l'en-tête Authorization et le mot de passe saisi.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() && steps.config.outputs.run == 'true' }}
         with:
           name: preview-smoke-captures
