@@ -21,7 +21,12 @@ const capture = async (page: Page, nom: string) => {
 };
 /** Même empreinte que rateKey() (src/lib/password-reset.ts) : permet d'effacer SEULEMENT les tentatives de cette adresse, sans fausser les tests qui tournent en parallèle. */
 const cleAdresse = (email: string) => createHmac("sha256", process.env.APP_SECRET || "nuitsignal-dev").update("email\0" + email.trim().toLowerCase()).digest("hex");
-const effacer = (email: string) => sql("delete from auth_attempts where kind = 'login-email' and key_hash = $1", [cleAdresse(email)]);
+const cleCouple = (email: string, ip: string) => createHmac("sha256", process.env.APP_SECRET || "nuitsignal-dev").update("email-ip\0" + `${email.trim().toLowerCase()}|${ip}`).digest("hex");
+/** Chaque test se présente avec sa propre adresse IP (en-tête X-Forwarded-For, dernier saut de confiance) : ses compteurs ne se mélangent ni à ceux des autres tests, ni à ceux des autres largeurs d'écran. */
+const ipDuTest = () => `198.51.100.${1 + Math.floor(Math.random() * 250)}`;
+const cleIp = (ip: string) => createHmac("sha256", process.env.APP_SECRET || "nuitsignal-dev").update("ip\0" + ip).digest("hex");
+// on efface SEULEMENT les tentatives de cette adresse e-mail et de cette IP
+const effacer = (email: string, ip: string) => sql("delete from auth_attempts where key_hash in ($1, $2, $3)", [cleAdresse(email), cleCouple(email, ip), cleIp(ip)]);
 const essai = async (page: Page, email: string, mdp: string) => {
   await page.goto("/connexion");
   await page.getByLabel("Adresse e-mail").fill(email);
@@ -33,8 +38,9 @@ test.describe("Limitation des tentatives de connexion", () => {
   test.skip(!hasDatabase() || !!process.env.E2E_BASE_URL, "DATABASE_URL absent ou environnement externe : le test écrit en base");
   test.use({ ...VERSION_COMPLETE, storageState: { cookies: [], origins: [] } });
 
-  test("10 échecs bloquent le compte (même avec le bon mot de passe), les autres comptes restent libres", async ({ page }, info) => {
+  test("10 échecs depuis la même adresse bloquent le compte (même avec le bon mot de passe), les autres comptes restent libres", async ({ page }, info) => {
     test.setTimeout(120_000);
+    const ip = ipDuTest(); await page.setExtraHTTPHeaders({ "x-forwarded-for": ip });
     const espace = await creerEspace(info, { mfa: false });
     try {
       for (let i = 1; i <= 10; i++) {
@@ -47,25 +53,37 @@ test.describe("Limitation des tentatives de connexion", () => {
       await expect(page).toHaveURL(/\/connexion/);
       await expectNoHorizontalOverflow(page, "connexion bloquée");
       await capture(page, "connexion-limitee");
-      // une autre adresse n'est pas touchée (le compteur par IP est loin du plafond)
+      // une autre adresse n'est pas touchée (le plafond par IP est loin)
       const autre = await creerEspace(info, { mfa: false });
       try {
         await saisirIdentifiants(page, autre.email);
         await expect(page).not.toHaveURL(/\/connexion/);
       } finally { await autre.drop(); }
       // la limite retombe avec le temps : on efface les tentatives, la connexion normale revient
-      await effacer(espace.email);
+      await effacer(espace.email, ip);
       await page.context().clearCookies();
       await saisirIdentifiants(page, espace.email);
       await expect(page).not.toHaveURL(/\/connexion/);
-    } finally { await effacer(espace.email); await espace.drop(); }
+    } finally { await effacer(espace.email, ip); await espace.drop(); }
   });
 
-  test("un échec sur un compte inconnu ne révèle rien et ne coûte pas plus cher", async ({ page }) => {
+  test("un échec sur un compte inconnu affiche le même message qu'un mauvais mot de passe", async ({ page }) => {
+    const ip = ipDuTest(); await page.setExtraHTTPHeaders({ "x-forwarded-for": ip });
     const inconnu = `inconnu-${Date.now()}@example.test`;
-    await essai(page, inconnu, "peu-importe-12345");
-    await expect(page.getByText("Adresse ou mot de passe incorrect.")).toBeVisible();
-    await expectNoHorizontalOverflow(page, "échec de connexion");
-    await effacer(inconnu);
+    try {
+      await essai(page, inconnu, "peu-importe-12345");
+      await expect(page.getByText("Adresse ou mot de passe incorrect.")).toBeVisible();
+      await expectNoHorizontalOverflow(page, "échec de connexion");
+    } finally { await effacer(inconnu, ip); }
+  });
+  test("un succès pardonne les fautes de frappe précédentes", async ({ page }, info) => {
+    const ip = ipDuTest(); await page.setExtraHTTPHeaders({ "x-forwarded-for": ip });
+    const espace = await creerEspace(info, { mfa: false });
+    try {
+      for (let i = 1; i <= 8; i++) { await essai(page, espace.email, `faute-${i}`); await expect(page.getByText("Adresse ou mot de passe incorrect.")).toBeVisible(); }
+      await saisirIdentifiants(page, espace.email);
+      await expect(page).not.toHaveURL(/\/connexion/);
+      expect((await sql("select count(*)::int as n from auth_attempts where key_hash in ($1, $2)", [cleAdresse(espace.email), cleCouple(espace.email, ip)])).rows[0].n).toBe(0);
+    } finally { await effacer(espace.email, ip); await espace.drop(); }
   });
 });

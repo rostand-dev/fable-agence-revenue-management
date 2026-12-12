@@ -1,4 +1,4 @@
-import { and, eq, gte, lt, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { db, newId, schema } from "@/db";
 
 const HOUR = 60 * 60_000;
@@ -23,8 +23,15 @@ export async function countAttempts(kind: string, keyHash: string, windowMs = HO
   return row?.n ?? 0;
 }
 /** Enregistre une tentative (échec) sans rien décider. */
-export async function recordAttempt(kind: string, keyHash: string): Promise<void> {
-  await db.insert(schema.authAttempts).values({ id: newId("att"), kind, keyHash });
+export async function recordAttempt(kind: string, keyHash: string): Promise<string> {
+  const id = newId("att");
+  await db.insert(schema.authAttempts).values({ id, kind, keyHash });
+  return id;
+}
+/** Retire des tentatives : un succès efface la réservation faite avant le calcul, et les échecs précédents de cette clé. */
+export async function forgetAttempts(ids: string[], clear: { kind: string; keyHash: string }[] = []): Promise<void> {
+  if (ids.length) await db.delete(schema.authAttempts).where(inArray(schema.authAttempts.id, ids));
+  for (const c of clear) await db.delete(schema.authAttempts).where(and(eq(schema.authAttempts.kind, c.kind), eq(schema.authAttempts.keyHash, c.keyHash)));
 }
 
 /** Ménage : les tentatives de plus de 24 h ne servent plus. */

@@ -40,7 +40,8 @@ export async function verifyPassword(pw: string, stored: string | null | undefin
 let dummyHash: Promise<string> | null = null;
 export async function verifyPasswordDummy(pw: string): Promise<false> {
   dummyHash ??= hashPassword(randomBytes(16).toString("hex"));
-  await verifyPassword(pw, await dummyHash);
+  try { await verifyPassword(pw, await dummyHash); }
+  catch (e) { dummyHash = null; throw e; } // un échec ponctuel ne doit pas rester en cache (chaque compte inconnu répondrait alors par une erreur)
   return false;
 }
 

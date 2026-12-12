@@ -16,4 +16,13 @@ describe("en-têtes de sécurité globaux", () => {
     expect(h["Permissions-Policy"]).toContain("camera=()");
     expect(h["Strict-Transport-Security"]).toMatch(/max-age=\d{7,}/);
   });
+  it("les pages à jeton dans l'URL gardent no-referrer APRÈS la règle globale (la dernière règle l'emporte)", async () => {
+    const rules: { source: string; headers: { key: string; value: string }[] }[] = await nextConfig.headers();
+    const iAll = rules.findIndex((r) => r.source === "/:path*");
+    for (const source of ["/reinitialisation/:path*", "/confirmation/:path*", "/mot-de-passe-oublie"]) {
+      const i = rules.findIndex((r) => r.source === source);
+      expect(i, source).toBeGreaterThan(iAll);
+      expect(rules[i].headers.find((x) => x.key === "Referrer-Policy")?.value).toBe("no-referrer");
+    }
+  });
 });

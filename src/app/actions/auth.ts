@@ -11,8 +11,8 @@ import { allowSecondFactorAttempt, checkSecondFactor, hasMfa, TOO_MANY_MFA } fro
 import { forgetAllDevices, forgetThisDevice, issueRememberToken } from "@/lib/remember";
 import { recordAudit } from "@/lib/audit/log";
 import { userActor } from "@/lib/audit/types";
-import { clientIp, generateToken, hashToken, isPwned, looksLikeToken, padTo, passwordProblem, rateKey, resetLink, resetMinutesFromEnv } from "@/lib/password-reset";
-import { allowAttempt, countAttempts, purgeOldAttempts, recordAttempt } from "@/lib/rate-limit";
+import { clientIp, UNKNOWN_IP, generateToken, hashToken, isPwned, looksLikeToken, padTo, passwordProblem, rateKey, resetLink, resetMinutesFromEnv } from "@/lib/password-reset";
+import { allowAttempt, countAttempts, forgetAttempts, purgeOldAttempts, recordAttempt } from "@/lib/rate-limit";
 import { emailConfigured, sendEmail } from "@/lib/email/resend";
 import { SIGNUP_CONFIRM_MINUTES, signupConfirmationEnabled } from "@/lib/signup";
 import { confirmSignupEmail } from "@/lib/email/templates/confirm-signup";
@@ -104,25 +104,37 @@ export async function confirmSignupAction(_: ConfirmState, fd: FormData): Promis
 }
 const BAD_SIGNUP_LINK = "Ce lien n'est plus valable : il a expiré, a déjà été utilisé ou est incorrect. Recommencez votre inscription.";
 
-/** Tentatives de connexion par mot de passe : 10 par adresse e-mail et 40 par adresse IP, par quart d'heure (une salle de bureau partage souvent une IP). */
-const LOGIN_MAX_PER_EMAIL = 10, LOGIN_MAX_PER_IP = 40, LOGIN_WINDOW_MS = 15 * 60_000;
+/**
+ * Tentatives de connexion par mot de passe, par quart d'heure : 10 par couple (adresse e-mail, IP), 30 par adresse e-mail quelle que soit l'IP, 100 par IP connue.
+ * Le couple protège un compte contre des essais répétés sans permettre à un tiers de le verrouiller depuis une autre adresse ; le plafond par e-mail arrête une attaque répartie ;
+ * le plafond par IP freine le balayage de comptes (la valeur est haute : une agence partage souvent une IP). IP inconnue (pas d'en-tête de proxy) : pas de plafond par IP.
+ */
+const LOGIN_MAX_PER_PAIR = 10, LOGIN_MAX_PER_EMAIL = 30, LOGIN_MAX_PER_IP = 100, LOGIN_WINDOW_MS = 15 * 60_000;
+const LOGIN_MAX_EMAIL_LENGTH = 254, LOGIN_MAX_PASSWORD_LENGTH = 1024;
 export async function loginAction(_: AuthState, fd: FormData): Promise<AuthState> {
   await ensureMigrated();
   const email = String(fd.get("email") ?? "").trim().toLowerCase(), password = String(fd.get("password") ?? "");
-  // limitation AVANT tout calcul coûteux (audit SEC-001) : par adresse IP (balayage de comptes) et par adresse e-mail (essais répétés sur un compte).
-  // Seuls les ÉCHECS comptent : une personne qui se connecte normalement (ou une équipe derrière la même IP) n'use pas son quota.
-  const ip = clientIp(await headers()), ipKey = rateKey("ip", ip), mailKey = rateKey("email", email);
-  if ((await countAttempts("login-ip", ipKey, LOGIN_WINDOW_MS)) >= LOGIN_MAX_PER_IP || (await countAttempts("login-email", mailKey, LOGIN_WINDOW_MS)) >= LOGIN_MAX_PER_EMAIL) {
+  const BAD = { error: "Adresse ou mot de passe incorrect.", values: { email: email.slice(0, LOGIN_MAX_EMAIL_LENGTH) } };
+  // entrées démesurées : refusées avant tout calcul (un corps de 1 Mo ne doit pas coûter un scrypt ni une clé de compteur)
+  if (email.length > LOGIN_MAX_EMAIL_LENGTH || password.length > LOGIN_MAX_PASSWORD_LENGTH) return BAD;
+  // limitation AVANT tout calcul coûteux (audit SEC-001). Seuls les ÉCHECS comptent. La tentative est enregistrée AVANT le calcul puis retirée en cas de succès :
+  // une rafale de requêtes parallèles ne passe donc pas toutes le contrôle avant que la première ne soit comptée.
+  const ip = clientIp(await headers()), ipKnown = ip !== UNKNOWN_IP, ipKey = rateKey("ip", ip), mailKey = rateKey("email", email), pairKey = rateKey("email-ip", `${email}|${ip}`);
+  const pairId = await recordAttempt("login-pair", pairKey), mailId = await recordAttempt("login-email", mailKey), ipId = ipKnown ? await recordAttempt("login-ip", ipKey) : null;
+  const held = [pairId, mailId, ...(ipId ? [ipId] : [])];
+  // la tentative en cours est déjà comptée : > plafond signifie « plafond dépassé avant elle »
+  const over = (await countAttempts("login-pair", pairKey, LOGIN_WINDOW_MS)) > LOGIN_MAX_PER_PAIR || (await countAttempts("login-email", mailKey, LOGIN_WINDOW_MS)) > LOGIN_MAX_PER_EMAIL
+    || (ipKnown && (await countAttempts("login-ip", ipKey, LOGIN_WINDOW_MS)) > LOGIN_MAX_PER_IP);
+  if (over) {
+    log.warn("connexions limitées", { ipHash: ipKey.slice(0, 12) });
     return { error: "Trop de tentatives de connexion. Réessayez dans un quart d'heure.", values: { email } };
   }
   const [u] = await db.select().from(schema.users).where(eq(schema.users.email, email));
   // compte sans mot de passe (créé par Google) ou inconnu : même message, même durée de calcul, aucun indice sur l'existence du compte ni sur sa façon de se connecter (audit SEC-010)
   const passwordOk = u?.passwordHash ? await verifyPassword(password, u.passwordHash) : await verifyPasswordDummy(password);
-  if (!u || !passwordOk) {
-    await recordAttempt("login-ip", ipKey); await recordAttempt("login-email", mailKey);
-    log.warn("connexion refusée", { ipHash: ipKey.slice(0, 12) });
-    return { error: "Adresse ou mot de passe incorrect.", values: { email } };
-  }
+  if (!u || !passwordOk) return { ...BAD, values: { email } };
+  // succès : la réservation est retirée et les échecs précédents de ce compte sont pardonnés (le mot de passe vient d'être donné : ce n'est pas un tiers qui devine) (les fautes de frappe d'avant ne comptent plus)
+  await forgetAttempts(held, [{ kind: "login-pair", keyHash: pairKey }, { kind: "login-email", keyHash: mailKey }]);
   // US-123 : suppression demandée. Échéance passée (la purge suit au prochain passage de la tâche) : connexion refusée. Délai de grâce : se connecter ANNULE la suppression,
   // donc la personne le confirme d'abord (le mot de passe est déjà vérifié : rien n'est révélé à un tiers).
   const deletion = await deletionStateAtLogin(u.id);
