@@ -12,7 +12,7 @@ describe("navigation", () => {
   });
   it("conserve tous les écrans de l'ancien menu", () => {
     const hrefs = flat(buildNav(props(1)).flatMap((g) => g.items)).map((n) => n.href);
-    for (const h of ["/portefeuille", "/", "/logements", "/historique", "/alertes", "/equipe", "/methode", "/glossaire", "/bilan", "/rapports", "/proprietaires", "/integrations", "/modeles", "/modeles/cles", "/modeles/agents", "/modeles/budget", "/modeles/catalogue", "/parametres", "/parametres/compte", "/parametres/priorisation", "/parametres/demo"]) expect(hrefs).toContain(h);
+    for (const h of ["/portefeuille", "/", "/logements", "/historique", "/alertes", "/equipe", "/methode", "/glossaire", "/bilan", "/rapports", "/proprietaires", "/integrations", "/modeles", "/modeles/cles", "/modeles/agents", "/modeles/budget", "/modeles/catalogue", "/parametres", "/parametres/compte", "/parametres/equipe", "/parametres/priorisation", "/parametres/demo"]) expect(hrefs).toContain(h);
   });
   it("« Santé de la plateforme » n'existe que pour l'exploitant (US-120), sous Paramètres, réservé à l'ordinateur", () => {
     const find = (operator: boolean) => flat(buildNav(props(1), null, true, operator).flatMap((g) => g.items)).find((n) => n.id === "sante");
@@ -135,7 +135,7 @@ describe("mode poche : écrans réservés à l'ordinateur", () => {
   });
   it("feuille « Plus » : consultation d'un côté, ordinateur de l'autre", () => {
     const m = pocketMenu(buildNav(props(1)));
-    expect(m.links.map((l) => l.label)).toEqual(["Historique des décisions", "Équipe de l'agence", "Rapports mensuels", "Glossaire"]);
+    expect(m.links.map((l) => l.label)).toEqual(["Historique des décisions", "Équipe de l'agence", "Équipe & accès", "Rapports mensuels", "Glossaire"]);
     expect(m.desk.map((l) => l.label)).toEqual(["Paramètres", "IA & modèles", "Intégrations", "Création d'un logement", "Analyse", "Méthode"]);
     expect(pocketMenu(buildNav(props(1), null, false)).desk.map((l) => l.id)).not.toContain("ajouter-logement");
     expect(deskScreen(KILL_SWITCH_HREF)).not.toBeNull();

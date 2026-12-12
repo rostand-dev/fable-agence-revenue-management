@@ -57,6 +57,7 @@ export function renderLayout(l: Layout): string {
   table { border-collapse:collapse; }
   img { border:0; outline:none; text-decoration:none; -ms-interpolation-mode:bicubic; }
   a { word-break:break-word; }
+  h1, h2, p, strong { overflow-wrap:anywhere; }
   @media only screen and (max-width:480px) {
     .px { padding-left:16px !important; padding-right:16px !important; }
     .card-px { padding-left:20px !important; padding-right:20px !important; }

@@ -25,6 +25,7 @@ import * as decisions from "@/app/actions/decisions";
 import * as ingestion from "@/app/actions/ingestion";
 import * as llm from "@/app/actions/llm";
 import * as mapping from "@/app/actions/mapping";
+import * as members from "@/app/actions/members";
 import * as onboarding from "@/app/actions/onboarding";
 import * as portfolio from "@/app/actions/portfolio";
 import * as pricelabs from "@/app/actions/pricelabs";
@@ -50,7 +51,7 @@ import * as rollback from "@/app/api/v1/properties/[id]/strategy/rollback/route"
 import * as bookingCollection from "@/app/api/v1/properties/[id]/validations/booking-collection/route";
 import * as floors from "@/app/api/v1/properties/[id]/validations/floors/route";
 
-const ACTIONS = { ...account, ...costs, ...decisions, ...ingestion, ...llm, ...mapping, ...onboarding, ...portfolio, ...pricelabs, ...quality, ...seasons, ...settings, ...strategy, ...superhote, ...validations } as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+const ACTIONS = { ...account, ...costs, ...decisions, ...ingestion, ...llm, ...mapping, ...members, ...onboarding, ...portfolio, ...pricelabs, ...quality, ...seasons, ...settings, ...strategy, ...superhote, ...validations } as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
 const ROUTES: Record<string, Record<string, unknown>> = {
   "api/compte/export": accountExport,
   "api/v1/owners": owners, "api/v1/owners/[id]": owner, "api/v1/properties": properties, "api/v1/properties/[id]": property,

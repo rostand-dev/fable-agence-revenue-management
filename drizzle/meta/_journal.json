@@ -372,6 +372,13 @@
       "when": 1797046300255,
       "tag": "0052_google_oidc",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1797051303049,
+      "tag": "0053_membres_invitations",
+      "breakpoints": true
     }
   ]
 }

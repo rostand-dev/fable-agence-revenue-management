@@ -54,7 +54,7 @@ async function checkMfaCode(u: CurrentUser, code: string): Promise<string | null
  * Avec la double authentification active, le code du second facteur (champ `mfaCode`) est aussi exigé quand la session ne l'a pas vérifié récemment.
  * Retourne null si l'action peut continuer, sinon le refus à renvoyer au formulaire.
  */
-export async function confirmPasswordIfNeeded(u: CurrentUser, fd: FormData): Promise<ReauthRefusal | null> {
+export async function confirmPasswordIfNeeded(u: CurrentUser, fd: FormData, what = "modifier une clé API"): Promise<ReauthRefusal | null> {
   const [row] = await db.select({ hash: schema.users.passwordHash }).from(schema.users).where(eq(schema.users.id, u.id));
   const passwordless = !!row && !row.hash;
   const needMfa = await secondFactorNeeded(u);
@@ -63,9 +63,9 @@ export async function confirmPasswordIfNeeded(u: CurrentUser, fd: FormData): Pro
   const needPassword = !passwordless && !u.passwordVerified;
   if (!needPassword && !needMfa && !needGoogle) return null;
   const flags = { ...(needPassword ? { reauth: true as const } : {}), ...(needGoogle ? { google: true as const } : {}), ...(needMfa ? { mfa: true as const } : {}), ...(needMfa && (await passkeyCount(u.id)) > 0 ? { passkey: true as const } : {}) };
-  if (needGoogle) return { error: GOOGLE_REAUTH("modifier une clé API"), ...flags };
+  if (needGoogle) return { error: GOOGLE_REAUTH(what), ...flags };
   const pw = String(fd.get(REAUTH_FIELD) ?? ""), code = String(fd.get(MFA_FIELD) ?? "");
-  if ((needPassword && !pw) || (needMfa && !code.trim())) return { error: needPassword ? "Pour modifier une clé API, confirmez votre mot de passe" + (needMfa ? " et saisissez votre code de vérification." : ".") : "Pour modifier une clé API, saisissez votre code de vérification.", ...flags };
+  if ((needPassword && !pw) || (needMfa && !code.trim())) return { error: needPassword ? `Pour ${what}, confirmez votre mot de passe` + (needMfa ? " et saisissez votre code de vérification." : ".") : `Pour ${what}, saisissez votre code de vérification.`, ...flags };
   if (needPassword) {
     if (!(await allowAttempt("reauth-user", rateKey("user", u.id), 10))) return { error: "Trop de tentatives. Réessayez dans une heure.", ...flags };
     if (!row?.hash || !verifyPassword(pw, row.hash)) return { error: "Mot de passe incorrect.", ...flags };

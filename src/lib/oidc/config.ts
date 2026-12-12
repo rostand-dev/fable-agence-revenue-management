@@ -64,11 +64,12 @@ export const GOOGLE_FAILED = "La connexion avec Google a échoué. Réessayez, o
 export const GOOGLE_UNVERIFIED = "Google n'a pas confirmé cette adresse e-mail : elle doit être vérifiée chez Google avant de pouvoir créer un compte ou se connecter.";
 export const GOOGLE_ALREADY_LINKED = "Ce compte Google est déjà lié à un autre compte NuitSignal.";
 
-/** `mode` du flux : connexion (ou inscription), liaison depuis un compte connecté, confirmation d'identité (actions sensibles). */
-export type OidcMode = "login" | "link" | "reauth";
-export const isOidcMode = (v: unknown): v is OidcMode => v === "login" || v === "link" || v === "reauth";
+/** `mode` du flux : connexion (ou inscription), liaison depuis un compte connecté, confirmation d'identité (actions sensibles), acceptation d'une invitation à rejoindre un espace (US-010, PR 4). */
+export type OidcMode = "login" | "link" | "reauth" | "invitation";
+export const isOidcMode = (v: unknown): v is OidcMode => v === "login" || v === "link" || v === "reauth" || v === "invitation";
 
-export type OidcState = { id: string; state: string; nonce: string; codeVerifier: string; mode: OidcMode; next: string; remember: boolean; userId?: string; cancelDeletion?: boolean; exp: number };
+/** `invitation` : jeton d'invitation (mode « invitation » seulement), rangé dans le cookie chiffré ; jamais dans l'adresse d'aller ni de retour. */
+export type OidcState = { invitation?: string; id: string; state: string; nonce: string; codeVerifier: string; mode: OidcMode; next: string; remember: boolean; userId?: string; cancelDeletion?: boolean; exp: number };
 
 /** Jeton d'ouverture de session : mêmes règles d'e-mail que le reste de l'application (minuscules, espaces retirés). */
 export const normalizeEmail = (e: string): string => e.trim().toLowerCase();
@@ -98,6 +99,7 @@ export const GOOGLE_MESSAGES: Record<string, { tone: "error" | "ok"; text: strin
   "deja-lie": { tone: "error", text: GOOGLE_ALREADY_LINKED },
   "autre-google": { tone: "error", text: "Un autre compte Google est déjà lié : déliez-le d'abord." },
   "autre-compte": { tone: "error", text: "Ce n'est pas le compte Google lié à votre espace. Choisissez le compte lié, ou déliez-le puis liez le bon." },
+  "autre-adresse": { tone: "error", text: "Ce compte Google n'a pas l'adresse e-mail de l'invitation. Choisissez le compte Google de l'adresse invitée, ou créez votre compte avec un mot de passe." },
   demo: { tone: "error", text: "Le compte de démonstration ne peut pas être lié à Google : il est partagé et ses données sont fictives." },
   lie: { tone: "ok", text: "Votre compte Google est lié. Vous pouvez désormais vous connecter avec « Continuer avec Google »." },
   confirme: { tone: "ok", text: "Identité confirmée avec Google. Vous pouvez poursuivre l'action sensible." },

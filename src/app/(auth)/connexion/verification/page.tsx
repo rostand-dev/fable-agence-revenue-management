@@ -1,6 +1,6 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { getPendingMfaUser, getUser } from "@/lib/auth";
+import { getPendingMfaUser, getUserForSecurity } from "@/lib/auth";
 import { MFA_PENDING_MINUTES } from "@/lib/mfa/policy";
 import { hasTotp, passkeyCount } from "@/lib/mfa/service";
 import { passkeysEnabledFor, requestOrigin } from "@/lib/webauthn/config";
@@ -12,7 +12,7 @@ export const metadata = { title: "Vérification en deux étapes", robots: { inde
 export const dynamic = "force-dynamic";
 /** Second temps de la connexion. Sans session « en attente » (expirée, jamais ouverte) : retour à la connexion. */
 export default async function Page({ searchParams }: { searchParams: Promise<{ memoriser?: string }> }) {
-  if (await getUser()) redirect("/");
+  if (await getUserForSecurity()) redirect("/");
   const pending = await getPendingMfaUser();
   if (!pending) redirect("/connexion?verification=expiree");
   const { memoriser } = await searchParams;

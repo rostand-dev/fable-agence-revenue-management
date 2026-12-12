@@ -46,11 +46,14 @@ const CONTROL_SLICE = 20_000;
 /** Un contrôle d'ajout seul n'est refait qu'au bout de 7 jours (la valeur de la semaine précédente est reprise). */
 export const CONTROL_EVERY_DAYS = 7;
 const RESIDUE_DAYS = 7;
+/** Invitations d'équipe closes (acceptées, révoquées ou échues) : l'adresse invitée est supprimée 30 jours après. */
+const INVITATION_RESIDUE_DAYS = 30;
 const CATEGORY_LABEL: Record<string, [string, CategoryKind]> = {
   sejours_echus: ["Séjours partis depuis plus de 3 ans (montants, dates, nuits et canal conservés)", "information"],
   webhook_deliveries: ["Livraisons SuperHote conservées : identité éventuelle dans la charge utile ou l'erreur", "pseudonymisation"],
   statement_imports: ["Relevés importés : libellés de régularisation des séjours échus", "pseudonymisation"],
   releves_bruts_residuels: ["Texte brut d'un relevé resté dans une tâche terminée depuis plus de 7 jours", "purge"],
+  invitations_closes: ["Invitations d'équipe acceptées, révoquées ou échues (adresse invitée) de plus de 30 jours", "purge"],
   inscriptions_echues: ["Inscriptions confirmées ou échues (adresse, nom, mot de passe haché) de plus de 7 jours", "purge"],
   reservation_changes: ["Historique des changements de réservation (ajout seul) : clé d'identité sur un séjour échu", "controle"],
   source_snapshots: ["Snapshots immuables (ajout seul) : clé d'identité sur une lecture échue", "controle"],
@@ -181,6 +184,13 @@ export async function applyRetention(now: Date, mode: RetentionMode, opts: { mod
     const where = sql`(${s.usedAt} is not null and ${s.usedAt} < ${limit}) or ${s.expiresAt} < ${limit}`;
     c.eligible = Number((await db.select({ n: sql<number>`count(*)::int` }).from(s).where(where))[0].n);
     if (active && c.eligible) { const r = await db.delete(s).where(where).returning({ id: s.id }); c.processed = r.length; }
+  });
+
+  await step("invitations_closes", async (c) => {
+    const i = schema.tenantInvitations, limit = new Date(+now - INVITATION_RESIDUE_DAYS * 86_400_000);
+    const where = sql`coalesce(${i.acceptedAt}, ${i.revokedAt}, ${i.expiresAt}) < ${limit}`;
+    c.eligible = Number((await db.select({ n: sql<number>`count(*)::int` }).from(i).where(where))[0].n);
+    if (active && c.eligible) { const r = await db.delete(i).where(where).returning({ id: i.id }); c.processed = r.length; }
   });
 
   // Contrôles des tables en ajout seul : comptage par tranches, refait au plus une fois par semaine (la valeur précédente est reprise, avec sa date).

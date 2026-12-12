@@ -17,6 +17,8 @@ import { SANS_360 } from "./e2e/couverture";
  * - OIDC_GOOGLE_ISSUER : adresse du faux fournisseur OpenID Connect (ex. http://127.0.0.1:4020). Si elle pointe vers cette machine, le faux fournisseur (scripts/fake-oidc-server.ts) est lancé avant l'application
  *   (avec OIDC_GOOGLE_ENABLED=true, OIDC_GOOGLE_CLIENT_ID=fake-client-id et OIDC_GOOGLE_CLIENT_SECRET=fake-client-secret, que l'application lit comme elle lirait Google). Google n'étant proposé que depuis l'adresse déclarée
  *   (APP_URL, ou OIDC_GOOGLE_ORIGIN en CI), e2e/google.spec.ts ouvre http://localhost:3000 comme e2e/passkeys.spec.ts. Absente : e2e/google.spec.ts est ignoré.
+ * - E2E_MFA_PORT : port de la TROISIÈME instance (défaut 3002 ; « 0 » : pas de troisième instance), lancée avec MFA_REQUIRED_ROLES=REVENUE_MANAGER,AUDITOR (US-010, double authentification obligatoire par rôle) et lue par e2e/membres.spec.ts.
+ *   La politique est une variable d'environnement du serveur : une instance dédiée évite d'imposer la double authentification à tous les autres tests (qui créent des comptes à chaque rôle). Application lancée ici seulement (pas d'E2E_BASE_URL) ; sinon le test est ignoré.
  * - NS_BACKGROUND_DISABLED=1 est posée à la seconde instance (planificateur, surveillance, conservation, tâches de fond coupés : la base est partagée avec la première, qui seule fait ce travail).
  * - PRICELABS_API_BASE : adresse du faux serveur PriceLabs (ex. http://127.0.0.1:4010/v1). Si elle pointe vers cette machine, le faux serveur
  *   (scripts/fake-pricelabs-server.ts) est lancé avant l'application, qui le lit comme elle lirait PriceLabs. Absente : les tests PriceLabs sont ignorés.
@@ -38,6 +40,11 @@ const writeOpenUrl = !external && fakePriceLabs ? `http://127.0.0.1:${writeOpenP
 const writeOpenFakeOrigin = `http://127.0.0.1:${writeOpenFakePort}`;
 // transmis aux processus de test (ils relisent cette configuration) : e2e/temoin-ecriture-ouvert.spec.ts s'y branche, ou s'ignore s'il est absent
 if (writeOpenUrl) { process.env.E2E_WRITE_OPEN_URL = writeOpenUrl; process.env.E2E_WRITE_OPEN_FAKE_URL = writeOpenFakeOrigin; }
+
+const mfaPort = process.env.E2E_MFA_PORT?.trim() || "3002";
+// E2E_MFA_PORT=0 : pas de troisième instance (on ne lance que des tests qui n'en ont pas besoin) ; e2e/membres.spec.ts s'ignore alors
+const mfaUrl = !external && mfaPort !== "0" ? `http://127.0.0.1:${mfaPort}` : null;
+if (mfaUrl) process.env.E2E_MFA_URL = mfaUrl;
 
 const fakeOidc = (() => { try { const u = new URL(process.env.OIDC_GOOGLE_ISSUER ?? ""); return u.hostname === "127.0.0.1" || u.hostname === "localhost" ? u : null; } catch { return null; } })();
 // transmis aux processus de test : e2e/google.spec.ts s'y branche, ou s'ignore s'il est absent
@@ -111,6 +118,10 @@ export default defineConfig({
       ...(writeOpenUrl ? [
         { command: "npx tsx scripts/fake-pricelabs-server.ts", url: `${writeOpenFakeOrigin}/__health`, env: { FAKE_PRICELABS_PORT: writeOpenFakePort }, reuseExistingServer: !process.env.CI, timeout: 60_000 },
         { command: `npm run start -- -p ${writeOpenPort}`, url: `${writeOpenUrl}/api/health`, env: { PRICELABS_WRITE_ENABLED: "true", NS_BACKGROUND_DISABLED: "1", PRICELABS_API_BASE: `${writeOpenFakeOrigin}/v1` }, reuseExistingServer: !process.env.CI, timeout: 120_000 },
+      ] : []),
+      // troisième instance (même base) : double authentification OBLIGATOIRE pour deux rôles (US-010). Démarrée après la première, comme la précédente.
+      ...(mfaUrl ? [
+        { command: `npm run start -- -p ${mfaPort}`, url: `${mfaUrl}/api/health`, env: { MFA_REQUIRED_ROLES: "REVENUE_MANAGER,AUDITOR", NS_BACKGROUND_DISABLED: "1" }, reuseExistingServer: !process.env.CI, timeout: 120_000 },
       ] : []),
     ],
 });

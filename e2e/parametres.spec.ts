@@ -8,16 +8,16 @@ test.use(VERSION_COMPLETE);
 // Paramètres regroupés (une page par sujet), redirection des anciens Réglages et sommaire de la Méthode. Trois formats d'écran ; aucune écriture.
 // [carte, adresse, titre de la page ouverte]
 const PAGES = [
-  ["compte", "/parametres/compte", "Compte & sécurité"], ["proprietaires", "/proprietaires", "Propriétaires"], ["integrations", "/integrations", "Ce que l'agence peut lire et écrire"],
+  ["compte", "/parametres/compte", "Compte & sécurité"], ["membres", "/parametres/equipe", "Équipe & accès"], ["proprietaires", "/proprietaires", "Propriétaires"], ["integrations", "/integrations", "Ce que l'agence peut lire et écrire"],
   ["modeles", "/modeles", "IA & modèles"], ["priorisation", "/parametres/priorisation", "Priorisation des dossiers"], ["demo", "/parametres/demo", "Démonstration"],
 ] as const;
 
-test("Paramètres : six cartes avec leur origine, chacune ouvre sa page, rattachée aux Paramètres", async ({ page }, info) => {
+test("Paramètres : sept cartes avec leur origine, chacune ouvre sa page, rattachée aux Paramètres", async ({ page }, info) => {
   const errors: string[] = []; page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("/parametres");
   const hub = page.getByRole("list", { name: "Rubriques des paramètres" });
-  await expect(hub.getByRole("link")).toHaveCount(6);
-  await expect(hub.locator(".hub-card-foot", { hasText: "Vient de :" })).toHaveCount(6);
+  await expect(hub.getByRole("link")).toHaveCount(7);
+  await expect(hub.locator(".hub-card-foot", { hasText: "Vient de :" })).toHaveCount(7);
   await expectNoHorizontalOverflow(page, "/parametres");
   await page.screenshot({ path: info.outputPath("parametres.png"), fullPage: true });
   await info.attach("parametres", { path: info.outputPath("parametres.png"), contentType: "image/png" });

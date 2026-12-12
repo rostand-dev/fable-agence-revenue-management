@@ -10,10 +10,11 @@
  *     migration 0048, qui n'accepte que les espaces dont la demande est échue) pour garder la traçabilité des décisions et l'intégrité de la chaîne d'événements ;
  *     l'identifiant `user:<id>` qui y reste ne renvoie plus à aucune personne une fois le compte effacé.
  *
- * Un seul compte par espace aujourd'hui (l'inscription crée l'espace et son unique utilisateur) : la purge efface donc l'espace. Si un espace comptait un jour
- * plusieurs utilisateurs, seul l'utilisateur demandeur serait effacé (garde ci-dessous).
+ * Un espace peut compter plusieurs membres (invitations, US-010). La demande est réservée au propriétaire du compte (`account.data`) et porte sur TOUT l'espace : la purge efface
+ * l'espace ET les comptes de tous ses membres (cascade) ; leurs noms et adresses sont retirés du journal comme ceux du demandeur. Le retrait d'un seul membre est un autre geste
+ * (lib/members/service.ts : son compte est supprimé, l'espace reste).
  */
-import { and, eq, isNull, lte, ne, sql } from "drizzle-orm";
+import { and, eq, isNull, lte, sql } from "drizzle-orm";
 import { db, newId, schema } from "@/db";
 import { recordAudit } from "@/lib/audit/log";
 import { userActor } from "@/lib/audit/types";
@@ -21,6 +22,7 @@ import { sendEmail } from "@/lib/email/resend";
 import { accountDeletionCancelledEmail, accountDeletionRequestedEmail, accountPurgedEmail } from "@/lib/email/templates/account-deletion";
 import { generateToken, hashToken, looksLikeToken } from "@/lib/password-reset";
 import { ACCOUNT_DELETION_GRACE_DAYS, accountPurgeAt } from "@/lib/privacy/retention";
+import { normalizeRole } from "@/lib/rbac";
 
 export const DELETION_CONFIRM_WORD = "SUPPRIMER";
 /** Texte posé à la place du nom et de l'adresse dans le journal : constante de la fonction SQL (migration 0048), jamais passée en paramètre. */
@@ -81,6 +83,16 @@ async function cancel(where: ReturnType<typeof and>, via: "LOGIN" | "LINK"): Pro
   return out;
 }
 
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+/** Annule (dans la transaction de l'appelant) la demande en attente d'un utilisateur qui quitte le rôle de propriétaire ou est retiré : sa demande ne doit pas survivre à son droit de la faire. */
+export async function cancelPendingDeletionTx(tx: Tx, userId: string, summary: string): Promise<boolean> {
+  const rows = await tx.update(schema.accountDeletions).set({ cancelledAt: new Date(), cancelledVia: "SYSTEM", cancelTokenHash: null })
+    .where(and(eq(schema.accountDeletions.userId, userId), isNull(schema.accountDeletions.cancelledAt), isNull(schema.accountDeletions.purgedAt))).returning();
+  if (!rows.length) return false;
+  await recordAudit(tx, { tenantId: rows[0].tenantId, actor: "system", type: "account.deletion_cancelled", entity: "User", entityId: userId, summary, payload: { via: "SYSTEM" } });
+  return true;
+}
+
 /** Reconnexion pendant le délai de grâce : annule la demande. Renvoie vrai si une demande a été annulée. */
 export async function cancelDeletionOnLogin(userId: string): Promise<boolean> {
   return !!(await cancel(eq(schema.accountDeletions.userId, userId), "LOGIN"));
@@ -132,24 +144,27 @@ export async function purgeAccount(deletionId: string, now = new Date()): Promis
     if (d.purgedAt) return { purged: false, reason: "déjà purgée" };
     if (+d.purgeAt > +now) return { purged: false, reason: "délai de grâce en cours" };
     const [user] = await tx.select().from(schema.users).where(eq(schema.users.id, d.userId));
+    // la purge vaut pour l'espace ENTIER : elle n'a lieu que si le demandeur existe encore, appartient toujours à cet espace et en est toujours propriétaire (rétrogradé, retiré ou déplacé depuis : demande abandonnée)
+    if (!user || user.tenantId !== d.tenantId || normalizeRole(user.role) !== "OWNER") {
+      await tx.update(schema.accountDeletions).set({ cancelledAt: now, cancelledVia: "SYSTEM", cancelTokenHash: null }).where(eq(schema.accountDeletions.id, d.id));
+      const [t] = await tx.select({ id: schema.tenants.id }).from(schema.tenants).where(eq(schema.tenants.id, d.tenantId));
+      if (t) await recordAudit(tx, { tenantId: d.tenantId, actor: "system", type: "account.deletion_cancelled", entity: "User", entityId: d.userId, summary: "Suppression du compte abandonnée : le demandeur n'est plus propriétaire de l'espace.", payload: { via: "SYSTEM" } });
+      return { purged: false, reason: "demandeur absent ou plus propriétaire : demande abandonnée" };
+    }
     const [tenant] = await tx.select().from(schema.tenants).where(eq(schema.tenants.id, d.tenantId));
     const owners = await tx.select({ name: schema.owners.name, email: schema.owners.email }).from(schema.owners).where(eq(schema.owners.tenantId, d.tenantId));
-    const others = user ? Number((await tx.select({ n: sql<number>`count(*)` }).from(schema.users).where(and(eq(schema.users.tenantId, d.tenantId), ne(schema.users.id, d.userId))))[0].n) : 0;
-    const needles = [user?.name, user?.email, ...(others === 0 ? [tenant?.name, ...owners.flatMap((o) => [o.name, o.email])] : [])].filter((x): x is string => !!x);
+    const members = await tx.select({ name: schema.users.name, email: schema.users.email }).from(schema.users).where(eq(schema.users.tenantId, d.tenantId));
+    const needles = [...new Set([user?.name, user?.email, ...members.flatMap((m) => [m.name, m.email]), tenant?.name, ...owners.flatMap((o) => [o.name, o.email])].filter((x): x is string => !!x))];
     const r: any = await tx.execute(sql`select ns_rgpd_pseudonymize_audit(${d.tenantId}, ${needles.length ? sql`ARRAY[${sql.join(needles.map((n) => sql`${n}`), sql`, `)}]::text[]` : sql`ARRAY[]::text[]`}) as n`);
     const auditPseudonymized = Number((r.rows ?? r)[0]?.n ?? 0);
     if (user) farewell = { to: user.email, name: first(user.name) };
-    let tenantDeleted = false;
-    if (others === 0) {
-      await tx.delete(schema.tenants).where(eq(schema.tenants.id, d.tenantId));
-      tenantDeleted = true;
-      for (const t of await tenantTables(tx)) await tx.execute(sql`delete from ${sql.raw('"' + t + '"')} where tenant_id = ${d.tenantId}`);
-    } else if (user) {
-      await tx.delete(schema.users).where(eq(schema.users.id, user.id));
-    }
+    await tx.delete(schema.tenants).where(eq(schema.tenants.id, d.tenantId));
+    const tenantDeleted = true;
+    for (const t of await tenantTables(tx)) await tx.execute(sql`delete from ${sql.raw('"' + t + '"')} where tenant_id = ${d.tenantId}`);
+    for (const m of members) await tx.delete(schema.signupConfirmations).where(sql`lower(${schema.signupConfirmations.email}) = lower(${m.email})`);
     if (user) await tx.delete(schema.signupConfirmations).where(sql`lower(${schema.signupConfirmations.email}) = lower(${user.email})`);
     await tx.update(schema.accountDeletions).set({ purgedAt: now, cancelTokenHash: null }).where(eq(schema.accountDeletions.id, d.id));
-    await recordAudit(tx, { tenantId: d.tenantId, actor: "system", type: "account.purged", entity: "User", entityId: d.userId, summary: `Compte purgé définitivement (demande du ${frDay(d.requestedAt)}) : espace ${tenantDeleted ? "supprimé" : "conservé (autres utilisateurs)"}, journal d'audit conservé sans nom ni adresse.`, payload: { requestedAt: d.requestedAt.toISOString(), tenantDeleted, journalPseudonymise: auditPseudonymized } });
+    await recordAudit(tx, { tenantId: d.tenantId, actor: "system", type: "account.purged", entity: "User", entityId: d.userId, summary: `Compte purgé définitivement (demande du ${frDay(d.requestedAt)}) : espace supprimé avec ${members.length} compte${members.length > 1 ? "s" : ""}, journal d'audit conservé sans nom ni adresse.`, payload: { requestedAt: d.requestedAt.toISOString(), tenantDeleted, journalPseudonymise: auditPseudonymized } });
     return { purged: true, tenantDeleted, auditPseudonymized, emailed: false };
   });
   if (result.purged && farewell) {

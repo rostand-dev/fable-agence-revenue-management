@@ -414,7 +414,8 @@ describe("écriture témoin : échecs, un seul à la fois, isolation", () => {
     const { t, prop, writer } = await setup("idem");
     const w = await startWitness(t.actor, prop.id, { confirmed: true });
     const sent = writeCalls(writer).length;
-    const before = (await db.select().from(externalWrites).where(eq(externalWrites.witnessId, w.id)))[0];
+    // deux lignes (pose puis retrait) sans ordre garanti par la base : on retient celle de la pose
+    const before = (await db.select().from(externalWrites).where(eq(externalWrites.witnessId, w.id))).find((r) => r.idempotencyKey === `${w.id}:APPLY`)!;
     const again = { actionId: null, witnessId: w.id, tenantId: t.tenantId, propertyId: prop.id, target: { apiKey: KEY, listingId: FAKE_LISTING_ID, pms: "superhote" }, plan: { kind: "OVERRIDES" as const, items: [{ date: w.witnessDate as any, priceCents: w.priceCents! }] }, before: { readAt: "", pushEnabled: true, currency: "EUR", limits: { minCents: null, baseCents: null, maxCents: null }, prices: {}, overrides: [] } };
     await expect(sendPriceLabsWrite(again)).rejects.toMatchObject({ code: "IDEMPOTENT", message: expect.stringContaining("ce témoin") });
     expect(writeCalls(writer)).toHaveLength(sent);

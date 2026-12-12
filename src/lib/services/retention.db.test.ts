@@ -101,7 +101,14 @@ describe("tâche de conservation : rapport à blanc puis activation", () => {
     const signup = newId("sgc");
     await db.insert(schema.signupConfirmations).values({ id: signup, email: "ancien@exemple.fr", name: "Ancien Inscrit", passwordHash: "scrypt$x$y", tokenHash: signup, expiresAt: new Date("2026-11-01T00:00:00Z"), usedAt: new Date("2026-11-01T00:00:00Z"), createdAt: new Date("2026-11-01T00:00:00Z") });
 
+    const oldInv = newId("inv"), freshInv = newId("inv"), pendingInv = newId("inv");
+    await db.insert(schema.tenantInvitations).values([
+      { id: oldInv, tenantId, email: "ancien-invite@exemple.fr", role: "ANALYST", tokenHash: oldInv, expiresAt: new Date("2026-10-01T00:00:00Z"), revokedAt: new Date("2026-10-02T00:00:00Z") },
+      { id: freshInv, tenantId, email: "recent-invite@exemple.fr", role: "ANALYST", tokenHash: freshInv, expiresAt: new Date("2026-12-20T00:00:00Z"), acceptedAt: new Date("2026-12-05T00:00:00Z") },
+      { id: pendingInv, tenantId, email: "en-attente@exemple.fr", role: "ANALYST", tokenHash: pendingInv, expiresAt: new Date("2026-12-20T00:00:00Z") },
+    ]);
     const report = await applyRetention(NOW, "report");
+    expect(category(report, "invitations_closes").eligible).toBeGreaterThanOrEqual(1);
     expect(category(report, "statement_imports").eligible).toBeGreaterThanOrEqual(1);
     expect(category(report, "releves_bruts_residuels").eligible).toBeGreaterThanOrEqual(1);
     expect(category(report, "inscriptions_echues").eligible).toBeGreaterThanOrEqual(1);
@@ -116,6 +123,9 @@ describe("tâche de conservation : rapport à blanc puis activation", () => {
     expect((await db.select().from(schema.backgroundJobs).where(eq(schema.backgroundJobs.id, jobId)))[0].input).toBeNull();
     expect((await db.select().from(schema.backgroundJobs).where(eq(schema.backgroundJobs.id, recentJob)))[0].input).not.toBeNull();
     expect((await db.select().from(schema.signupConfirmations).where(eq(schema.signupConfirmations.id, signup))).length).toBe(0);
+    const left = (await db.select({ id: schema.tenantInvitations.id }).from(schema.tenantInvitations).where(eq(schema.tenantInvitations.tenantId, tenantId))).map((r) => r.id);
+    expect(left).not.toContain(oldInv); // close depuis plus de 30 jours : adresse supprimée
+    expect(left).toEqual(expect.arrayContaining([freshInv, pendingInv])); // récente ou en attente : conservée
   });
 });
 

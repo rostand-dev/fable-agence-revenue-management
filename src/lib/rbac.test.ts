@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { can, denyMessage, executePermission, GRANTS, isRole, normalizeRole, PERMISSIONS, PERMISSION_LABEL, rolesWith, ROLE_LABEL, ROLE_SUMMARY, ROLES } from "./rbac";
+import { can, canGrantRole, canManageMember, denyMessage, executePermission, GRANTS, isRole, normalizeRole, PERMISSIONS, PERMISSION_LABEL, rolesWith, ROLE_LABEL, ROLE_SUMMARY, ROLES } from "./rbac";
 
 describe("rôles et droits (US-084)", () => {
   it("chaque rôle a un libellé, un résumé et une ligne de la matrice ; chaque droit un libellé", () => {
@@ -61,5 +61,21 @@ describe("rôles et droits (US-084)", () => {
   it("le message de refus nomme le rôle et l'acte refusé", () => {
     expect(denyMessage("ANALYST", "decision.decide")).toBe("Votre rôle (Analyste) ne permet pas de décider d'un dossier (approuver, rejeter, différer ou rouvrir).");
     for (const p of PERMISSIONS) expect(denyMessage("ANALYST", p)).toContain("Analyste");
+  });
+
+  it("équipe (US-010) : members.manage au propriétaire et à l'administrateur ; les rôles de direction ne s'accordent que par un propriétaire", () => {
+    expect(rolesWith("members.manage").sort()).toEqual(["OWNER", "TENANT_ADMIN"]);
+    expect(canGrantRole("OWNER", "OWNER")).toBe(true);
+    expect(canGrantRole("OWNER", "TENANT_ADMIN")).toBe(true);
+    expect(canGrantRole("TENANT_ADMIN", "OWNER")).toBe(false);
+    expect(canGrantRole("TENANT_ADMIN", "TENANT_ADMIN")).toBe(false);
+    for (const r of ["REVENUE_MANAGER", "ANALYST", "OTA_OPERATOR", "OWNER_VIEWER", "AUDITOR"] as const) expect(canGrantRole("TENANT_ADMIN", r), r).toBe(true);
+    for (const actor of ["REVENUE_MANAGER", "ANALYST", "OTA_OPERATOR", "OWNER_VIEWER", "AUDITOR"] as const) expect(canGrantRole(actor, "ANALYST"), actor).toBe(false);
+    // un administrateur ne modifie ni ne retire un propriétaire (ni un autre administrateur)
+    expect(canManageMember("TENANT_ADMIN", "OWNER")).toBe(false);
+    expect(canManageMember("TENANT_ADMIN", "TENANT_ADMIN")).toBe(false);
+    expect(canManageMember("TENANT_ADMIN", "ANALYST")).toBe(true);
+    expect(canManageMember("OWNER", "OWNER")).toBe(true);
+    expect(canManageMember("REVENUE_MANAGER", "ANALYST")).toBe(false);
   });
 });

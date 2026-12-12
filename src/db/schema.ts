@@ -93,6 +93,28 @@ export const userIdentities = pgTable("user_identities", {
   lastLoginAt: ts("last_login_at"),
 }, (t) => [uniqueIndex("user_identities_provider_subject").on(t.provider, t.subject), index("user_identities_user").on(t.userId)]);
 
+/**
+ * Invitations de membres (US-010, PR 4). Seul le hash SHA-256 du jeton est conservé (jamais le jeton en clair). L'adresse est normalisée (minuscules).
+ * Une seule invitation EN ATTENTE (ni acceptée ni révoquée) par espace et par adresse (index partiel) ; « renvoyer » remplace le jeton de la même ligne.
+ * `invited_by` : la personne qui a invité (vide si elle a quitté l'espace depuis).
+ */
+export const tenantInvitations = pgTable("tenant_invitations", {
+  id: id(),
+  tenantId: text("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  email: text("email").notNull(),
+  role: text("role").notNull(),
+  invitedBy: text("invited_by").references(() => users.id, { onDelete: "set null" }),
+  tokenHash: text("token_hash").notNull(),
+  expiresAt: ts("expires_at").notNull(),
+  acceptedAt: ts("accepted_at"),
+  revokedAt: ts("revoked_at"),
+  createdAt: created(),
+}, (t) => [
+  uniqueIndex("tenant_invitations_token_hash").on(t.tokenHash),
+  uniqueIndex("tenant_invitations_pending_email").on(t.tenantId, t.email).where(sql`${t.acceptedAt} is null and ${t.revokedAt} is null`),
+  index("tenant_invitations_tenant").on(t.tenantId),
+]);
+
 /** Défis WebAuthn : à usage unique et courts (5 minutes). Supprimés à la première lecture (réussie ou non). `purpose` : register, login (sans compte connu), assert (session en attente ou ouverte). */
 export const webauthnChallenges = pgTable("webauthn_challenges", {
   id: id(),

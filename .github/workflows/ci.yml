@@ -259,6 +259,9 @@ jobs:
       PRICELABS_API_BASE: http://127.0.0.1:4010/v1
       # PRICELABS_WRITE_ENABLED est volontairement absent : l'écriture réelle chez PriceLabs reste fermée en CI, et le test e2e vérifie l'affichage « Désactivée sur cet environnement ».
       # Seule exception, hors de cette variable : playwright.config.ts lance une SECONDE instance de l'application avec PRICELABS_WRITE_ENABLED=true (port 3001, même base, son propre faux serveur sur le port 4012) pour e2e/temoin-ecriture-ouvert.spec.ts ; l'instance principale reste fermée. Cette seconde instance reçoit NS_BACKGROUND_DISABLED=1 (pas de planificateur ni de surveillance : la première les fait pour la base partagée).
+      # TROISIÈME instance (US-010) : playwright.config.ts lance l'application sur le port 3002 (même base, NS_BACKGROUND_DISABLED=1) avec MFA_REQUIRED_ROLES=REVENUE_MANAGER,AUDITOR pour e2e/membres.spec.ts ;
+      # la double authentification obligatoire par rôle est une variable du serveur, l'instance principale (et donc tous les autres tests, qui créent des comptes à chaque rôle) reste sans cette obligation.
+      # Rien à déclarer ici : le port se change avec E2E_MFA_PORT (« 0 » : instance non lancée).
       # Faux serveur de modèle de langage (scripts/fake-llm-server.ts), lancé par Playwright : les agents l'interrogent comme ils interrogeraient Anthropic. Clé factice, aucun appel externe.
       ANTHROPIC_API_BASE: http://127.0.0.1:4011
       # Adresse de l'API OpenAI : le même faux serveur de modèle, sans aucun appel externe.

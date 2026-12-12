@@ -38,6 +38,13 @@ export const ACTION_COVERAGE: Record<string, Coverage> = {
   startGoogleLinkAction: { exempt: "Prépare l'aller chez Google après contrôle du mot de passe et du second facteur ; rien n'est lié avant le retour de Google, où l'événement identity.linked est écrit (route /api/auth/google/callback)." },
   unlinkGoogleAction: { events: ["identity.unlinked", "mfa.attempts_limited", "mfa.recovery_used"] },
   passkeyProofVerifyAction: { exempt: "Pose une preuve de session de deux minutes (second facteur frais) sans modifier le compte ; l'action sensible qui l'utilise écrit son propre événement." },
+  // actions/members.ts et actions/invitation.ts (US-010, membres de l'espace)
+  inviteMemberAction: { events: ["member.invited", "access.denied"] },
+  resendInvitationAction: { events: ["member.invited", "access.denied"] },
+  revokeInvitationAction: { events: ["member.invitation_revoked", "access.denied"] },
+  changeMemberRoleAction: { events: ["member.role_changed", "access.denied"] },
+  removeMemberAction: { events: ["member.removed", "access.denied"] },
+  acceptInvitationAction: { events: ["member.joined"] },
   // actions/account.ts (US-123)
   requestAccountDeletionAction: { events: ["account.deletion_requested", "access.denied"] },
   cancelAccountDeletionAction: { events: ["account.deletion_cancelled"] },

@@ -213,14 +213,14 @@ export function ActionForm({ action, children, hidden, style, className, id, res
         <div className="field reauth-field" style={{ marginTop: 12 }}>
           <label htmlFor={`${reauthId}-mfa`}>Code de vérification</label>
           <input ref={mfaCode} id={`${reauthId}-mfa`} name="mfaCode" type="text" autoComplete="one-time-code" autoCapitalize="characters" spellCheck={false} maxLength={14} required={!state.passkey} aria-describedby={`${reauthId}-mfa-help`} />
-          <span className="help" id={`${reauthId}-mfa-help`}>Code à 6 chiffres de votre application d'authentification, ou un code de secours. Demandé pour modifier une clé API quand la double authentification est active.{state.passkey ? " Vous pouvez aussi vérifier une passkey." : ""}</span>
+          <span className="help" id={`${reauthId}-mfa-help`}>Code à 6 chiffres de votre application d'authentification, ou un code de secours. Demandé pour une action sensible (clé API, équipe) quand la double authentification est active.{state.passkey ? " Vous pouvez aussi vérifier une passkey." : ""}</span>
           {state.passkey && <PasskeyProofButton />}
         </div>
       )}
       {state?.google && (
         <div className="field reauth-field" style={{ marginTop: 12 }} data-testid="reauth-google">
           <p style={{ margin: 0, fontWeight: 600 }}>Confirmez votre identité</p>
-          <span className="help">Votre compte n'a pas de mot de passe. Par sécurité, Google redemande la connexion avant de modifier une clé API ; vous reviendrez sur cette page pour valider.</span>
+          <span className="help">Votre compte n'a pas de mot de passe. Par sécurité, Google redemande la connexion avant une action sensible (clé API, équipe) ; vous reviendrez sur cette page pour valider.</span>
           <GoogleReauthLink />
         </div>
       )}
@@ -228,7 +228,7 @@ export function ActionForm({ action, children, hidden, style, className, id, res
         <div className="field reauth-field" style={{ marginTop: 12 }}>
           <label htmlFor={reauthId}>Confirmez votre mot de passe</label>
           <input ref={reauth} id={reauthId} name="confirmPassword" type="password" autoComplete="current-password" required />
-          <span className="help">Votre session a été rétablie automatiquement. Par sécurité, le mot de passe est redemandé une fois pour modifier une clé API.</span>
+          <span className="help">Votre session a été rétablie automatiquement. Par sécurité, le mot de passe est redemandé une fois pour une action sensible (clé API, équipe).</span>
         </div>
       )}
       </fieldset>

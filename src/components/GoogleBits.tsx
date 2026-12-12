@@ -41,3 +41,13 @@ export function GoogleReauthLink({ next }: { next?: string }) {
   return <a className="btn" href={`/api/auth/google/start?mode=reauth&next=${encodeURIComponent(target)}`} style={{ minHeight: 44 }} data-testid="google-reauth"><GoogleLogo />Confirmer avec Google</a>;
 }
 
+
+/** « Continuer avec Google » depuis une invitation (US-010) : seule l'adresse invitée est acceptée par le serveur. Le jeton ne quitte la page que vers notre propre route de départ. */
+export function GoogleInvitationButton({ token }: { token: string }) {
+  return (
+    <div data-testid="google-invitation">
+      <div className="auth-or" aria-hidden="true">ou</div>
+      <a className="btn google-btn" href={`/api/auth/google/start?mode=invitation&invitation=${encodeURIComponent(token)}`} style={{ width: "100%", minHeight: 48 }}><GoogleLogo />Continuer avec Google</a>
+    </div>
+  );
+}
