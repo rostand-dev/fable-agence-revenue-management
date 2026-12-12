@@ -18,3 +18,18 @@ describe("option d'un dossier dans le contexte du chat", () => {
     expect(l).not.toContain("· ok");
   });
 });
+
+import { deterministicAnswer } from "@/lib/services/chat";
+describe("réponse par règles (sans clé API)", () => {
+  const o = { code: "C1", candidates: [{ type: "NO_ACTION", detail: "d", label: "l", audit: { verdict: "APPROVE", rules: [{ outcome: "FAIL", detail: "secret interne" }] } }], selected: 0, diagnosis: { evidence: [], primaryLabel: "p", confidenceNote: "" }, narrative: null } as never;
+  it("OWNER_VIEWER : pas d'avis de l'auditeur ni de règles internes", () => {
+    for (const q of ["et si on ne fait rien ?", "quel est le risque ?", "que dit l'audit ?"]) {
+      const a = deterministicAnswer("direction", q, o, [], "OWNER_VIEWER");
+      expect(a, q).toMatch(/réservés à l'équipe/);
+      expect(a).not.toMatch(/secret interne/);
+    }
+  });
+  it("rôle complet : l'avis de l'auditeur est donné", () => {
+    expect(deterministicAnswer("direction", "et si on ne fait rien ?", o, [], "OWNER")).toMatch(/secret interne/);
+  });
+});

@@ -14,6 +14,7 @@ import { runOpsWatchTick } from "@/lib/observability/ops-watch";
 import { bootedAt } from "@/lib/observability/snapshot";
 import { OPS_WATCH_EVERY_MS } from "@/lib/observability/jobs";
 import { syncIntervalHours } from "@/lib/llm-registry/config";
+import { purgeOldAttempts } from "@/lib/rate-limit";
 
 /** Erreur serveur rapportée par Next (onRequestError) : journal structuré avec l'identifiant de requête, et compte pour l'alerte de rafale de 5xx. */
 export function reportRequestError(err: unknown, request: { path: string; method: string; headers: Record<string, string | string[] | undefined> }, context: { routerKind: string; routePath: string; routeType: string }) {
@@ -61,6 +62,8 @@ export async function start() {
   const retention = () => trackJob("retention", () => runRetentionTick()).catch((e) => console.error("[conservation]", e instanceof Error ? e.message : e));
   setTimeout(retention, 90_000);
   setInterval(retention, 60 * 60_000);
+  // tentatives de connexion, de chat et de webhook : les lignes de plus de 24 h ne servent plus (la table grossit à chaque appel non authentifié)
+  setInterval(() => { purgeOldAttempts().catch((e) => console.error("[tentatives] purge impossible", e)); }, 60 * 60_000);
   // Registre LLM (prix et disponibilité des modèles) : une passe au démarrage puis un contrôle horaire ; ne synchronise que si la dernière passe est assez ancienne (LLM_SYNC_INTERVAL_HOURS, 0 = désactivé).
   const llmSync = () => (syncIntervalHours() > 0 ? trackJob("llm-sync", () => runLlmSyncIfDue().then(() => runObservedSuspension())) : Promise.resolve()).catch((e) => console.error("[registre LLM]", e));
   setTimeout(llmSync, 45_000);

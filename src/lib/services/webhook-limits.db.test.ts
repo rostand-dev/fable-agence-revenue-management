@@ -9,16 +9,23 @@ const call = (id: string, ip: string) => POST(new Request(`http://x.test/api/web
 
 describe("webhook SuperHote : limites avant authentification", () => {
   it("identifiant mal formé : 404 sans écrire de tentative", async () => {
+    const avant = (await db.select().from(schema.authAttempts).where(eq(schema.authAttempts.kind, "webhook-ip"))).length;
     const r = await call("n'importe-quoi%20../x", "198.51.100.1");
     expect(r.status).toBe(404);
+    expect((await db.select().from(schema.authAttempts).where(eq(schema.authAttempts.kind, "webhook-ip"))).length).toBe(avant);
   });
   it("au-delà de 300 appels par minute depuis une IP : 429 ; une autre IP passe encore", async () => {
     const ip = "198.51.100.77";
-    let last = 0;
-    for (let i = 0; i < 301; i++) last = (await call("whk_inconnu", ip)).status;
-    expect(last).toBe(429);
-    expect((await call("whk_inconnu", "198.51.100.78")).status).toBe(404);
-    await db.delete(schema.authAttempts).where(eq(schema.authAttempts.kind, "webhook-ip"));
-    await db.delete(schema.authAttempts).where(eq(schema.authAttempts.kind, "webhook-endpoint"));
+    try {
+      let last = 0;
+      for (let i = 0; i < 301; i++) last = (await call("whk_inconnu", ip)).status;
+      expect(last).toBe(429);
+      expect((await call("whk_inconnu", "198.51.100.78")).status).toBe(404);
+    } finally { await db.delete(schema.authAttempts).where(eq(schema.authAttempts.kind, "webhook-ip")); }
+  });
+  it("IP inconnue (aucun en-tête de proxy) : pas de plafond partagé, l'appel va jusqu'à la recherche du point de réception", async () => {
+    const r = await POST(new Request("http://x.test/api/webhooks/superhote/whk_inconnu", { method: "POST", body: "{}" }), { params: Promise.resolve({ endpointId: "whk_inconnu" }) });
+    expect(r.status).toBe(404);
+    expect((await db.select().from(schema.authAttempts).where(eq(schema.authAttempts.kind, "webhook-ip"))).length).toBe(0);
   });
 });
