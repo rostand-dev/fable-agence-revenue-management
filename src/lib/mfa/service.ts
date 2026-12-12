@@ -12,6 +12,7 @@ import { userActor } from "@/lib/audit/types";
 import { clientIp, rateKey } from "@/lib/password-reset";
 import { allowAttempt } from "@/lib/rate-limit";
 import { decryptSecret, encryptSecret } from "@/lib/secret";
+import { forgetAllDevices } from "@/lib/remember";
 import { sendEmail } from "@/lib/email/resend";
 import { mfaChangedEmail } from "@/lib/email/templates/mfa-changed";
 import { MFA_ATTEMPTS_PER_HOUR_IP, MFA_ATTEMPTS_PER_HOUR_USER } from "./policy";
@@ -39,7 +40,21 @@ export async function recoveryCodesLeft(userId: string): Promise<number> {
 export async function allowSecondFactorAttempt(userId: string, headers: Headers): Promise<boolean> {
   const byUser = await allowAttempt("mfa-user", rateKey("user", userId), MFA_ATTEMPTS_PER_HOUR_USER);
   const byIp = await allowAttempt("mfa-ip", rateKey("ip", clientIp(headers)), MFA_ATTEMPTS_PER_HOUR_IP);
+  if (!byUser || !byIp) await recordLimitReached(userId, byUser ? "ip" : "compte");
   return byUser && byIp;
+}
+
+/**
+ * Au dépassement de la limite : un événement au journal (pas d'e-mail), au plus un par heure et par compte pour ne pas inonder le journal pendant un acharnement.
+ * Un échec d'écriture du journal ne doit pas changer le verdict (l'essai est refusé de toute façon).
+ */
+async function recordLimitReached(userId: string, limite: "compte" | "ip"): Promise<void> {
+  try {
+    const [u] = await db.select({ name: schema.users.name, tenantId: schema.users.tenantId }).from(schema.users).where(eq(schema.users.id, userId));
+    if (!u) return;
+    if (!(await allowAttempt("mfa-limit-logged", rateKey("user", userId), 1))) return; // déjà consigné dans l'heure
+    await recordAudit(db, { tenantId: u.tenantId, actor: userActor(userId), type: "mfa.attempts_limited", entity: "User", entityId: userId, summary: `Trop d'essais de second facteur pour ${u.name} : les essais sont suspendus pendant une heure.`, payload: { limite } });
+  } catch (e) { console.error("[mfa] journal de la limite d'essais", e); }
 }
 export const TOO_MANY_MFA = "Trop de tentatives. Réessayez dans une heure.";
 
@@ -47,10 +62,12 @@ export const TOO_MANY_MFA = "Trop de tentatives. Réessayez dans une heure.";
 export async function startEnrollment(userId: string): Promise<{ secret: string } | { alreadyEnabled: true }> {
   if (await hasMfa(userId)) return { alreadyEnabled: true };
   const secret = generateSecret();
-  await db.transaction(async (tx) => {
-    await tx.delete(schema.userMfaFactors).where(and(eq(schema.userMfaFactors.userId, userId), isNull(schema.userMfaFactors.confirmedAt)));
-    await tx.insert(schema.userMfaFactors).values({ id: newId("mfa"), userId, secretEnc: encryptSecret(secret) });
-  });
+  // un seul facteur par utilisateur (unique sur user_id) : deux débuts d'activation simultanés ne se heurtent pas (le second remplace le secret du premier),
+  // et ne touchent jamais un facteur déjà confirmé (condition sur confirmed_at ; si un facteur confirmé a surgi entre-temps, rien n'est écrit)
+  const rows = await db.insert(schema.userMfaFactors).values({ id: newId("mfa"), userId, secretEnc: encryptSecret(secret) })
+    .onConflictDoUpdate({ target: schema.userMfaFactors.userId, set: { secretEnc: encryptSecret(secret), lastUsedStep: null }, setWhere: isNull(schema.userMfaFactors.confirmedAt) })
+    .returning({ id: schema.userMfaFactors.id });
+  if (rows.length !== 1) return { alreadyEnabled: true };
   return { secret };
 }
 
@@ -83,6 +100,9 @@ export async function confirmEnrollment(u: MfaUser, sessionId: string, rawCode: 
     if (done.length !== 1) return null;
     const codes = await replaceRecoveryCodes(tx, u.id);
     await tx.update(schema.sessions).set({ mfaVerifiedAt: new Date() }).where(eq(schema.sessions.id, sessionId));
+    // un appareil « Rester connecté » mémorisé AVANT l'activation rouvrirait une session sans second facteur : tous les jetons existants sont révoqués
+    // (ceux émis après un second facteur réussi, à la connexion suivante, restent valables)
+    await forgetAllDevices(u.id, tx);
     await recordAudit(tx, { tenantId: u.tenantId, actor: userActor(u.id), type: "mfa.enabled", entity: "User", entityId: u.id, summary: `${u.name} active la double authentification (application d'authentification).`, payload: { methode: "totp", codesDeSecours: codes.length } });
     return codes;
   }).then((codes) => { if (codes) notify(u, true); return codes; });
@@ -112,7 +132,7 @@ export async function checkSecondFactor(u: MfaUser, raw: string): Promise<Second
     .where(and(eq(schema.mfaRecoveryCodes.userId, u.id), eq(schema.mfaRecoveryCodes.codeHash, hashRecoveryCode(canonical)), isNull(schema.mfaRecoveryCodes.usedAt))).returning({ id: schema.mfaRecoveryCodes.id });
   if (used.length !== 1) return { ok: false, reason: "invalid" };
   const left = await recoveryCodesLeft(u.id);
-  await recordAudit(db, { tenantId: u.tenantId, actor: userActor(u.id), type: "mfa.recovery_used", entity: "User", entityId: u.id, summary: `${u.name} se connecte avec un code de secours (${left} restant${left > 1 ? "s" : ""}).`, payload: { restants: left } });
+  await recordAudit(db, { tenantId: u.tenantId, actor: userActor(u.id), type: "mfa.recovery_used", entity: "User", entityId: u.id, summary: `${u.name} utilise un code de secours (${left} restant${left > 1 ? "s" : ""}).`, payload: { restants: left } });
   return { ok: true, method: "recovery", recoveryLeft: left };
 }
 
@@ -121,8 +141,8 @@ export async function disableMfa(u: MfaUser): Promise<void> {
   await db.transaction(async (tx) => {
     await tx.delete(schema.userMfaFactors).where(eq(schema.userMfaFactors.userId, u.id));
     await tx.delete(schema.mfaRecoveryCodes).where(eq(schema.mfaRecoveryCodes.userId, u.id));
-    // une session encore « en attente » de cet utilisateur n'a plus de raison de l'être
-    await tx.update(schema.sessions).set({ mfaPending: false }).where(and(eq(schema.sessions.userId, u.id), eq(schema.sessions.mfaPending, true)));
+    // une session encore « en attente » de cet utilisateur est supprimée : la rendre ouverte (mfaPending=false) donnerait accès à qui n'a pas fourni le second facteur
+    await tx.delete(schema.sessions).where(and(eq(schema.sessions.userId, u.id), eq(schema.sessions.mfaPending, true)));
     await recordAudit(tx, { tenantId: u.tenantId, actor: userActor(u.id), type: "mfa.disabled", entity: "User", entityId: u.id, summary: `${u.name} désactive la double authentification.` });
   });
   notify(u, false);

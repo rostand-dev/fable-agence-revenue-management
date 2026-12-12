@@ -32,7 +32,7 @@ export const GET = withRequestLog(async function GET(req: Request) {
   if (!u) redirect(failed);
   // comme pour la connexion : pas de session ouverte sans événement dans le journal
   await recordAudit(db, { tenantId: u.tenantId, actor: userActor(u.id), type: "account.login_remembered", entity: "User", entityId: u.id, summary: `${u.name} est reconnecté(e) automatiquement (appareil reconnu).` });
-  // appareil reconnu : pas de second facteur à la reconnexion (la MFA a été donnée avant que l'appareil soit mémorisé). Session sans « mot de passe vérifié » ni « second facteur vérifié » :
+  // appareil reconnu : pas de second facteur à la reconnexion. Un jeton n'existe que s'il a été émis après un second facteur réussi (connexion avec MFA), ou s'il date d'avant l'activation de la MFA : dans ce cas l'activation l'a révoqué (confirmEnrollment). Session sans « mot de passe vérifié » ni « second facteur vérifié » :
   // les clés API, l'export et la suppression le redemandent.
   await createSession(who.userId);
   redirect(next);

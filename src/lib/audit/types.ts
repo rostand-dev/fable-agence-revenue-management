@@ -133,6 +133,7 @@ export const AUDIT_TYPES = {
   "mfa.enabled": { category: "ACCESS", label: "Double authentification activée" },
   "mfa.disabled": { category: "ACCESS", label: "Double authentification désactivée" },
   "mfa.recovery_used": { category: "ACCESS", label: "Code de secours utilisé" },
+  "mfa.attempts_limited": { category: "ACCESS", label: "Trop d'essais de second facteur" },
   "mfa.recovery_regenerated": { category: "ACCESS", label: "Codes de secours régénérés" },
   "access.denied": { category: "ACCESS", label: "Action refusée (droits insuffisants)" },
   // données personnelles (US-123) : droits de la personne titulaire du compte, puis conservation

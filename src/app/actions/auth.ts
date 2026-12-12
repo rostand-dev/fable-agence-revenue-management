@@ -142,7 +142,7 @@ export async function verifyMfaLoginAction(_: MfaLoginState, fd: FormData): Prom
   const r = await checkSecondFactor(pending, String(fd.get("code") ?? ""));
   if (!r.ok) return { error: "Code incorrect ou déjà utilisé. Attendez le code suivant de votre application, ou saisissez un code de secours." };
   await recordAudit(db, { tenantId: pending.tenantId, actor: userActor(pending.id), type: "account.login", entity: "User", entityId: pending.id, summary: `${pending.name} se connecte (double authentification${r.method === "recovery" ? ", code de secours" : ""}).`, payload: { methode: r.method } });
-  await completeMfaLogin(pending.sessionId);
+  if (!(await completeMfaLogin(pending.sessionId))) redirect("/connexion?verification=expiree");
   if (fd.get("remember") === "on") await issueRememberToken(pending.id);
   // même règle qu'au mot de passe : se reconnecter pendant le délai de grâce d'une suppression de compte l'annule (la personne l'a confirmé à l'écran précédent)
   if (await cancelDeletionOnLogin(pending.id).catch(() => false)) redirect("/?suppression=annulee");

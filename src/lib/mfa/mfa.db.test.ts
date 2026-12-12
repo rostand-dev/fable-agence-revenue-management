@@ -10,9 +10,12 @@ vi.mock("next/headers", () => ({
   cookies: async () => ({ get: (k: string) => (jar.has(k) ? { value: jar.get(k) } : undefined), set: (k: string, v: string) => { jar.set(k, v); }, delete: (k: string | { name: string }) => { jar.delete(typeof k === "string" ? k : k.name); } }),
   headers: async () => new Headers({ "x-forwarded-for": "203.0.113.7" }),
 }));
+vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error(`REDIRECT:${to}`); } }));
 
 import { completeMfaLogin, createSession, getPendingMfaUser, getUser } from "@/lib/auth";
+import { confirmMfaEnrollmentAction } from "@/app/actions/mfa";
+import { hashPassword } from "@/lib/auth";
 import { secondFactorNeeded, confirmPasswordIfNeeded } from "@/lib/reauth";
 import { allowSecondFactorAttempt, checkSecondFactor, confirmEnrollment, confirmedFactor, disableMfa, hasMfa, pendingEnrollmentSecret, recoveryCodesLeft, regenerateRecoveryCodes, startEnrollment } from "./service";
 import { stepAt, totpAt } from "./totp";
@@ -56,6 +59,41 @@ describe("activation", () => {
     for (const c of codes!) for (const s of stored) expect(s.codeHash).not.toContain(c.replace("-", ""));
     expect(await auditTypes(u.tenantId)).toContain("mfa.enabled");
   });
+  it("activation : un jeton « Rester connecté » émis avant est révoqué ; un jeton émis après un second facteur reste valable", async () => {
+    const u = await account("jeton");
+    const tok = (id: string) => ({ id, userId: u.id, familyId: `fam_${id}`, tokenHash: `h_${id}`, expiresAt: new Date(Date.now() + 86_400_000) });
+    await db.insert(schema.rememberTokens).values(tok("rmb_avant"));
+    const { secret } = await enable(u);
+    expect(await db.select().from(schema.rememberTokens).where(eq(schema.rememberTokens.userId, u.id))).toHaveLength(0);
+    // connexion suivante avec second facteur, puis « Rester connecté » : le jeton n'est plus touché
+    await db.insert(schema.rememberTokens).values(tok("rmb_apres"));
+    expect((await checkSecondFactor(u, totpAt(secret, Date.now() + 30_000))).ok).toBe(true);
+    expect(await db.select().from(schema.rememberTokens).where(eq(schema.rememberTokens.userId, u.id))).toHaveLength(1);
+  });
+  it("débuts d'activation simultanés : pas d'erreur, un seul facteur, jamais d'écrasement d'un facteur confirmé", async () => {
+    const u = await account("conc");
+    const rs = await Promise.all([startEnrollment(u.id), startEnrollment(u.id), startEnrollment(u.id)]);
+    expect(rs.every((r) => "secret" in r)).toBe(true);
+    expect(await db.select().from(schema.userMfaFactors).where(eq(schema.userMfaFactors.userId, u.id))).toHaveLength(1);
+    // un facteur confirmé surgi entre le contrôle et l'écriture n'est pas remplacé
+    const [f] = await db.select().from(schema.userMfaFactors).where(eq(schema.userMfaFactors.userId, u.id));
+    await db.update(schema.userMfaFactors).set({ confirmedAt: new Date() }).where(eq(schema.userMfaFactors.id, f.id));
+    expect(await startEnrollment(u.id)).toEqual({ alreadyEnabled: true });
+    expect((await db.select().from(schema.userMfaFactors).where(eq(schema.userMfaFactors.userId, u.id)))[0].secretEnc).toBe(f.secretEnc);
+  });
+  it("l'action d'activation exige le mot de passe, même sur une session ouverte par mot de passe ; le code n'est pas consommé", async () => {
+    const u = await account("mdp");
+    await db.update(schema.users).set({ passwordHash: hashPassword("le-bon-mot-de-passe-12") }).where(eq(schema.users.id, u.id));
+    await createSession(u.id, { passwordVerified: true });
+    const r = await startEnrollment(u.id);
+    if ("alreadyEnabled" in r) throw new Error("inattendu");
+    const form = (password?: string) => { const fd = new FormData(); if (password !== undefined) fd.set("password", password); fd.set("mfaCode", totpAt(r.secret)); return fd; };
+    expect(await confirmMfaEnrollmentAction({}, form())).toMatchObject({ field: "password" });
+    expect(await confirmMfaEnrollmentAction({}, form("mauvais"))).toMatchObject({ error: "Mot de passe incorrect.", field: "password" });
+    expect(await hasMfa(u.id)).toBe(false);
+    expect(await confirmMfaEnrollmentAction({}, form("le-bon-mot-de-passe-12"))).toMatchObject({ ok: expect.any(String), codes: expect.any(Array) });
+    expect(await hasMfa(u.id)).toBe(true);
+  });
   it("un second début d'activation remplace le secret non confirmé ; refusé quand la MFA est déjà active", async () => {
     const u = await account("bis");
     const a = await startEnrollment(u.id), b = await startEnrollment(u.id);
@@ -96,6 +134,7 @@ describe("second facteur : TOTP, anti-rejeu, codes de secours", () => {
     expect(await auditTypes(u.tenantId)).toContain("mfa.recovery_used");
     const [ev] = await db.select().from(schema.auditEvents).where(and(eq(schema.auditEvents.tenantId, u.tenantId), eq(schema.auditEvents.type, "mfa.recovery_used")));
     expect(JSON.stringify(ev)).not.toContain(codes[0].replace("-", ""));
+    expect(ev.summary).toMatch(/utilise un code de secours/);
   });
   it("un code de secours d'un autre compte ne marche pas", async () => {
     const a = await account("a"), b = await account("b");
@@ -122,12 +161,25 @@ describe("second facteur : TOTP, anti-rejeu, codes de secours", () => {
     expect((await checkSecondFactor(u, codes[0])).ok).toBe(false);
     expect(await auditTypes(u.tenantId)).toContain("mfa.disabled");
   });
-  it("limitation de débit : au-delà du plafond horaire, plus d'essai", async () => {
+  it("désactivation : une session encore en attente est supprimée (elle ne s'ouvre pas), les sessions ouvertes restent", async () => {
+    const u = await account("offsess");
+    await enable(u);
+    await createSession(u.id, { passwordVerified: true, mfaPending: true });
+    const pending = jar.get("ns_session")!;
+    await createSession(u.id, { passwordVerified: true });
+    const open = jar.get("ns_session")!;
+    await disableMfa(u);
+    expect(await db.select().from(schema.sessions).where(eq(schema.sessions.id, pending))).toHaveLength(0);
+    expect(await db.select().from(schema.sessions).where(eq(schema.sessions.id, open))).toHaveLength(1);
+    expect(await completeMfaLogin(pending)).toBe(false);
+  });
+  it("limitation de débit : au-delà du plafond horaire, plus d'essai, un seul événement au journal", async () => {
     const u = await account("debit");
     const h = new Headers({ "x-forwarded-for": "198.51.100.77" });
     let refused = 0;
     for (let i = 0; i < 25; i++) if (!(await allowSecondFactorAttempt(u.id, h))) refused++;
     expect(refused).toBe(5); // 20 essais par heure et par compte
+    expect((await auditTypes(u.tenantId)).filter((x) => x === "mfa.attempts_limited")).toHaveLength(1);
   });
 });
 
@@ -172,7 +224,8 @@ describe("machine d'état de la session", () => {
     await enable(u);
     await createSession(u.id, { passwordVerified: true, mfaPending: true });
     const sid = jar.get("ns_session")!;
-    await completeMfaLogin(sid);
+    expect(await completeMfaLogin(sid)).toBe(true);
+    expect(await completeMfaLogin(sid)).toBe(false); // déjà ouverte : rien à refaire
     const cur = await getUser();
     expect(cur).toMatchObject({ id: u.id, sessionId: sid });
     expect(cur!.mfaVerifiedAt).toBeInstanceOf(Date);

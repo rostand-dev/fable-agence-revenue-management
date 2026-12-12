@@ -76,7 +76,7 @@ export function MfaPanel({ enabled, recoveryLeft, demo }: { enabled: boolean; re
       )}
       {!enabled && enroll && (
         <div data-testid="mfa-enroll">
-          <p className="section-note"><strong>1.</strong> Scannez ce QR code avec votre application d'authentification, ou saisissez la clé à la main. <strong>2.</strong> Saisissez le code à 6 chiffres qu'elle affiche.</p>
+          <p className="section-note"><strong>1.</strong> Scannez ce QR code avec votre application d'authentification, ou saisissez la clé à la main. <strong>2.</strong> Saisissez votre mot de passe et le code à 6 chiffres qu'elle affiche.</p>
           <div className="mfa-enroll">
             <div className="mfa-qr" role="img" aria-label="QR code à scanner avec votre application d'authentification" data-testid="mfa-qr" dangerouslySetInnerHTML={{ __html: enroll.svg }} />
             <div className="stack" style={{ ["--gap" as any]: "8px" }}>
@@ -86,6 +86,7 @@ export function MfaPanel({ enabled, recoveryLeft, demo }: { enabled: boolean; re
           </div>
           <form action={confirmAction} className="stack" style={{ ["--gap" as any]: "12px", marginTop: 16, maxWidth: 360 }} noValidate>
             <PendingFields>
+              <div className="field"><label htmlFor="mfa-confirm-password">Votre mot de passe</label><input id="mfa-confirm-password" name="password" type="password" autoComplete="current-password" required /></div>
               <div className="field">
                 <label htmlFor="mfa-confirm-code">Code à 6 chiffres</label>
                 <input id="mfa-confirm-code" name="mfaCode" type="text" inputMode="numeric" pattern="[0-9 ]*" autoComplete="one-time-code" maxLength={7} required className="mfa-code-input" />

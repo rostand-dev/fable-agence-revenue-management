@@ -32,6 +32,9 @@ export async function confirmMfaEnrollmentAction(_: MfaState, fd: FormData): Pro
   const u = await requireUser();
   const demo = refuseDemo(u.email);
   if (demo) return demo;
+  // le mot de passe est exigé à chaque activation (une session volée ne doit pas suffire à poser un second facteur) ; contrôlé avant le code, qui n'est alors pas consommé
+  const badPw = await verifyPasswordNow(u, String(fd.get("password") ?? ""), "activer la double authentification");
+  if (badPw) return badPw;
   if (!(await allowSecondFactorAttempt(u.id, await headers()))) return { error: TOO_MANY_MFA, field: MFA_FIELD };
   const codes = await confirmEnrollment(u, u.sessionId, String(fd.get(MFA_FIELD) ?? ""));
   if (!codes) return { error: "Code incorrect ou expiré. Vérifiez l'heure de votre téléphone et saisissez le code affiché maintenant.", field: MFA_FIELD };

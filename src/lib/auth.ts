@@ -2,7 +2,7 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
-import { eq, lt } from "drizzle-orm";
+import { and, eq, lt } from "drizzle-orm";
 import { db, ensureMigrated, schema } from "@/db";
 import { PATH_HEADER } from "@/lib/nav";
 import { addLogContext } from "@/lib/observability/logger";
@@ -85,8 +85,11 @@ export const getPendingMfaUser = cache(async (): Promise<PendingMfaUser | null> 
   return { sessionId: id, id: r.u.id, name: r.u.name, email: r.u.email, tenantId: r.u.tenantId };
 });
 /** Second facteur réussi : la session s'ouvre pour de bon (expiration glissante habituelle) et garde l'heure de la vérification. */
-export async function completeMfaLogin(sessionId: string): Promise<void> {
-  await db.update(schema.sessions).set({ mfaPending: false, mfaVerifiedAt: new Date(), expiresAt: newExpiry(idleMsFromEnv()) }).where(eq(schema.sessions.id, sessionId));
+export async function completeMfaLogin(sessionId: string): Promise<boolean> {
+  // seulement une session encore « en attente » : une session déjà ouverte (ou supprimée entre-temps, ex. désactivation de la MFA) n'est pas touchée
+  const done = await db.update(schema.sessions).set({ mfaPending: false, mfaVerifiedAt: new Date(), expiresAt: newExpiry(idleMsFromEnv()) })
+    .where(and(eq(schema.sessions.id, sessionId), eq(schema.sessions.mfaPending, true))).returning({ id: schema.sessions.id });
+  return done.length === 1;
 }
 
 /** Toute page et toute action du cockpit passe par ici : l'isolation par propriétaire en dépend. */

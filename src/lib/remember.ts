@@ -71,6 +71,6 @@ export async function forgetThisDevice(): Promise<void> {
 }
 
 /** « Se déconnecter partout » et changement de mot de passe : plus aucun appareil n'est reconnu. */
-export async function forgetAllDevices(userId: string): Promise<void> {
-  await db.delete(schema.rememberTokens).where(eq(schema.rememberTokens.userId, userId));
+export async function forgetAllDevices(userId: string, conn: Pick<typeof db, "delete"> = db): Promise<void> {
+  await conn.delete(schema.rememberTokens).where(eq(schema.rememberTokens.userId, userId));
 }

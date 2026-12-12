@@ -43,11 +43,21 @@ test.describe("Double authentification", () => {
     espace.suivi.secret = secret;
     await expectNoHorizontalOverflow(page, "activation");
     await capture(page, "activation-qr");
+    // sans mot de passe, ou avec un mauvais, même un bon code n'active rien (et n'est pas consommé)
+    await page.getByLabel("Code à 6 chiffres").fill(codeCourant(espace.suivi));
+    await page.getByRole("button", { name: "Confirmer et activer" }).click();
+    await expect(page.getByRole("alert").filter({ hasText: /saisissez votre mot de passe/ })).toBeVisible();
+    await page.locator("#mfa-confirm-password").fill("pas-le-bon-mot-de-passe");
+    await page.getByRole("button", { name: "Confirmer et activer" }).click();
+    await expect(page.getByRole("alert").filter({ hasText: /Mot de passe incorrect/ })).toBeVisible();
+    expect((await sql("select confirmed_at from user_mfa_factors where user_id = $1", [espace.userId])).rows[0].confirmed_at).toBeNull();
     // un code faux ne confirme rien
+    await page.locator("#mfa-confirm-password").fill(PASSWORD);
     await page.getByLabel("Code à 6 chiffres").fill("000000");
     await page.getByRole("button", { name: "Confirmer et activer" }).click();
     await expect(page.getByRole("alert").filter({ hasText: /Code incorrect/ })).toBeVisible();
     expect((await sql("select confirmed_at from user_mfa_factors where user_id = $1", [espace.userId])).rows[0].confirmed_at).toBeNull();
+    await page.locator("#mfa-confirm-password").fill(PASSWORD);
     await page.getByLabel("Code à 6 chiffres").fill(codeCourant(espace.suivi));
     await page.getByRole("button", { name: "Confirmer et activer" }).click();
     const codes = page.getByTestId("mfa-codes");

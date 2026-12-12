@@ -18,12 +18,12 @@ export const ACTION_COVERAGE: Record<string, Coverage> = {
   logoutAction: { exempt: "Ferme une session ; aucune donnée du propriétaire n'est modifiée." },
   requestPasswordResetAction: { exempt: "Crée un lien à usage unique sans changer le compte ; réponse identique que l'adresse existe ou non, donc rien à consigner par propriétaire." },
   resetPasswordAction: { events: ["account.password_changed"] },
-  verifyMfaLoginAction: { events: ["account.login", "mfa.recovery_used", "account.deletion_cancelled"] },
+  verifyMfaLoginAction: { events: ["account.login", "mfa.recovery_used", "mfa.attempts_limited", "account.deletion_cancelled"] },
   // actions/mfa.ts (US-010)
   startMfaEnrollmentAction: { exempt: "Prépare un secret non confirmé : la connexion ne demande rien tant que l'activation n'est pas terminée ; l'événement est écrit à la confirmation." },
-  confirmMfaEnrollmentAction: { events: ["mfa.enabled"] },
-  disableMfaAction: { events: ["mfa.disabled", "mfa.recovery_used"] },
-  regenerateRecoveryCodesAction: { events: ["mfa.recovery_regenerated", "mfa.recovery_used"] },
+  confirmMfaEnrollmentAction: { events: ["mfa.enabled", "mfa.attempts_limited"] },
+  disableMfaAction: { events: ["mfa.disabled", "mfa.recovery_used", "mfa.attempts_limited"] },
+  regenerateRecoveryCodesAction: { events: ["mfa.recovery_regenerated", "mfa.recovery_used", "mfa.attempts_limited"] },
   // actions/account.ts (US-123)
   requestAccountDeletionAction: { events: ["account.deletion_requested", "access.denied"] },
   cancelAccountDeletionAction: { events: ["account.deletion_cancelled"] },
