@@ -312,3 +312,20 @@ describe("gestes à effet réel et session rétablie", () => {
     expect(((await activatePropertyAction(null, form())) as { error?: string })?.error ?? "").not.toMatch(/nouvelle session/);
   });
 });
+
+describe("cookie de session derrière HTTPS", () => {
+  it("préfixe __Host- et ouverture normale ; en HTTP, nom simple", async () => {
+    const avant = process.env.APP_URL;
+    try {
+      process.env.APP_URL = "https://nuitsignal.example";
+      const u = await account("hosthttps");
+      await createSession(u.id, { passwordVerified: true });
+      expect([...jar.keys()]).toEqual(["__Host-ns_session"]);
+      expect((await getUser())?.id).toBe(u.id);
+      process.env.APP_URL = "http://localhost:3000";
+      jar.clear();
+      await createSession(u.id, { passwordVerified: true });
+      expect([...jar.keys()]).toEqual(["ns_session"]);
+    } finally { if (avant === undefined) delete process.env.APP_URL; else process.env.APP_URL = avant; }
+  });
+});

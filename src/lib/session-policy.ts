@@ -46,7 +46,8 @@ export function pastAbsoluteLimit(createdAt: Date, now: number = Date.now(), hou
  * « Rester connecté », qui n'a vu ni mot de passe, ni Google, ni second facteur (audit SEC-005). Un cookie « Rester connecté » volé ne suffit plus à modifier des prix.
  * Retourne null si la session a été ouverte par une vraie authentification ; sinon le refus à renvoyer au formulaire.
  */
-export function restoredSessionRefusal(u: { passwordVerified: boolean; idpVerifiedAt: Date | null; mfaVerifiedAt: Date | null }, what: string): { error: string } | null {
+export function restoredSessionRefusal(u: { passwordVerified: boolean; idpVerifiedAt: Date | null; mfaVerifiedAt: Date | null; /** Compte de démonstration : session sans mot de passe par construction. */ isDemo?: boolean }, what: string): { error: string } | null {
   if (u.passwordVerified || u.idpVerifiedAt || u.mfaVerifiedAt) return null;
+  if (u.isDemo) return { error: `Pour ${what}, utilisez un compte réel : la démonstration ne fait aucun geste à effet réel.` };
   return { error: `Pour ${what}, ouvrez une nouvelle session : cette session a été rétablie par « Rester connecté ». Déconnectez-vous, puis reconnectez-vous avec votre mot de passe, Google ou une passkey.` };
 }

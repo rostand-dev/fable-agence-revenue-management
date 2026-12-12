@@ -119,4 +119,3 @@ export async function verifySecondFactorAlways(u: CurrentUser, code: string): Pr
   const bad = await checkMfaCode(u, code);
   return bad ? { error: bad, field: MFA_FIELD } : null;
 }
-

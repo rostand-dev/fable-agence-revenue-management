@@ -55,3 +55,14 @@ describe("session rétablie par « Rester connecté » (SEC-005)", () => {
     expect(restoredSessionRefusal({ ...base, mfaVerifiedAt: new Date() }, "x")).toBeNull();
   });
 });
+
+describe("compte de démonstration et STARTUP_CHECKS=warn", () => {
+  it("la démo reçoit un message adapté (pas d'invitation à se reconnecter avec un mot de passe qu'elle n'a pas)", () => {
+    const r = restoredSessionRefusal({ passwordVerified: false, idpVerifiedAt: null, mfaVerifiedAt: null, isDemo: true }, "exécuter une action");
+    expect(r?.error).toMatch(/démonstration/);
+    expect(r?.error).not.toMatch(/mot de passe/);
+  });
+  it("hmacSecret : STARTUP_CHECKS=warn permet le repli de confort même en production", () => {
+    expect(hmacSecret({ NODE_ENV: "production", STARTUP_CHECKS: "warn" })).toBe("nuitsignal-dev");
+  });
+});

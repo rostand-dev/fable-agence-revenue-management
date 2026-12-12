@@ -2,6 +2,7 @@
 import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth";
 import { restoredSessionRefusal } from "@/lib/session-policy";
+import { isProtectedDemoAccount } from "@/lib/privacy/account-guard";
 import { refused } from "@/lib/rights";
 import type { Role } from "@/lib/rbac";
 import type { FormState } from "@/components/forms";
@@ -15,7 +16,7 @@ import { launch } from "@/lib/jobs/launch";
 async function run<R>(fn: (actor: { id: string; name: string; tenantId: string; role: Role }) => Promise<R>, done?: string | ((result: R) => FormState), freshFor?: string): Promise<FormState> {
   const u = await requireUser();
   // geste à effet réel : pas dans une session rétablie par « Rester connecté » (audit SEC-005)
-  const stale = freshFor ? restoredSessionRefusal(u, freshFor) : null; if (stale) return stale;
+  const stale = freshFor ? restoredSessionRefusal({ ...u, isDemo: isProtectedDemoAccount(u.email) }, freshFor) : null; if (stale) return stale;
   let result: R;
   try { result = await fn({ id: u.id, name: u.name, tenantId: u.tenantId, role: u.role }); }
   catch (e) { if (e instanceof D.DecisionError) return { error: e.message, field: e.field }; console.error(e); return { error: "Une erreur technique est survenue. Rien n'a été modifié." }; }
