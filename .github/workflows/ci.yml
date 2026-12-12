@@ -292,6 +292,8 @@ jobs:
       OIDC_GOOGLE_CLIENT_SECRET: fake-client-secret
       OIDC_GOOGLE_ISSUER: http://127.0.0.1:4020
       OIDC_GOOGLE_ORIGIN: http://localhost:3000
+      # Limite de questions au chat par heure : relevée, car tous les tests de bout en bout partagent le compte de démonstration (en production : 60 par personne).
+      CHAT_MAX_PER_USER_HOUR: "5000"
       # Identifiants que Playwright saisit pour se connecter : ceux du compte de démo ci-dessus.
       E2E_EMAIL: demo-e2e@example.test
       # Mot de passe que Playwright saisit pour se connecter : celui du compte de démo (DEMO_ACCOUNT_PASSWORD).
