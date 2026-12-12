@@ -303,10 +303,15 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
       - if: steps.navigateurs.outputs.cache-hit != 'true'
-        run: npx playwright install --with-deps chromium
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
+          npx playwright install --with-deps chromium
       # Navigateur repris du cache : seules les bibliothèques système manquent sur un runner neuf.
       - if: steps.navigateurs.outputs.cache-hit == 'true'
-        run: npx playwright install-deps chromium
+        # La source apt de Microsoft (inutile pour Chromium) répond parfois 403 depuis les runners GitHub et fait échouer `apt-get update` : on la retire avant d'installer les bibliothèques.
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
+          npx playwright install-deps chromium
       - uses: actions/download-artifact@v4
         with:
           name: next-build
@@ -400,9 +405,14 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
       - if: steps.navigateurs.outputs.cache-hit != 'true'
-        run: npx playwright install --with-deps chromium
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
+          npx playwright install --with-deps chromium
       - if: steps.navigateurs.outputs.cache-hit == 'true'
-        run: npx playwright install-deps chromium
+        # La source apt de Microsoft (inutile pour Chromium) répond parfois 403 depuis les runners GitHub et fait échouer `apt-get update` : on la retire avant d'installer les bibliothèques.
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
+          npx playwright install-deps chromium
       # L'image de production est construite et lancée telle que Coolify la lancera : nginx, en-têtes de sécurité (CSP stricte),
       # page 404 et config.js généré depuis LANDING_APP_URL. Les tests tournent contre elle, pas contre un serveur de développement.
       - run: docker build -t nuitsignal-landing landing
