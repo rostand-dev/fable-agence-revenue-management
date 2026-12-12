@@ -783,7 +783,7 @@ export const writeWitnesses = pgTable("write_witnesses", {
   status: text("status").notNull(),
   /** Date de séjour choisie (J+45 à J+89), null tant que la lecture préalable n'a pas abouti */
   witnessDate: date("witness_date", { mode: "string" }),
-  /** Prix recommandé par PriceLabs pour cette date, en centimes, et prix écrit (égaux par construction) */
+  /** Prix écrit, en centimes : le prix envoyé à SuperHote (`user_price`) pour cette date, jamais le recommandé */
   priceCents: integer("price_cents"),
   /** Annonce et indice de la clé au moment du témoin : le témoin ne vaut que pour ce rattachement */
   listingId: text("listing_id"),

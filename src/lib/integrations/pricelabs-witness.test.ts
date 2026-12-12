@@ -8,7 +8,7 @@ const TODAY = "2026-11-21";
 const dates = witnessDates(TODAY);
 const free = () => Object.fromEntries(dates.map((d) => [d, { state: "FREE" }]));
 const prices = (c = 12300) => Object.fromEntries(dates.map((d) => [d, c]));
-const base = { today: TODAY, local: free(), reservedNights: [] as string[], remotePrices: prices(), remoteOverrides: [], limits: { minCents: 8000, maxCents: 30000 } };
+const base = { today: TODAY, local: free(), reservedNights: [] as string[], remotePrices: prices(), sentPrices: prices(12500) as Record<string, number | null>, remoteOverrides: [], limits: { minCents: 8000, maxCents: 30000 } };
 
 describe("écriture témoin : choix de la date", () => {
   it("la fenêtre va de J+45 à J+89, 45 dates", () => {
@@ -17,9 +17,10 @@ describe("écriture témoin : choix de la date", () => {
     expect(dates[0]).toBe(addDays(TODAY, WITNESS_FROM_DAYS));
     expect(dates[44]).toBe(addDays(TODAY, WITNESS_TO_DAYS));
   });
-  it("retient la première date libre ; sans prix publié connu, au prix recommandé de PriceLabs", () => {
-    const { chosen, verdicts } = chooseWitnessDate(base);
-    expect(chosen).toEqual({ date: dates[0], priceCents: 12300, source: "RECOMMENDED", recommendedCents: 12300 });
+  it("retient la première date libre, au prix envoyé à SuperHote ; le recommandé n'est qu'une information", () => {
+    const sentPrices = Object.fromEntries(dates.map((d) => [d, 12700]));
+    const { chosen, verdicts } = chooseWitnessDate({ ...base, sentPrices });
+    expect(chosen).toEqual({ date: dates[0], priceCents: 12700, recommendedCents: 12300 });
     expect(verdicts.every((v) => v.eligible)).toBe(true);
   });
   it("écarte une date réservée, bloquée, couverte par une nuit de réservation ou absente du calendrier local", () => {
@@ -34,38 +35,39 @@ describe("écriture témoin : choix de la date", () => {
     expect(r.chosen?.date).toBe(dates[2]);
     expect(r.verdicts[0].reason).toContain("prix daté existe déjà");
   });
-  it("écarte une date absente de la grille relue ou au prix inconnu, nul ou non entier", () => {
+  it("distingue « absente de la grille » de « réservée ou bloquée côté PriceLabs » (libre localement, user_price −1)", () => {
+    const remotePrices: Record<string, number | null | undefined> = prices(), sentPrices: Record<string, number | null> = { ...Object.fromEntries(dates.map((d) => [d, 12700])) };
+    delete remotePrices[dates[0]]; remotePrices[dates[1]] = null; sentPrices[dates[1]] = null;
+    const r = chooseWitnessDate({ ...base, remotePrices, sentPrices });
+    expect(r.verdicts[0].reason).toBe("date absente de la grille relue chez PriceLabs");
+    expect(r.verdicts[1].reason).toBe("date réservée ou bloquée côté PriceLabs");
+    expect(r.chosen?.date).toBe(dates[2]);
+  });
+  it("un recommandé inexploitable (nul, non entier) ne fait jamais écarter une date dont le prix envoyé est connu", () => {
     const remotePrices: Record<string, number | null | undefined> = prices();
-    delete remotePrices[dates[0]]; remotePrices[dates[1]] = null; remotePrices[dates[2]] = 0; remotePrices[dates[3]] = 1234.5;
-    const r = chooseWitnessDate({ ...base, remotePrices });
-    expect(r.chosen?.date).toBe(dates[4]);
-    expect(r.verdicts.slice(0, 4).every((v) => !v.eligible)).toBe(true);
+    remotePrices[dates[0]] = 0; remotePrices[dates[1]] = 1234.5;
+    const r = chooseWitnessDate({ ...base, remotePrices, sentPrices: prices(12700) });
+    expect(r.chosen).toEqual({ date: dates[0], priceCents: 12700, recommendedCents: 0 });
+    expect(r.verdicts[1].eligible).toBe(true);
   });
-  it("prix publié connu et différent du recommandé : la date est acceptée et c'est le publié qui est écrit", () => {
-    const sentPrices = Object.fromEntries(dates.map((d) => [d, 12700]));
+  it("prix envoyé inconnu (absent, null, −1 ou nul) : la date est écartée, sans repli sur le recommandé", () => {
+    const sentPrices: Record<string, number | null> = { [dates[0]]: null, [dates[1]]: 0, ...Object.fromEntries(dates.slice(3).map((d) => [d, 12700])) };
     const r = chooseWitnessDate({ ...base, sentPrices });
-    expect(r.chosen).toEqual({ date: dates[0], priceCents: 12700, source: "PUBLISHED", recommendedCents: 12300 });
-    expect(r.verdicts.every((v) => v.eligible)).toBe(true);
+    expect(r.verdicts.slice(0, 3).map((v) => v.reason)).toEqual(Array(3).fill("prix envoyé à SuperHote inconnu"));
+    expect(r.chosen).toMatchObject({ date: dates[3], priceCents: 12700 });
+    expect(chooseWitnessDate({ ...base, sentPrices: {} }).chosen).toBeNull(); // aucun prix envoyé du tout
   });
-  it("prix publié inconnu (absent ou null) : repli sur le prix recommandé", () => {
-    const sentPrices: Record<string, number | null> = { [dates[0]]: null };
-    expect(chooseWitnessDate({ ...base, sentPrices }).chosen).toMatchObject({ date: dates[0], priceCents: 12300, source: "RECOMMENDED" });
-    expect(chooseWitnessDate({ ...base, sentPrices: {} }).chosen).toMatchObject({ priceCents: 12300, source: "RECOMMENDED" });
-  });
-  it("prix publié hors des bornes de l'annonce ou inexploitable : la date est écartée, même si le recommandé y est", () => {
-    const sentPrices: Record<string, number | null> = { [dates[0]]: 7000, [dates[1]]: 31000, [dates[2]]: 12345.5, [dates[3]]: 0 };
+  it("prix envoyé hors des bornes de l'annonce : la date est écartée, même si le recommandé y est", () => {
+    const sentPrices: Record<string, number | null> = { [dates[0]]: 7000, [dates[1]]: 31000, ...Object.fromEntries(dates.slice(2).map((d) => [d, 12500])) };
     const r = chooseWitnessDate({ ...base, sentPrices });
-    expect(r.verdicts[0].reason).toContain("publié est sous le prix minimum");
-    expect(r.verdicts[1].reason).toContain("publié dépasse le prix maximum");
-    expect(r.verdicts[2].reason).toContain("publié inexploitable");
-    expect(r.verdicts[3].reason).toContain("publié inexploitable");
-    expect(r.chosen?.date).toBe(dates[4]);
+    expect(r.verdicts[0].reason).toContain("envoyé à SuperHote est sous le prix minimum");
+    expect(r.verdicts[1].reason).toContain("envoyé à SuperHote dépasse le prix maximum");
+    expect(r.chosen?.date).toBe(dates[2]);
   });
-  it("un recommandé hors bornes ne gêne pas si le publié y est ; sans publié, il est écarté (la précondition refuserait l'écriture)", () => {
+  it("les bornes s'appliquent au prix envoyé, pas au recommandé", () => {
     expect(chooseWitnessDate({ ...base, sentPrices: prices(14000), limits: { minCents: 13000, maxCents: null } }).chosen?.priceCents).toBe(14000);
-    expect(chooseWitnessDate({ ...base, limits: { minCents: 13000, maxCents: null } }).chosen).toBeNull();
-    expect(chooseWitnessDate({ ...base, limits: { minCents: null, maxCents: 12000 } }).chosen).toBeNull();
-    expect(chooseWitnessDate({ ...base, limits: { minCents: null, maxCents: null } }).chosen?.priceCents).toBe(12300);
+    expect(chooseWitnessDate({ ...base, sentPrices: prices(12300), limits: { minCents: 13000, maxCents: null } }).chosen).toBeNull();
+    expect(chooseWitnessDate({ ...base, sentPrices: prices(12300), limits: { minCents: null, maxCents: null } }).chosen?.priceCents).toBe(12300);
   });
   it("aucune date convenable : pas de choix, chaque date dit pourquoi", () => {
     const r = chooseWitnessDate({ ...base, local: {} });
@@ -81,22 +83,29 @@ describe("écriture témoin : choix de la date", () => {
 });
 
 describe("écriture témoin : message « aucune date ne convient »", () => {
-  it("détaille les 3 premiers motifs puis compte les autres, sans lister les 45 dates", () => {
+  it("regroupe les dates écartées par motif, sans lister les 45 dates ni se répéter", () => {
     const msg = noWitnessDateMessage(chooseWitnessDate({ ...base, local: {} }).verdicts);
-    expect(msg).toContain("Aucune date de J+45 à J+89 ne convient");
-    expect(msg).toContain(`${dates[2]} : date absente`);
-    expect(msg).not.toContain(dates[3] + " :");
-    expect(msg).toContain("et 42 autres dates écartées (42 × date absente");
+    expect(msg).toContain("Aucune date de J+45 à J+89 ne convient : 45 dates écartées (45 × date absente du calendrier local");
+    expect(msg.match(/date absente du calendrier local/g)).toHaveLength(1);
+    expect(msg).not.toContain(dates[3]);
     expect(msg).toContain("Rien n'a été écrit.");
-    expect(msg.length).toBeLessThan(700);
+    expect(msg.length).toBeLessThan(400);
   });
-  it("moins de 3 refus : pas de décompte", () => {
-    expect(noWitnessDateMessage([{ date: dates[0], eligible: false, reason: "date réservée" }])).not.toContain("autres");
+  it("plus de 3 motifs : les 3 plus fréquents, puis le décompte des autres", () => {
+    const reasons = ["a", "a", "a", "b", "b", "c", "d", "e"];
+    const msg = noWitnessDateMessage(reasons.map((reason, n) => ({ date: dates[n], eligible: false, reason })));
+    expect(msg).toContain("8 dates écartées (3 × a ; 2 × b ; 1 × c ; 2 pour d'autres motifs)");
+  });
+  it("une seule date écartée : singulier ; aucune date examinée : pas de parenthèses vides", () => {
+    expect(noWitnessDateMessage([{ date: dates[0], eligible: false, reason: "date réservée" }])).toContain("1 date écartée (1 × date réservée)");
+    const none = noWitnessDateMessage([]);
+    expect(none).toContain("aucune date n'a pu être examinée");
+    expect(none).not.toContain("()");
   });
 });
 
 describe("écriture témoin : plan d'écriture", () => {
-  it("un prix daté fixe, égal au prix écrit (publié), sur la date choisie", () => {
+  it("un prix daté fixe, égal au prix écrit (envoyé à SuperHote), sur la date choisie", () => {
     expect(witnessPlan(dates[0], 12300)).toEqual({ kind: "OVERRIDES", items: [{ date: dates[0], priceCents: 12300 }] });
   });
   it("même forme que le plan d'une vraie écriture (prix fixe) : mêmes préconditions, même journal", () => {

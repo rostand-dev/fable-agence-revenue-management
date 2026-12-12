@@ -26,12 +26,12 @@ export function WitnessLauncher({ propertyId, propertyName, label = "Lancer l'é
           <CloseWhenDone dialog={dialog} />
           <div className="confirm-head">
             <h2 id="witness-title">Lancer l'écriture témoin ?</h2>
-            <p id="witness-desc">Une vraie écriture sera envoyée à PriceLabs pour « {propertyName} », puis retirée aussitôt. Elle ne change aucun prix publié.</p>
+            <p id="witness-desc">Une vraie écriture sera envoyée à PriceLabs pour « {propertyName} », puis retirée aussitôt. Le prix daté posé est égal au prix déjà envoyé à SuperHote : ce qui part vers SuperHote ne change pas.</p>
           </div>
           <div className="confirm-body">
             <ol className="witness-explain">
               <li>NuitSignal relit l'état chez PriceLabs et choisit une date libre entre J+45 et J+89, sans prix daté.</li>
-              <li>Il écrit sur cette date un prix daté <strong>égal au prix déjà publié</strong> sur les canaux pour cette date : le prix publié ne change pas.</li>
+              <li>Il écrit sur cette date un prix daté <strong>égal au prix déjà envoyé à SuperHote</strong> (user_price, dernier prix synchronisé) pour cette date : ce qui part vers SuperHote ne change pas.</li>
               <li>Il relit pour vérifier, puis supprime ce prix daté : PriceLabs reprend son calcul.</li>
             </ol>
             <p className="help" style={{ margin: 0 }}>Chaque étape est consignée (reçu, empreintes avant et après, journal d'audit). Si une relecture échoue, rien n'est envoyé.</p>

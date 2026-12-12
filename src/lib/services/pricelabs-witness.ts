@@ -14,7 +14,7 @@ import { raiseAlert } from "./execution-alerts";
 import { readRemoteState, rollbackPriceLabsWrite, sendPriceLabsWrite, targetOf, WriteError, writesOfWitness, type PreparedWrite, type RemoteState, type Target } from "./pricelabs-write";
 
 /**
- * Écriture témoin (épic 9) : un prix daté ÉGAL au prix déjà publié (envoyé aux canaux) de la date, à défaut au prix recommandé, posé sur une date lointaine et libre, relu, puis retiré. Elle prouve, sans effet commercial,
+ * Écriture témoin (épic 9) : un prix daté ÉGAL au prix déjà envoyé à SuperHote (`user_price`, dernier prix synchronisé) pour la date, posé sur une date lointaine et libre, relu, puis retiré. Elle prouve, sans effet commercial,
  * que toute la chaîne d'écriture fonctionne sur un vrai compte avant d'ouvrir le verrou pour de vrai.
  *
  * Elle emprunte EXACTEMENT le chemin des vraies écritures : mêmes garde-fous (verrou d'environnement, coupe-circuit, drapeau, droit d'exécuter, logement réel), mêmes préconditions
@@ -134,7 +134,7 @@ async function runWitness(actor: Actor, p: Prop, target: Target, id: string): Pr
     });
     // statut déjà terminal : on rend la ligne telle qu'elle est, sans audit ni alerte
     if (!w) return (await db.select().from(writeWitnesses).where(eq(writeWitnesses.id, id)))[0];
-    if (status === "REVERT_FAILED") await raiseAlert({ tenantId: actor.tenantId, propertyId: p.id, writeId: id, kind: "ROLLBACK_FAILED", dedupeKey: `WITNESS:${id}`, title: `Écriture témoin : le prix daté du ${meta.date} n'a pas pu être retiré`, detail: `${failed?.detail ?? "Retrait impossible."} Le prix daté est égal au prix publié (aucun effet sur le prix publié), mais il fige la date : supprimez-le dans PriceLabs ou relancez le retrait depuis la fiche du logement.` });
+    if (status === "REVERT_FAILED") await raiseAlert({ tenantId: actor.tenantId, propertyId: p.id, writeId: id, kind: "ROLLBACK_FAILED", dedupeKey: `WITNESS:${id}`, title: `Écriture témoin : le prix daté du ${meta.date} n'a pas pu être retiré`, detail: `${failed?.detail ?? "Retrait impossible."} Le prix daté est égal au prix envoyé à SuperHote (ce qui part vers SuperHote ne change pas), mais il fige la date : supprimez-le dans PriceLabs ou relancez le retrait depuis la fiche du logement.` });
     return w;
   };
 
@@ -164,7 +164,7 @@ async function runWitness(actor: Actor, p: Prop, target: Target, id: string): Pr
     await push({ id: "PRECONDITION", label: WITNESS_STEP_LABEL.PRECONDITION, status: "FAILED", at: readAt, detail: `Précondition non remplie, rien n'est écrit : ${problems.join(" ; ")}.` }, { witnessDate: chosen.date, priceCents: chosen.priceCents });
     return finish();
   }
-  await push({ id: "PRECONDITION", label: WITNESS_STEP_LABEL.PRECONDITION, status: "OK", at: readAt, detail: `Relu à ${hhmm(readAt)} : le ${chosen.date} est libre (ni réservation, ni blocage), absent de tout prix daté, dans la grille relue, ${chosen.source === "PUBLISHED" ? `prix publié ${euro(chosen.priceCents, true)} (prix recommandé ${euro(chosen.recommendedCents, true)})` : `prix publié inconnu, prix recommandé ${euro(chosen.priceCents, true)}`}. Prix daté à écrire : ${euro(chosen.priceCents, true)}, soit exactement le prix ${chosen.source === "PUBLISHED" ? "publié : le prix envoyé aux canaux ne change pas" : "recommandé (repli, le prix publié étant inconnu)"}.` }, { witnessDate: chosen.date, priceCents: chosen.priceCents });
+  await push({ id: "PRECONDITION", label: WITNESS_STEP_LABEL.PRECONDITION, status: "OK", at: readAt, detail: `Relu à ${hhmm(readAt)} : le ${chosen.date} est libre (ni réservation, ni blocage), absent de tout prix daté, dans la grille relue. Source du prix écrit : prix envoyé à SuperHote (user_price, dernier prix synchronisé) ${euro(chosen.priceCents, true)}${chosen.recommendedCents !== null ? `, à titre d'information le prix recommandé est ${euro(chosen.recommendedCents, true)}` : ""}. Prix daté à écrire : ${euro(chosen.priceCents, true)}, soit exactement le prix déjà envoyé à SuperHote : ce qui part vers SuperHote ne change pas.` }, { witnessDate: chosen.date, priceCents: chosen.priceCents });
 
   // 2-3. ÉCRITURE puis RELECTURE : le chemin des vraies écritures (journal d'abord, clé d'idempotence, instantanés et empreintes, reçu, relecture comparée)
   const prepared: PreparedWrite = { actionId: null, witnessId: id, tenantId: actor.tenantId, propertyId: p.id, target, plan, before };
@@ -182,9 +182,9 @@ async function runWitness(actor: Actor, p: Prop, target: Target, id: string): Pr
     wrote = true; meta.adapter = out.adapter;
     const apply = (await writesOfWitness(actor.tenantId, id)).find((r) => r.phase === "APPLY");
     const rc = out.receipt;
-    await push({ id: "WRITE", label: WITNESS_STEP_LABEL.WRITE, status: "OK", at: rc.sentAt, detail: `${rc.method} ${rc.endpoint} → ${rc.status} : prix daté du ${chosen.date} à ${euro(chosen.priceCents, true)}.`, receipt: [{ method: rc.method, endpoint: rc.endpoint, status: rc.status, sentAt: rc.sentAt, requestHash: rc.requestHash }], beforeHash: out.beforeHash, writeIds: [out.writeId] });
+    await push({ id: "WRITE", label: WITNESS_STEP_LABEL.WRITE, status: "OK", at: rc.sentAt, detail: `${rc.method} ${rc.endpoint} → ${rc.status} : prix daté du ${chosen.date} à ${euro(chosen.priceCents, true)} (prix envoyé à SuperHote, user_price).`, receipt: [{ method: rc.method, endpoint: rc.endpoint, status: rc.status, sentAt: rc.sentAt, requestHash: rc.requestHash }], beforeHash: out.beforeHash, writeIds: [out.writeId] });
     const o = out.after.overrides.find((x) => x.date === chosen.date);
-    await push({ id: "READBACK", label: WITNESS_STEP_LABEL.READBACK, status: "OK", at: out.after.readAt, detail: `Relu à ${hhmm(out.after.readAt)} : prix daté du ${chosen.date} = ${o?.priceCents != null ? euro(o.priceCents, true) : "inconnu"}, identique à celui écrit (le prix publié, ${euro(chosen.priceCents, true)}) ; état d'avant ${out.beforeHash.slice(0, 12)}…, état d'après ${out.afterHash.slice(0, 12)}….`, afterHash: out.afterHash, beforeHash: out.beforeHash, writeIds: apply ? [apply.id] : [out.writeId] });
+    await push({ id: "READBACK", label: WITNESS_STEP_LABEL.READBACK, status: "OK", at: out.after.readAt, detail: `Relu à ${hhmm(out.after.readAt)} : prix daté du ${chosen.date} = ${o?.priceCents != null ? euro(o.priceCents, true) : "inconnu"}, identique à celui écrit (le prix envoyé à SuperHote, ${euro(chosen.priceCents, true)}) ; état d'avant ${out.beforeHash.slice(0, 12)}…, état d'après ${out.afterHash.slice(0, 12)}….`, afterHash: out.afterHash, beforeHash: out.beforeHash, writeIds: apply ? [apply.id] : [out.writeId] });
   } catch (e) {
     if (!(e instanceof WriteError)) { console.error("[témoin] erreur technique", e instanceof Error ? e.message : e); }
     const we = e instanceof WriteError ? e : new WriteError("Erreur technique pendant l'écriture témoin.");
