@@ -5,7 +5,7 @@
  * La sélection se fait ici, en code : le modèle ne reçoit jamais une donnée hors périmètre. Aucune identité de voyageur n'est lue
  * (agrégats seulement) ; le texte est masqué par `maskPii` à l'envoi, comme partout.
  */
-import { and, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { Role } from "../rbac";
 import type { AgentId } from "./registry";
@@ -13,6 +13,7 @@ import { allowedDomains, DOMAIN_LABEL, type Domain } from "./scope";
 import { addDays, todayISO, type ISODate } from "../dates";
 import { euro, pct } from "../format";
 import { computeKpi, monthPeriod, nightFactsFromResas } from "../metrics/kpi";
+import { calendarStateOf } from "../quality";
 import { listOpportunities, reservationsOverlapping } from "../queries";
 
 const { properties, promotions, revenueActions } = schema;
@@ -27,18 +28,20 @@ export type PackSection = { domain: Domain; lines: string[] };
 export function renderPack(sections: PackSection[], limit: number): string {
   const out: string[] = [];
   let used = 0;
+  const TRUNC = "… (liste tronquée)";
   for (const s of sections) {
     const head = `## ${DOMAIN_LABEL[s.domain]}`;
     const lines: string[] = [];
     let cut = false;
     for (const l of s.lines) {
-      if (used + head.length + lines.join("\n").length + l.length + 2 > limit) { cut = true; break; }
+      // la place de la ligne de troncature et des sauts de ligne est réservée : le plafond n'est jamais dépassé
+      if (used + head.length + lines.join("\n").length + l.length + TRUNC.length + 4 > limit) { cut = true; break; }
       lines.push(l);
     }
-    if (lines.length === 0 && s.lines.length > 0) { out.push(`${head}\n(trop long pour être listé ici)`); continue; }
-    if (cut) lines.push("… (liste tronquée)");
+    if (lines.length === 0 && s.lines.length > 0) { const b = `${head}\n(trop long pour être listé ici)`; out.push(b); used += b.length + 2; continue; }
+    if (cut) lines.push(TRUNC);
     const block = [head, ...lines].join("\n");
-    out.push(block); used += block.length + 1;
+    out.push(block); used += block.length + 2;
   }
   return out.join("\n\n");
 }
@@ -46,8 +49,8 @@ export function renderPack(sections: PackSection[], limit: number): string {
 const STATUS: Record<string, string> = { ONBOARDING: "en onboarding", SHADOW: "en observation", ACTIVE: "actif" };
 
 /** Faits de l'espace pour un agent et un rôle, section par section (vide si aucun domaine n'est lisible). */
-export async function buildAgentSections(tenantId: string, agentId: AgentId, role: Role, now: Date = new Date()): Promise<PackSection[]> {
-  const domains = allowedDomains(agentId, role);
+export async function buildAgentSections(tenantId: string, agentId: AgentId, role: Role, only?: Domain[], now: Date = new Date()): Promise<PackSection[]> {
+  const domains = allowedDomains(agentId, role).filter((d) => !only || only.includes(d));
   if (domains.length === 0) return [];
   const has = (d: Domain) => domains.includes(d);
   const today = todayISO(now);
@@ -67,7 +70,7 @@ export async function buildAgentSections(tenantId: string, agentId: AgentId, rol
   if (has("dossiers")) {
     sections.push({ domain: "dossiers", lines: open.length === 0 ? ["Aucun dossier ouvert."] : [
       `${open.length} dossier${open.length > 1 ? "s" : ""} ouvert${open.length > 1 ? "s" : ""} (les plus prioritaires d'abord) :`,
-      ...open.slice(0, 12).map((o) => `- ${o.code} · ${name.get(o.propertyId) ?? "logement inconnu"} · ${o.title} · séjour du ${o.stayFrom} au ${o.stayTo}${o.veto ? " · veto de l'auditeur" : ""}`),
+      ...open.slice(0, 12).map((o) => `- ${o.code} · ${name.get(o.propertyId) ?? "logement inconnu"} · ${o.title} · séjour du ${o.stayFrom} au ${o.stayTo}${o.veto && has("controle") ? " · veto de l'auditeur" : ""}`),
     ] });
   }
   if (has("controle")) {
@@ -79,18 +82,18 @@ export async function buildAgentSections(tenantId: string, agentId: AgentId, rol
   }
   if (has("donnees")) {
     sections.push({ domain: "donnees", lines: props.length === 0 ? ["Aucun logement à contrôler."] : props.map((p) => {
-      const sync = (p as any).pricelabs?.lastSync as { ok?: boolean; at?: string } | undefined;
-      return `- ${p.name} : ${p.status === "ACTIVE" ? "activé" : p.status === "SHADOW" ? "en observation (aucune écriture)" : "onboarding à terminer"}${sync?.at ? ` · dernière lecture du calendrier ${sync.ok === false ? "en échec" : "réussie"} le ${String(sync.at).slice(0, 10)}` : " · calendrier jamais lu"}`;
+      const cal = calendarStateOf(p.pricelabs?.lastSync as never);
+      return `- ${p.name} : ${p.status === "ACTIVE" ? "activé" : p.status === "SHADOW" ? "en observation (aucune écriture)" : "onboarding à terminer"}${cal.status === "NEVER" ? " · calendrier jamais lu" : ` · calendrier : ${cal.status === "OK" ? "à jour" : cal.status === "STALE" ? "ancien" : "dernière lecture en échec"}${cal.at ? ` (${String(cal.at).slice(0, 10)})` : ""}`}`;
     }) });
   }
   if (has("tarif")) {
-    const acts = await db.select().from(revenueActions).where(and(eq(revenueActions.tenantId, tenantId), inArray(revenueActions.status, ["APPROVED", "EXECUTING", "EXECUTED", "VERIFIED", "MEASURING"]))).limit(30);
+    const acts = await db.select().from(revenueActions).where(and(eq(revenueActions.tenantId, tenantId), inArray(revenueActions.status, ["APPROVED", "EXECUTING", "EXECUTED", "VERIFIED", "MEASURING", "FAILED"]))).orderBy(desc(revenueActions.createdAt)).limit(30);
     const l: string[] = props.map((p) => {
       const s = (p.strategy ?? {}) as Record<string, any>;
       const c = (v: unknown) => (typeof v === "number" ? euro(v) : "inconnu");
       return `- ${p.name} : prix de base ${c(s.basePriceCents)} · minimum ${c(s.minPriceCents)} · maximum ${c(s.maxPriceCents)}${s.minStay ? ` · séjour minimum ${s.minStay} nuit(s)` : ""}`;
     });
-    l.push(acts.length === 0 ? "Aucune action en cours ou en observation." : `${acts.length} action(s) approuvée(s), exécutée(s) ou en observation : ` + acts.slice(0, 8).map((a) => `${a.label} (${name.get(a.propertyId) ?? "logement inconnu"}, ${a.status})`).join(" ; "));
+    l.push(acts.length === 0 ? "Aucune action en cours ou en observation." : `${acts.length >= 30 ? "30 dernières" : acts.length} action(s) approuvée(s), exécutée(s), en observation ou en échec : ` + acts.slice(0, 8).map((a) => `${a.label} (${name.get(a.propertyId) ?? "logement inconnu"}, ${a.status})`).join(" ; "));
     sections.push({ domain: "tarif", lines: l });
   }
   if (has("distribution")) {

@@ -62,7 +62,7 @@ const EXTRA: Record<string, string[]> = {
   // Théo : types et fonctions pures du rapport mensuel et des mesures (aucune base, aucun réseau ; leur pureté est vérifiée plus bas)
   "reporting.ts": ["../experiments/outcome", "../reports/monthly"],
   // contexte de conversation : lecture seule de l'espace (logements, dossiers, promotions, actions, réservations agrégées) ; aucune écriture, aucun réseau (vérifié plus bas)
-  "context-pack.ts": ["@/db", "drizzle-orm", "../rbac", "../metrics/kpi", "../queries"],
+  "context-pack.ts": ["@/db", "drizzle-orm", "../rbac", "../metrics/kpi", "../queries", "../quality"],
   "scope.ts": ["../rbac"], // types de rôles seulement
   "owner-keys.ts": ["@/db", "drizzle-orm", "../llm-registry/catalog", "../llm-registry/config"], // config : lecture pure des adresses d'API (variables d'environnement)
   // Agnes AI : catalogue (identifiants des modèles à sonder) et adresse de l'API (AGNES_API_BASE), en lecture seule, purs

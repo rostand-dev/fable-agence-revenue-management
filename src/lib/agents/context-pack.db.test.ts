@@ -48,4 +48,25 @@ describe("contexte de conversation des agents (base réelle)", () => {
     const lecture = await prepareChat(t.tenantId, "pricing", null, "quels logements ?", "OWNER_VIEWER");
     expect(lecture.fallback).toContain("Châtillon T3");
   });
+  it("section indicateurs : un logement sans réservation est « inconnu », pas zéro", async () => {
+    const t = await espace();
+    const txt = packText(await buildAgentSections(t.tenantId, "reporting", "OWNER"))!;
+    expect(txt).toContain("indicateurs certifiés");
+    expect(txt).toContain("aucune réservation lue");
+    expect(txt).not.toContain("prix de base");
+  });
+  it("AGENT_CONTEXT_MAX_CHARS limite la taille du bloc", async () => {
+    const t = await espace();
+    process.env.AGENT_CONTEXT_MAX_CHARS = "1000";
+    try { expect(packText(await buildAgentSections(t.tenantId, "direction", "OWNER"))!.length).toBeLessThanOrEqual(1000); }
+    finally { delete process.env.AGENT_CONTEXT_MAX_CHARS; }
+  });
+  it("le propriétaire du bien (lecture) ne reçoit ni veto ni stratégie, même via la direction", async () => {
+    const t = await espace();
+    const txt = packText(await buildAgentSections(t.tenantId, "direction", "OWNER_VIEWER"))!;
+    expect(txt).toContain("Châtillon T3");
+    expect(txt).not.toContain("veto");
+    expect(txt).not.toContain("prix de base");
+    expect(txt).not.toContain("Dernière minute");
+  });
 });

@@ -31,7 +31,7 @@ function deterministicAnswer(agentId: AgentId, q: string, o: typeof opportunitie
     return `Je peux répondre ici sur quatre points du dossier ${o.code} : pourquoi cette recommandation, ce qui se passe en cas d'inaction, les preuves, et l'avis de l'auditeur. Les réponses libres demandent une clé API (voir Paramètres › IA & modèles › Clés fournisseurs) ; sans elle, je m'en tiens aux faits du dossier.`;
   }
   const portfolio = sections.find((x) => x.domain === "portefeuille");
-  if (portfolio && /logement|bien|appartement|propri[ée]t[ée]|portefeuille/.test(t) && !/fais|rôle|mission/.test(t)) return "Voici ce que je vois dans votre espace. " + portfolio.lines.join(" ");
+  if (portfolio && /logement|\bbiens?\b|appartement|propri[ée]t[ée]|portefeuille/.test(t) && !/fais|rôle|mission/.test(t)) return "Voici ce que je vois dans votre espace. " + portfolio.lines.join(" ");
   if (/fais|rôle|mission|sers/.test(t)) return `${a.mission} Mes droits : ${a.rights}`;
   if (/limite|jamais|interdit/.test(t)) return "Mes limites : " + a.limits.join(" ; ") + ".";
   if (/quand|cadence|fréquence/.test(t)) return `Cadence : ${a.cadence}.`;
@@ -57,7 +57,7 @@ export async function prepareChat(tenantId: string, agentIdRaw: string, opportun
   const history = (await db.select().from(chatMessages).where(and(eq(chatMessages.tenantId, tenantId), eq(chatMessages.agentId, agentId), opportunityId ? eq(chatMessages.opportunityId, opportunityId) : isNull(chatMessages.opportunityId))).orderBy(desc(chatMessages.createdAt)).limit(8)).reverse();
   await db.insert(chatMessages).values({ id: newId("msg"), tenantId, agentId, opportunityId: o ? opportunityId : null, role: "user", content: question });
   // faits de l'espace limités au périmètre de l'agent et aux droits de l'utilisateur (Lina voit tout, un spécialiste son domaine)
-  const sections = await buildAgentSections(tenantId, agentId, role);
+  const sections = await buildAgentSections(tenantId, agentId, role, o ? ["portefeuille"] : undefined);
   const fallback = deterministicAnswer(agentId, question, o, sections);
   // routeur : modèle économique qualifié d'une clé du propriétaire, ou son choix manuel (Anthropic en flux, les autres fournisseurs d'un seul bloc) ; plafond mensuel atteint = mode règles
   const routing = await resolveRouting(tenantId, agentId, { task: "chat" });
