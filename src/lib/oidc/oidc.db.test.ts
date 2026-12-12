@@ -543,6 +543,21 @@ describe("liaison depuis Sécurité (actions) et confirmation d'identité", () =
       expect(fresh.idpVerifiedAt).not.toBeNull();
       expect(await verifyPasswordNow(fresh, "", "exporter vos données")).toBeNull();
     });
+    it("un membre bloqué par MFA_REQUIRED_ROLES (aucun second facteur) peut confirmer avec Google, de bout en bout", async () => {
+      process.env.MFA_REQUIRED_ROLES = "ANALYST";
+      try {
+        const u = await account("gate-reauth", { password: false });
+        await db.update(schema.users).set({ role: "ANALYST" }).where(eq(schema.users.id, u.id));
+        const who = await linked(u);
+        await current(u, {});
+        expect(await getUser()).toBeNull(); // bloqué par la garde MFA
+        const authorize = await redirectOf(start(req("/api/auth/google/start?mode=reauth&next=%2Fparametres%2Fcompte%23securite")));
+        expect(authorize).not.toBe("/connexion");
+        const good = await atProvider(authorize, { email: who.email, sub: who.sub });
+        expect(await redirectOf(callback(req(`${good.pathname}${good.search}`)))).toBe("/parametres/compte#securite");
+        expect((await sessionRows(u.id))[0].idpVerifiedAt).not.toBeNull();
+      } finally { delete process.env.MFA_REQUIRED_ROLES; }
+    });
     it("sans auth_time (Google ne l'envoie pas toujours) : acceptée si c'est le compte lié", async () => {
       const u = await account("sans-auth-time", { password: false });
       const who = await linked(u);

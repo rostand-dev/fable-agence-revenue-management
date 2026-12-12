@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { db, newId, schema } from "@/db";
 import { makeTenant } from "@/test/db";
@@ -15,9 +15,12 @@ const mails: { to: string; subject: string; text: string }[] = [];
 vi.mock("@/lib/email/resend", () => ({ emailConfigured: () => true, sendEmail: async (m: { to: string; subject: string; text: string }) => { mails.push(m); return true; } }));
 
 import { acceptInvitationAction } from "@/app/actions/invitation";
+import { resendInvitationAction, revokeInvitationAction } from "@/app/actions/members";
 import { changeMemberRoleAction, inviteMemberAction, removeMemberAction } from "@/app/actions/members";
 import { createSession, getUser, getUserForSecurity, hashPassword, requireUser } from "@/lib/auth";
-import { hashToken } from "@/lib/password-reset";
+import { hashToken, rateKey } from "@/lib/password-reset";
+import { allowAttempt } from "@/lib/rate-limit";
+import { dueDeletions, purgeAccount, requestAccountDeletion } from "@/lib/services/account-deletion";
 import type { Role } from "@/lib/rbac";
 import { acceptInvitation, changeMemberRole, inviteMember, invitationForToken, listMembers, MemberError, removeMember, resendInvitation, revokeInvitation, type Actor } from "./service";
 
@@ -172,6 +175,18 @@ describe("acceptation", () => {
     expect((await db.select().from(schema.userIdentities).where(eq(schema.userIdentities.userId, u.id)))[0]).toMatchObject({ provider: "google", subject: sub });
   });
 
+  it("Google : sub déjà lié à un autre compte : « google-linked », rien n'est créé, l'invitation reste utilisable", async () => {
+    const { actor } = await makeTenant("google-lie"); const to = `gl-${uniq()}@test.local`;
+    const owner = await makeTenant("autre-compte"), sub = `sub-${uniq()}`;
+    await db.insert(schema.userIdentities).values({ id: newId("idn"), userId: owner.userId, provider: "google", subject: sub, email: "x@gmail.test" });
+    await inviteMember(actor, { email: to, role: "ANALYST" });
+    const token = tokenFrom(to);
+    expect((await acceptInvitation(token, { name: "Gaëlle", passwordHash: null, google: { sub, email: to } })).kind).toBe("google-linked");
+    expect((await rows(actor.tenantId))[0].acceptedAt).toBeNull();
+    expect((await db.select().from(schema.users).where(eq(schema.users.email, to))).length).toBe(0);
+    expect((await acceptInvitation(token, { name: "Gaëlle", passwordHash: hashPassword("le-bon-mot-de-passe-12") })).kind).toBe("joined");
+  });
+
   it("l'invitant qui n'a plus le droit ou a quitté l'espace : l'invitation ne vaut plus", async () => {
     const { tenantId, actor: owner } = await makeTenant("invitant");
     const admin = await addUser(tenantId, "TENANT_ADMIN");
@@ -234,6 +249,121 @@ describe("dernier propriétaire", () => {
     expect(mails.find((m) => m.to === b.email)?.subject).toMatch(/rôle .* a changé/);
     const ev = (await auditOf(tenantId)).find((e) => e.type === "member.role_changed")!;
     expect(ev.payload).toMatchObject({ userId: b.id, from: "OWNER", to: "REVENUE_MANAGER" });
+  });
+});
+
+describe("suppression d'espace demandée et rôle", () => {
+  const pendingOf = (userId: string) => db.select().from(schema.accountDeletions).where(eq(schema.accountDeletions.userId, userId));
+  it("rétrograder ou retirer un propriétaire annule sa demande de suppression en attente", async () => {
+    for (const how of ["role", "retrait"] as const) {
+      const { tenantId, actor: a } = await makeTenant("del-" + how); const b = await addUser(tenantId, "OWNER");
+      await requestAccountDeletion({ id: b.id, name: b.name, email: b.email, tenantId }, new Date());
+      expect((await pendingOf(b.id))[0].cancelledAt).toBeNull();
+      if (how === "role") await changeMemberRole(a, b.id, "ANALYST"); else await removeMember(a, b.id);
+      const [d] = await pendingOf(b.id);
+      expect(d.cancelledAt).not.toBeNull(); expect(d.cancelledVia).toBe("SYSTEM"); expect(d.cancelTokenHash).toBeNull();
+      expect((await auditOf(tenantId)).some((e) => e.type === "account.deletion_cancelled")).toBe(true);
+    }
+  });
+  it("un autre changement de rôle (propriétaire qui reste propriétaire, non-propriétaire) n'annule rien", async () => {
+    const { tenantId, actor: a } = await makeTenant("del-ok"); const b = await addUser(tenantId, "OWNER");
+    await requestAccountDeletion({ id: b.id, name: b.name, email: b.email, tenantId }, new Date());
+    await changeMemberRole(a, b.id, "OWNER").catch(() => {});
+    expect((await pendingOf(b.id))[0].cancelledAt).toBeNull();
+  });
+  it("purgeAccount : demandeur rétrogradé, déplacé ou disparu (demande restée en base) : rien n'est purgé, la demande est abandonnée", async () => {
+    for (const how of ["retrograde", "autre-espace", "disparu"] as const) {
+      const { tenantId } = await makeTenant("purge-" + how); const b = await addUser(tenantId, "OWNER");
+      await requestAccountDeletion({ id: b.id, name: b.name, email: b.email, tenantId }, new Date(Date.now() - 31 * 86_400_000));
+      await db.execute(sql`update account_deletions set purge_at = now() - interval '1 hour' where user_id = ${b.id}`);
+      if (how === "retrograde") await db.update(schema.users).set({ role: "ANALYST" }).where(eq(schema.users.id, b.id));
+      if (how === "autre-espace") { const o = await makeTenant("ailleurs"); await db.update(schema.users).set({ tenantId: o.tenantId }).where(eq(schema.users.id, b.id)); }
+      if (how === "disparu") await db.delete(schema.users).where(eq(schema.users.id, b.id));
+      const [d] = await pendingOf(b.id);
+      const r = await purgeAccount(d.id);
+      expect(r.purged, how).toBe(false);
+      expect((await db.select().from(schema.tenants).where(eq(schema.tenants.id, tenantId))).length, how).toBe(1);
+      expect((await pendingOf(b.id))[0].cancelledAt, how).not.toBeNull();
+      expect((await dueDeletions(new Date())).some((x) => x.id === d.id)).toBe(false);
+    }
+  });
+});
+
+describe("compte de démonstration", () => {
+  const form = (o: Record<string, string>) => { const fd = new FormData(); for (const [k, v] of Object.entries(o)) fd.set(k, v); return fd; };
+  it("il ne gère pas l'équipe (actions et service) et aucun geste ne le vise", async () => {
+    const { tenantId, actor: owner } = await makeTenant("demo");
+    const demo = await addUser(tenantId, "OWNER");
+    process.env.DEMO_ACCOUNT_ENABLED = "true"; process.env.DEMO_ACCOUNT_EMAIL = demo.email;
+    // le compte de démo comme acteur : action et service refusent
+    await createSession(demo.id, { passwordVerified: true });
+    expect(await inviteMemberAction(null, form({ email: `x-${uniq()}@test.local`, role: "ANALYST" }))).toMatchObject({ error: expect.stringContaining("démonstration") });
+    expect(await removeMemberAction(null, form({ userId: owner.id }))).toMatchObject({ error: expect.stringContaining("démonstration") });
+    expect(await changeMemberRoleAction(null, form({ userId: owner.id, role: "ANALYST" }))).toMatchObject({ error: expect.stringContaining("démonstration") });
+    expect(await resendInvitationAction(null, form({ invitationId: "inv_x" }))).toMatchObject({ error: expect.stringContaining("démonstration") });
+    expect(await revokeInvitationAction(null, form({ invitationId: "inv_x" }))).toMatchObject({ error: expect.stringContaining("démonstration") });
+    expect(await err(inviteMember({ ...demo, email: demo.email }, { email: `y-${uniq()}@test.local`, role: "ANALYST" }))).toMatch(/démonstration/);
+    expect(await err(removeMember({ ...demo }, owner.id))).toMatch(/démonstration/);
+    // le compte de démo comme cible : refusé même pour un propriétaire
+    expect(await err(removeMember(owner, demo.id))).toMatch(/démonstration/);
+    expect(await err(changeMemberRole(owner, demo.id, "ANALYST"))).toMatch(/démonstration/);
+    expect(await err(inviteMember(owner, { email: demo.email, role: "ANALYST" }))).toMatch(/démonstration/);
+    expect((await listMembers(tenantId)).find((m) => m.id === demo.id)?.role).toBe("OWNER");
+    expect((await rows(tenantId)).length).toBe(0);
+  });
+});
+
+describe("acteur relu sous verrou", () => {
+  it("acteur rétrogradé entre-temps (rôle de session périmé) : refusé ; acteur retiré ou passé dans un autre espace : refusé", async () => {
+    const { tenantId, actor: owner } = await makeTenant("acteur");
+    const stale = await addUser(tenantId, "OWNER"); const target = await addUser(tenantId, "ANALYST");
+    await db.update(schema.users).set({ role: "ANALYST" }).where(eq(schema.users.id, stale.id)); // la session croit encore « OWNER »
+    expect(await err(changeMemberRole(stale, target.id, "TENANT_ADMIN"))).toMatch(/Seul un propriétaire|ne permet pas|propriétaire/);
+    expect(await err(removeMember(stale, target.id))).toBeTruthy();
+    expect((await listMembers(tenantId)).find((m) => m.id === target.id)?.role).toBe("ANALYST");
+    const gone = await addUser(tenantId, "OWNER");
+    await db.delete(schema.users).where(eq(schema.users.id, gone.id));
+    expect(await err(removeMember(gone, target.id))).toMatch(/reconnectez-vous/);
+    const moved = await addUser(tenantId, "OWNER"); const other = await makeTenant("autre");
+    await db.update(schema.users).set({ tenantId: other.tenantId }).where(eq(schema.users.id, moved.id));
+    expect(await err(changeMemberRole(moved, target.id, "OWNER"))).toMatch(/reconnectez-vous/);
+    expect(owner.id).toBeTruthy();
+  });
+  it("course : l'acteur est rétrogradé pendant que son geste attend le verrou : le geste est jugé avec le rôle à jour", async () => {
+    for (let i = 0; i < 5; i++) {
+      const { tenantId, actor: boss } = await makeTenant("course-acteur");
+      const admin = await addUser(tenantId, "OWNER"); const target = await addUser(tenantId, "ANALYST");
+      const out = await Promise.all([changeMemberRole(boss, admin.id, "ANALYST").then(() => "ok", (e) => e.message), changeMemberRole(admin, target.id, "TENANT_ADMIN").then(() => "ok", (e) => e.message)]);
+      const role = (await listMembers(tenantId)).find((m) => m.id === target.id)!.role;
+      const adminRole = (await listMembers(tenantId)).find((m) => m.id === admin.id)!.role;
+      // soit le geste de l'ex-propriétaire passe AVANT sa rétrogradation, soit il est refusé : jamais « rétrogradé ET a promu »
+      if (adminRole !== "OWNER" && out[1] === "ok") expect(out[0], JSON.stringify(out)).toBe("ok");
+      if (out[1] !== "ok") expect(role).toBe("ANALYST");
+    }
+  });
+});
+
+describe("quotas d'invitation", () => {
+  const form = (o: Record<string, string>) => { const fd = new FormData(); for (const [k, v] of Object.entries(o)) fd.set(k, v); return fd; };
+  it("par personne (en plus de l'espace) : un membre ne dépasse pas sa limite horaire ; les renvois comptent", async () => {
+    const { tenantId, actor: owner } = await makeTenant("quota-user"); await createSession(owner.id, { passwordVerified: true });
+    const out: (string | undefined)[] = [];
+    for (let i = 0; i < 12; i++) out.push((await inviteMemberAction(null, form({ email: `q${i}-${uniq()}@test.local`, role: "ANALYST" })))?.error);
+    expect(out.slice(0, 10).every((e) => !e)).toBe(true);
+    expect(out.slice(10).every((e) => e?.includes("Trop d'invitations"))).toBe(true);
+    expect((await rows(tenantId)).length).toBe(10);
+  });
+  it("renvoyer est décompté dans les limites de l'espace et de la personne", async () => {
+    const { tenantId, actor: owner } = await makeTenant("quota-renvoi");
+    await inviteMember(owner, { email: `r-${uniq()}@test.local`, role: "ANALYST" });
+    const [inv] = await rows(tenantId);
+    await createSession(owner.id, { passwordVerified: true });
+    const out: (string | undefined)[] = [];
+    for (let i = 0; i < 4; i++) out.push((await resendInvitationAction(null, form({ invitationId: inv.id })))?.error);
+    expect(out[0]).toBeUndefined();
+    expect(out.filter((e) => e?.includes("Trop d'invitations")).length).toBeGreaterThanOrEqual(1);
+    const user = await allowAttempt("invite-user", rateKey("user", owner.id), 1000);
+    expect(user).toBe(true);
   });
 });
 

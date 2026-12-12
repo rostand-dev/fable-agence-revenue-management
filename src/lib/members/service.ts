@@ -22,9 +22,14 @@ import { userActor } from "@/lib/audit/types";
 import { sendEmail } from "@/lib/email/resend";
 import { memberChangedEmail } from "@/lib/email/templates/member-changed";
 import { memberInvitationEmail } from "@/lib/email/templates/member-invitation";
+import { cancelPendingDeletionTx } from "@/lib/services/account-deletion";
+import { isProtectedDemoAccount } from "@/lib/privacy/account-guard";
 import { generateToken, hashToken, looksLikeToken } from "@/lib/password-reset";
 import { canGrantRole, canManageMember, normalizeRole, ROLE_LABEL, ROLE_SUMMARY, type Role } from "@/lib/rbac";
 import { INVITE_ACCOUNT_EXISTS, invitationDaysFromEnv, LAST_OWNER, LEADERSHIP_ONLY, normalizeInviteEmail, roleRequiresMfa } from "./policy";
+
+export const DEMO_MEMBERS_REFUSAL = "Le compte de démonstration ne peut ni gérer l'équipe ni être modifié par ce biais : il est partagé et ses données sont fictives.";
+export const ACTOR_GONE = "Votre accès à cet espace a changé : reconnectez-vous.";
 
 /** Erreur métier : son message est montré tel quel à la personne. */
 export class MemberError extends Error {}
@@ -34,7 +39,8 @@ const first = (name: string) => name.trim().split(/\s+/)[0] ?? "";
 const frWhen = () => new Date().toLocaleString("fr-FR", { timeZone: "Europe/Paris", dateStyle: "long", timeStyle: "short" });
 export const invitationLink = (token: string) => `${appUrl()}/invitation/${token}`;
 
-export type Actor = { id: string; name: string; tenantId: string; role: Role };
+export type Actor = { id: string; name: string; tenantId: string; role: Role; email?: string };
+const demoActor = (a: Actor) => isProtectedDemoAccount(a.email ?? "");
 
 export type MemberRow = { id: string; name: string; email: string; role: Role; createdAt: Date; mfa: boolean };
 export type InvitationRow = { id: string; email: string; role: Role; createdAt: Date; expiresAt: Date; expired: boolean };
@@ -81,9 +87,11 @@ const pending = and(isNull(schema.tenantInvitations.acceptedAt), isNull(schema.t
  * (Dans le même espace, l'invitant voit déjà la personne dans la liste : le refus « déjà membre » ne révèle rien.)
  */
 export async function inviteMember(actor: Actor, input: { email: string; role: Role }): Promise<void> {
+  if (demoActor(actor)) throw new MemberError(DEMO_MEMBERS_REFUSAL);
   if (!canGrantRole(actor.role, input.role)) throw new MemberError(LEADERSHIP_ONLY);
   const email = normalizeInviteEmail(input.email);
   if (!email) throw new MemberError("Adresse e-mail invalide.");
+  if (isProtectedDemoAccount(email)) throw new MemberError(DEMO_MEMBERS_REFUSAL);
   const [member] = await db.select({ id: schema.users.id }).from(schema.users).where(and(eq(schema.users.tenantId, actor.tenantId), eq(schema.users.email, email)));
   if (member) throw new MemberError("Cette personne fait déjà partie de l'espace.");
   const { token, hash } = generateToken();
@@ -107,12 +115,14 @@ export async function inviteMember(actor: Actor, input: { email: string; role: R
 
 /** Renvoyer : un NOUVEAU jeton remplace l'ancien (l'ancien lien cesse de fonctionner) et la durée repart de zéro. */
 export async function resendInvitation(actor: Actor, invitationId: string): Promise<void> {
+  if (demoActor(actor)) throw new MemberError(DEMO_MEMBERS_REFUSAL);
   const { token, hash } = generateToken();
   const expiresAt = new Date(Date.now() + invitationDaysFromEnv() * 86_400_000);
   const row = await db.transaction(async (tx) => {
     const [inv] = await tx.select().from(schema.tenantInvitations).where(and(eq(schema.tenantInvitations.id, invitationId), eq(schema.tenantInvitations.tenantId, actor.tenantId), pending)).for("update");
     if (!inv) throw new MemberError("Cette invitation n'existe plus (acceptée ou révoquée).");
     if (!canGrantRole(actor.role, normalizeRole(inv.role))) throw new MemberError(LEADERSHIP_ONLY);
+    if (isProtectedDemoAccount(inv.email)) throw new MemberError(DEMO_MEMBERS_REFUSAL);
     await tx.update(schema.tenantInvitations).set({ tokenHash: hash, expiresAt }).where(eq(schema.tenantInvitations.id, inv.id));
     await recordAudit(tx, { tenantId: actor.tenantId, actor: userActor(actor.id), type: "member.invited", entity: "Invitation", entityId: inv.id, summary: `${actor.name} renvoie une invitation (rôle ${ROLE_LABEL[normalizeRole(inv.role)]}).`, payload: { invitationId: inv.id, role: inv.role, renvoi: true, expiresAt: expiresAt.toISOString() } });
     return inv;
@@ -121,31 +131,44 @@ export async function resendInvitation(actor: Actor, invitationId: string): Prom
 }
 
 export async function revokeInvitation(actor: Actor, invitationId: string): Promise<void> {
+  if (demoActor(actor)) throw new MemberError(DEMO_MEMBERS_REFUSAL);
   await db.transaction(async (tx) => {
     const [inv] = await tx.select().from(schema.tenantInvitations).where(and(eq(schema.tenantInvitations.id, invitationId), eq(schema.tenantInvitations.tenantId, actor.tenantId), pending)).for("update");
     if (!inv) throw new MemberError("Cette invitation n'existe plus (acceptée ou déjà révoquée).");
     if (!canGrantRole(actor.role, normalizeRole(inv.role))) throw new MemberError(LEADERSHIP_ONLY);
+    if (isProtectedDemoAccount(inv.email)) throw new MemberError(DEMO_MEMBERS_REFUSAL);
     await tx.update(schema.tenantInvitations).set({ revokedAt: new Date() }).where(eq(schema.tenantInvitations.id, inv.id));
     await recordAudit(tx, { tenantId: actor.tenantId, actor: userActor(actor.id), type: "member.invitation_revoked", entity: "Invitation", entityId: inv.id, summary: `${actor.name} révoque une invitation (rôle ${ROLE_LABEL[normalizeRole(inv.role)]}).`, payload: { invitationId: inv.id, role: inv.role } });
   });
 }
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
-/** Verrouille les propriétaires de l'espace (et la ligne visée) et les renvoie : à appeler avant tout contrôle du « dernier propriétaire ». */
-async function lockTeam(tx: Tx, tenantId: string, userId: string) {
+/**
+ * Verrouille les propriétaires de l'espace, la ligne de l'ACTEUR et la ligne visée, et les renvoie : à appeler avant tout contrôle du « dernier propriétaire ».
+ * Le rôle de l'acteur est RELU ici sous verrou (celui de la session peut dater : rétrogradé ou retiré entre-temps) ; un acteur disparu ou passé dans un autre espace est refusé.
+ * Le compte de démonstration ne fait aucun de ces gestes et n'en est jamais la cible.
+ */
+async function lockTeam(tx: Tx, actor: Actor, userId: string) {
+  const tenantId = actor.tenantId;
   const owners = await tx.select({ id: schema.users.id }).from(schema.users).where(and(eq(schema.users.tenantId, tenantId), eq(schema.users.role, "OWNER"))).for("update");
+  const [actorRow] = await tx.select().from(schema.users).where(eq(schema.users.id, actor.id)).for("update");
+  if (!actorRow || actorRow.tenantId !== tenantId) throw new MemberError(ACTOR_GONE);
   const [target] = await tx.select().from(schema.users).where(and(eq(schema.users.id, userId), eq(schema.users.tenantId, tenantId))).for("update");
   if (!target) throw new MemberError("Ce membre n'existe plus dans l'espace.");
-  return { owners, target, targetRole: normalizeRole(target.role) };
+  if (isProtectedDemoAccount(actorRow.email) || isProtectedDemoAccount(target.email)) throw new MemberError(DEMO_MEMBERS_REFUSAL);
+  return { owners, target, targetRole: normalizeRole(target.role), actorRole: normalizeRole(actorRow.role) };
 }
 
 export async function changeMemberRole(actor: Actor, userId: string, role: Role): Promise<void> {
+  if (demoActor(actor)) throw new MemberError(DEMO_MEMBERS_REFUSAL);
   const out = await db.transaction(async (tx) => {
-    const { owners, target, targetRole } = await lockTeam(tx, actor.tenantId, userId);
+    const { owners, target, targetRole, actorRole } = await lockTeam(tx, actor, userId);
     if (targetRole === role) throw new MemberError("Ce membre a déjà ce rôle.");
-    if (!canManageMember(actor.role, targetRole) || !canGrantRole(actor.role, role)) throw new MemberError(LEADERSHIP_ONLY);
+    if (!canManageMember(actorRole, targetRole) || !canGrantRole(actorRole, role)) throw new MemberError(LEADERSHIP_ONLY);
     if (targetRole === "OWNER" && role !== "OWNER" && owners.filter((o) => o.id !== target.id).length === 0) throw new MemberError(LAST_OWNER);
     await tx.update(schema.users).set({ role }).where(eq(schema.users.id, target.id));
+    // un ancien propriétaire ne peut plus faire supprimer l'espace : sa demande en attente est annulée
+    if (targetRole === "OWNER" && role !== "OWNER") await cancelPendingDeletionTx(tx, target.id, "Suppression du compte annulée : le demandeur n'est plus propriétaire de l'espace.");
     await recordAudit(tx, { tenantId: actor.tenantId, actor: userActor(actor.id), type: "member.role_changed", entity: "User", entityId: target.id, summary: `${actor.name} change le rôle de ${target.name} : ${ROLE_LABEL[targetRole]} → ${ROLE_LABEL[role]}.`, payload: { userId: target.id, from: targetRole, to: role } });
     return { target, from: targetRole };
   });
@@ -153,16 +176,18 @@ export async function changeMemberRole(actor: Actor, userId: string, role: Role)
 }
 
 export async function removeMember(actor: Actor, userId: string): Promise<void> {
+  if (demoActor(actor)) throw new MemberError(DEMO_MEMBERS_REFUSAL);
   if (userId === actor.id) throw new MemberError("Vous ne pouvez pas vous retirer vous-même. Un autre propriétaire ou administrateur doit le faire.");
   const out = await db.transaction(async (tx) => {
-    const { owners, target, targetRole } = await lockTeam(tx, actor.tenantId, userId);
-    if (!canManageMember(actor.role, targetRole)) throw new MemberError(LEADERSHIP_ONLY);
+    const { owners, target, targetRole, actorRole } = await lockTeam(tx, actor, userId);
+    if (!canManageMember(actorRole, targetRole)) throw new MemberError(LEADERSHIP_ONLY);
     if (targetRole === "OWNER" && owners.filter((o) => o.id !== target.id).length === 0) throw new MemberError(LAST_OWNER);
     // sessions et jetons « Rester connecté » d'abord (la cascade du compte les emporterait aussi : la suppression explicite rend l'intention lisible et testable)
     await tx.delete(schema.sessions).where(eq(schema.sessions.userId, target.id));
     await tx.delete(schema.rememberTokens).where(eq(schema.rememberTokens.userId, target.id));
     // les invitations qu'il avait envoyées, encore en attente, ne valent plus : la personne qui les a lancées n'est plus là pour en répondre
     await tx.update(schema.tenantInvitations).set({ revokedAt: new Date() }).where(and(eq(schema.tenantInvitations.invitedBy, target.id), pending));
+    await cancelPendingDeletionTx(tx, target.id, "Suppression du compte annulée : le demandeur a été retiré de l'espace.");
     await tx.delete(schema.users).where(eq(schema.users.id, target.id));
     await recordAudit(tx, { tenantId: actor.tenantId, actor: userActor(actor.id), type: "member.removed", entity: "User", entityId: target.id, summary: `${actor.name} retire ${target.name} (${ROLE_LABEL[targetRole]}) de l'espace ; son compte est supprimé.`, payload: { userId: target.id, role: targetRole } });
     return target;
@@ -189,7 +214,7 @@ export async function invitationForToken(token: string): Promise<InvitationView 
 export type AcceptInput = { name: string; passwordHash: string | null; google?: { sub: string; email: string } };
 export type AcceptResult =
   | { kind: "joined"; user: { id: string; name: string; email: string; tenantId: string } }
-  | { kind: "invalid" | "account-exists" | "email-mismatch" };
+  | { kind: "invalid" | "account-exists" | "email-mismatch" | "google-linked" };
 
 const isUniqueViolation = (e: unknown): boolean => { const c = (e as { code?: string; cause?: { code?: string } } | null); return c?.code === "23505" || c?.cause?.code === "23505"; };
 
@@ -211,6 +236,7 @@ export async function acceptInvitation(token: string, input: AcceptInput): Promi
       if (input.google && input.google.email !== inv.email) return { kind: "email-mismatch" };
       const [taken] = await tx.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.email, inv.email));
       if (taken) return { kind: "account-exists" };
+      if (input.google && (await tx.select({ id: schema.userIdentities.id }).from(schema.userIdentities).where(and(eq(schema.userIdentities.provider, "google"), eq(schema.userIdentities.subject, input.google.sub)))).length) return { kind: "google-linked" };
       const used = await tx.update(schema.tenantInvitations).set({ acceptedAt: new Date() }).where(and(eq(schema.tenantInvitations.id, inv.id), pending, gt(schema.tenantInvitations.expiresAt, sql`now()`))).returning({ id: schema.tenantInvitations.id });
       if (used.length !== 1) return { kind: "invalid" };
       await tx.insert(schema.users).values({ id: userId, tenantId: inv.tenantId, email: inv.email, name: input.name, passwordHash: input.passwordHash, role });
@@ -220,7 +246,10 @@ export async function acceptInvitation(token: string, input: AcceptInput): Promi
     });
   } catch (e) {
     // adresse inscrite entre le contrôle et l'insertion, ou identité Google déjà liée à un autre compte : la transaction est annulée, l'invitation reste utilisable
-    if (isUniqueViolation(e)) return { kind: "account-exists" };
+    if (isUniqueViolation(e)) {
+      if (input.google && (await db.select({ id: schema.userIdentities.id }).from(schema.userIdentities).where(and(eq(schema.userIdentities.provider, "google"), eq(schema.userIdentities.subject, input.google.sub)))).length) return { kind: "google-linked" };
+      return { kind: "account-exists" };
+    }
     throw e;
   }
 }

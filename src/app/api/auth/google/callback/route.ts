@@ -105,6 +105,8 @@ async function finishInvitation(token: string, claims: GoogleClaims): Promise<ne
   const name = claims.name.length >= 2 ? claims.name.slice(0, 120) : claims.email.split("@")[0].padEnd(2, "_");
   const r = await acceptInvitation(token, { name, passwordHash: null, google: { sub: claims.sub, email: claims.email } });
   if (r.kind === "email-mismatch") redirect(back("autre-adresse"));
+  // ce compte Google est déjà lié à un autre compte : rien n'est créé ni lié, message dédié
+  if (r.kind === "google-linked") redirect(back("deja-lie"));
   if (r.kind !== "joined") redirect(back());
   await createSession(r.user.id, { idpVerified: true });
   redirect("/");

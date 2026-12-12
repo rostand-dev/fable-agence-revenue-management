@@ -2,7 +2,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { demoReadonly } from "@/lib/demo-mode";
 import { ensureMigrated } from "@/db";
-import { getUser } from "@/lib/auth";
+import { getUser, getUserForSecurity } from "@/lib/auth";
 import { clientIp, rateKey } from "@/lib/password-reset";
 import { allowAttempt } from "@/lib/rate-limit";
 import { safeNext } from "@/lib/remember-policy";
@@ -31,7 +31,8 @@ export const GET = withRequestLog(async function GET(req: Request) {
   const cfg = googleEnabledFor(requestOrigin(await headers()));
   if (!cfg) redirect(failTo("indisponible"));
   if (!(await allowAttempt("oidc-start-ip", rateKey("ip", clientIp(await headers())), OIDC_START_PER_HOUR_IP))) redirect(failTo("trop-de-tentatives"));
-  const user = await getUser();
+  // confirmation d'identité : un membre que MFA_REQUIRED_ROLES bloque (aucun second facteur encore) doit pouvoir confirmer avec Google, comme le fait le retour (callback) : même lecture, `getUserForSecurity`
+  const user = mode === "reauth" ? await getUserForSecurity() : await getUser();
   const identity = mode === "reauth" && user ? await googleIdentityOf(user.id) : null;
   if (mode === "reauth" && (!user || !identity)) redirect("/connexion");
   if (mode !== "reauth" && user) redirect(mode === "invitation" ? "/" : next);

@@ -34,6 +34,8 @@ export function normalizeInviteEmail(raw: string): string | null {
 /** Invitations (envoi, renvoi) par heure : par espace, puis par adresse invitée. */
 export const INVITES_PER_HOUR_TENANT = 20;
 export const INVITES_PER_HOUR_EMAIL = 3;
+/** Par personne qui invite (envois ET renvois), en plus de la limite par espace : un seul compte ne peut pas épuiser le quota de tout l'espace. */
+export const INVITES_PER_HOUR_USER = 10;
 /** Essais d'acceptation par heure et par adresse IP. */
 export const ACCEPT_PER_HOUR_IP = 20;
 

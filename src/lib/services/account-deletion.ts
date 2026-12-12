@@ -22,6 +22,7 @@ import { sendEmail } from "@/lib/email/resend";
 import { accountDeletionCancelledEmail, accountDeletionRequestedEmail, accountPurgedEmail } from "@/lib/email/templates/account-deletion";
 import { generateToken, hashToken, looksLikeToken } from "@/lib/password-reset";
 import { ACCOUNT_DELETION_GRACE_DAYS, accountPurgeAt } from "@/lib/privacy/retention";
+import { normalizeRole } from "@/lib/rbac";
 
 export const DELETION_CONFIRM_WORD = "SUPPRIMER";
 /** Texte posé à la place du nom et de l'adresse dans le journal : constante de la fonction SQL (migration 0048), jamais passée en paramètre. */
@@ -82,6 +83,16 @@ async function cancel(where: ReturnType<typeof and>, via: "LOGIN" | "LINK"): Pro
   return out;
 }
 
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+/** Annule (dans la transaction de l'appelant) la demande en attente d'un utilisateur qui quitte le rôle de propriétaire ou est retiré : sa demande ne doit pas survivre à son droit de la faire. */
+export async function cancelPendingDeletionTx(tx: Tx, userId: string, summary: string): Promise<boolean> {
+  const rows = await tx.update(schema.accountDeletions).set({ cancelledAt: new Date(), cancelledVia: "SYSTEM", cancelTokenHash: null })
+    .where(and(eq(schema.accountDeletions.userId, userId), isNull(schema.accountDeletions.cancelledAt), isNull(schema.accountDeletions.purgedAt))).returning();
+  if (!rows.length) return false;
+  await recordAudit(tx, { tenantId: rows[0].tenantId, actor: "system", type: "account.deletion_cancelled", entity: "User", entityId: userId, summary, payload: { via: "SYSTEM" } });
+  return true;
+}
+
 /** Reconnexion pendant le délai de grâce : annule la demande. Renvoie vrai si une demande a été annulée. */
 export async function cancelDeletionOnLogin(userId: string): Promise<boolean> {
   return !!(await cancel(eq(schema.accountDeletions.userId, userId), "LOGIN"));
@@ -133,6 +144,13 @@ export async function purgeAccount(deletionId: string, now = new Date()): Promis
     if (d.purgedAt) return { purged: false, reason: "déjà purgée" };
     if (+d.purgeAt > +now) return { purged: false, reason: "délai de grâce en cours" };
     const [user] = await tx.select().from(schema.users).where(eq(schema.users.id, d.userId));
+    // la purge vaut pour l'espace ENTIER : elle n'a lieu que si le demandeur existe encore, appartient toujours à cet espace et en est toujours propriétaire (rétrogradé, retiré ou déplacé depuis : demande abandonnée)
+    if (!user || user.tenantId !== d.tenantId || normalizeRole(user.role) !== "OWNER") {
+      await tx.update(schema.accountDeletions).set({ cancelledAt: now, cancelledVia: "SYSTEM", cancelTokenHash: null }).where(eq(schema.accountDeletions.id, d.id));
+      const [t] = await tx.select({ id: schema.tenants.id }).from(schema.tenants).where(eq(schema.tenants.id, d.tenantId));
+      if (t) await recordAudit(tx, { tenantId: d.tenantId, actor: "system", type: "account.deletion_cancelled", entity: "User", entityId: d.userId, summary: "Suppression du compte abandonnée : le demandeur n'est plus propriétaire de l'espace.", payload: { via: "SYSTEM" } });
+      return { purged: false, reason: "demandeur absent ou plus propriétaire : demande abandonnée" };
+    }
     const [tenant] = await tx.select().from(schema.tenants).where(eq(schema.tenants.id, d.tenantId));
     const owners = await tx.select({ name: schema.owners.name, email: schema.owners.email }).from(schema.owners).where(eq(schema.owners.tenantId, d.tenantId));
     const members = await tx.select({ name: schema.users.name, email: schema.users.email }).from(schema.users).where(eq(schema.users.tenantId, d.tenantId));
