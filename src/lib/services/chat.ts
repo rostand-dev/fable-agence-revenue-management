@@ -11,14 +11,18 @@ import { fmtPeriod } from "../dates";
 import { signedEuro } from "../format";
 import type { Candidate } from "../engine/types";
 import { buildAgentSections, packText, type PackSection } from "../agents/context-pack";
+import { roleDomains } from "../agents/scope";
 import type { Role } from "../rbac";
 
 const { chatMessages, opportunities, agentRuns, tenants, properties } = schema;
 
-function deterministicAnswer(agentId: AgentId, q: string, o: typeof opportunities.$inferSelect | null, sections: PackSection[] = []): string {
+const RESERVED_TO_TEAM = "Les contrôles internes de l'auditeur et les écarts simulés sont réservés à l'équipe qui gère vos logements. Je peux vous expliquer la recommandation et les preuves du dossier.";
+export function deterministicAnswer(agentId: AgentId, q: string, o: typeof opportunities.$inferSelect | null, sections: PackSection[] = [], role: Role = "OWNER"): string {
   const a = AGENT_BY_ID[agentId], t = q.toLowerCase();
   if (o) {
     const cands = o.candidates as Candidate[], sel = cands[o.selected];
+    // contrôles internes (avis de l'auditeur) : réservés aux rôles qui voient le domaine « controle » (audit SEC-006)
+    if (!roleDomains(role).includes("controle") && /inaction|rien|attendre|risque|plancher|audit|veto/.test(t)) return RESERVED_TO_TEAM;
     if (/inaction|rien|attendre/.test(t)) {
       const na = cands.find((c) => c.type === "NO_ACTION");
       if (!na) return "L'inaction n'a pas été instruite sur ce dossier.";
@@ -48,6 +52,17 @@ export type ChatContext = {
 };
 export type ChatAnswer = { id: string; content: string; mode: "LLM" | "DETERMINISTIC"; createdAt: Date };
 
+/**
+ * Ligne d'une option dans le contexte du modèle. Le rôle lecture seule du propriétaire (OWNER_VIEWER) ne voit ni les contrôles internes (verdict et règles de l'auditeur) ni les écarts
+ * de contribution simulés : ces faits relèvent des domaines « controle » et « tarif », que `roleDomains` lui retire. Sans ce filtre, le dossier ouvert contournait le cloisonnement (audit SEC-006).
+ */
+export function optionLine(c: Candidate, selected: boolean, role: Role): string {
+  const head = `- ${selected ? "[retenue] " : ""}${c.label}`;
+  const domains = roleDomains(role);
+  if (!domains.includes("controle") || !domains.includes("tarif")) return head;
+  return `${head} — écart de contribution simulé ${signedEuro(c.expectedDeltaCents)} — audit ${c.audit.verdict}${c.audit.rules.filter((r) => r.outcome !== "PASS").map((r) => " · " + r.detail).join("")}`;
+}
+
 /** Prépare un échange : enregistre la question, rassemble le contexte et la réponse de repli. Rien n'est envoyé au fournisseur. */
 export async function prepareChat(tenantId: string, agentIdRaw: string, opportunityId: string | null, question: string, role: Role = "OWNER_VIEWER"): Promise<ChatContext> {
   const agentId = (AGENT_BY_ID[agentIdRaw as AgentId] ? agentIdRaw : "direction") as AgentId;
@@ -58,7 +73,7 @@ export async function prepareChat(tenantId: string, agentIdRaw: string, opportun
   await db.insert(chatMessages).values({ id: newId("msg"), tenantId, agentId, opportunityId: o ? opportunityId : null, role: "user", content: question });
   // faits de l'espace limités au périmètre de l'agent et aux droits de l'utilisateur (Lina voit tout, un spécialiste son domaine)
   const sections = await buildAgentSections(tenantId, agentId, role, o ? ["portefeuille"] : undefined);
-  const fallback = deterministicAnswer(agentId, question, o, sections);
+  const fallback = deterministicAnswer(agentId, question, o, sections, role);
   // routeur : modèle économique qualifié d'une clé du propriétaire, ou son choix manuel (Anthropic en flux, les autres fournisseurs d'un seul bloc) ; plafond mensuel atteint = mode règles
   const routing = await resolveRouting(tenantId, agentId, { task: "chat" });
   const first = routing.targets[0];
@@ -71,7 +86,7 @@ export async function prepareChat(tenantId: string, agentIdRaw: string, opportun
     if (o) {
       const [p] = await db.select().from(properties).where(eq(properties.id, o.propertyId));
       context += `\n\nDossier ${o.code} — ${p?.name} — ${o.title}\nPériode : ${fmtPeriod(o.stayFrom, o.stayTo)}\nSignal : ${o.signals.signalText}\nDiagnostic : ${o.diagnosis.primaryLabel} (confiance ${o.diagnosis.confidence})\nPreuves : ${(o.diagnosis.evidence as any[]).map((e) => `${e.label} : ${e.value}`).join(" | ")}\nOptions :\n` +
-        (o.candidates as Candidate[]).map((c, i) => `- ${i === o.selected ? "[retenue] " : ""}${c.label} — écart de contribution simulé ${signedEuro(c.expectedDeltaCents)} — audit ${c.audit.verdict}${c.audit.rules.filter((r) => r.outcome !== "PASS").map((r) => " · " + r.detail).join("")}`).join("\n");
+        (o.candidates as Candidate[]).map((c, i) => optionLine(c, i === o.selected, role)).join("\n");
     } else {
       const runs = await db.select().from(agentRuns).where(and(eq(agentRuns.tenantId, tenantId), eq(agentRuns.agentId, agentId))).orderBy(desc(agentRuns.createdAt)).limit(6);
       context += "\n\nTon activité récente :\n" + runs.map((r) => "- " + r.summary).join("\n");

@@ -3,9 +3,20 @@ import { streamLlm } from "@/lib/agents/llm";
 import { sameOrigin } from "@/lib/api/v1";
 import { CHAT_MAX_TOKENS, completeOther, finishChat, prepareChat } from "@/lib/services/chat";
 import { withRequestLog } from "@/lib/observability/request-log";
+import { countAttempts, recordAttempt } from "@/lib/rate-limit";
+import { rateKey } from "@/lib/password-reset";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
+
+/**
+ * Questions au chat des agents par heure : CHAT_MAX_PER_USER_HOUR par personne (60 par défaut, de 1 à 10 000 ; valeur invalide : 60), et 5 fois plus par espace.
+ * Lue à chaque requête. La CI de bout en bout la relève : tous ses tests partagent le compte de démonstration.
+ */
+const chatLimits = (raw: string | undefined = process.env.CHAT_MAX_PER_USER_HOUR) => {
+  const n = Number(raw), perUser = raw?.trim() && Number.isInteger(n) && n >= 1 && n <= 10_000 ? n : 60;
+  return { perUser, perTenant: perUser * 5 };
+};
 
 /**
  * Échange avec un agent, en flux : une ligne JSON par événement.
@@ -18,6 +29,13 @@ export const POST = withRequestLog(async function POST(req: Request) {
   const user = await getUser();
   if (!user) return Response.json({ error: "Session expirée : reconnectez-vous." }, { status: 401 });
   if (!sameOrigin(req)) return Response.json({ error: "Requête refusée." }, { status: 403 });
+  // limitation de fréquence (audit SEC-008) : chaque question coûte un appel au modèle (clé du propriétaire) et une ligne en base. Par personne et par espace, par heure.
+  const limits = chatLimits(), userKey = rateKey("user", user.id), tenantKey = rateKey("tenant", user.tenantId);
+  if ((await countAttempts("chat-user", userKey)) >= limits.perUser || (await countAttempts("chat-tenant", tenantKey)) >= limits.perTenant) {
+    return Response.json({ error: "Trop de questions en peu de temps. Réessayez dans une heure." }, { status: 429, headers: { "Retry-After": "3600" } });
+  }
+  // seule une question acceptée use le quota : insister sur un refus ne prolonge pas le blocage
+  await recordAttempt("chat-user", userKey); await recordAttempt("chat-tenant", tenantKey);
   let body: any;
   try { body = await req.json(); } catch { return Response.json({ error: "Requête illisible." }, { status: 400 }); }
   const question = String(body?.question ?? "").trim().slice(0, 600);
