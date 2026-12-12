@@ -19,6 +19,8 @@ services:
       - ACTIVATION_SHADOW_MIN_DAYS=${ACTIVATION_SHADOW_MIN_DAYS:-14}
       # Masquage des données personnelles (e-mails, téléphones, IBAN, cartes, secrets) dans les journaux du serveur (US-034) : on par défaut ; off = débogage local seulement, jamais en production ni en staging.
       - LOG_PII_MASKING=${LOG_PII_MASKING:-on}
+      # Facultatif : nombre de proxys de confiance devant l'application (1 = Traefik seul ; 2 = CDN puis Traefik ; de 1 à 5, sinon 1) : sert à lire l'adresse IP du visiteur dans X-Forwarded-For. Voir .env.example.
+      - TRUSTED_PROXY_HOPS=${TRUSTED_PROXY_HOPS:-1}
       # Facultatif : niveau minimal des journaux JSON du serveur (US-120) : debug, info, warn ou error (défaut info ; valeur vide ou inconnue = info). Voir docs/observabilite.md.
       - LOG_LEVEL=${LOG_LEVEL:-info}
       # Adresse publique des webhooks SuperHote (https) ; vide = APP_URL. Voir .env.example.

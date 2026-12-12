@@ -33,7 +33,7 @@ const authenticator = () => new FakeAuthenticator({ rpId: RP, origin: ORIGIN });
 
 async function account(label: string, o: { password?: boolean } = {}) {
   const t = await makeTenant(label);
-  if (o.password !== false) await db.update(schema.users).set({ passwordHash: hashPassword(PASSWORD) }).where(eq(schema.users.id, t.userId));
+  if (o.password !== false) await db.update(schema.users).set({ passwordHash: await hashPassword(PASSWORD) }).where(eq(schema.users.id, t.userId));
   return { id: t.userId, name: `Utilisateur ${label}`, email: `${t.userId}@test.local`, tenantId: t.tenantId };
 }
 type U = Awaited<ReturnType<typeof account>>;

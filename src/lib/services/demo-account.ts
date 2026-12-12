@@ -40,7 +40,7 @@ export async function ensureDemoAccount(env: DemoAccountEnv = process.env): Prom
   const created = await db.transaction(async (tx) => {
     await tx.insert(schema.tenants).values({ id: tenantId, name: d.name });
     // l'e-mail est unique : un démarrage concurrent qui insérerait en même temps ne provoque pas d'erreur
-    const rows = await tx.insert(schema.users).values({ id: userId, tenantId, email: d.email, name: d.name, passwordHash: hashPassword(d.password) })
+    const rows = await tx.insert(schema.users).values({ id: userId, tenantId, email: d.email, name: d.name, passwordHash: await hashPassword(d.password) })
       .onConflictDoNothing({ target: schema.users.email }).returning({ id: schema.users.id });
     if (rows.length !== 1) throw new AlreadyThere(); // annule aussi la création du tenant
     return true;

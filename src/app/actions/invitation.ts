@@ -29,7 +29,7 @@ export async function acceptInvitationAction(_: InvitationState, fd: FormData): 
   const problem = passwordProblem(password, invite.email);
   if (problem) return { error: problem, field: "password", values: { name: name.data } };
   if (await isPwned(password)) return { error: "Ce mot de passe figure dans des fuites de données connues. Choisissez-en un autre.", field: "password", values: { name: name.data } };
-  const r = await acceptInvitation(token, { name: name.data, passwordHash: hashPassword(password) });
+  const r = await acceptInvitation(token, { name: name.data, passwordHash: await hashPassword(password) });
   if (r.kind === "account-exists") return { accountExists: true };
   if (r.kind !== "joined") return { error: BAD_INVITATION_LINK, invalidLink: true };
   await createSession(r.user.id, { passwordVerified: true });

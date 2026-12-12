@@ -83,7 +83,7 @@ describe("activation", () => {
   });
   it("l'action d'activation exige le mot de passe, même sur une session ouverte par mot de passe ; le code n'est pas consommé", async () => {
     const u = await account("mdp");
-    await db.update(schema.users).set({ passwordHash: hashPassword("le-bon-mot-de-passe-12") }).where(eq(schema.users.id, u.id));
+    await db.update(schema.users).set({ passwordHash: await hashPassword("le-bon-mot-de-passe-12") }).where(eq(schema.users.id, u.id));
     await createSession(u.id, { passwordVerified: true });
     const r = await startEnrollment(u.id);
     if ("alreadyEnabled" in r) throw new Error("inattendu");

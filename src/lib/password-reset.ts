@@ -60,9 +60,21 @@ export async function padTo(startedAt: number, minMs: number): Promise<void> {
   if (left > 0) await new Promise((r) => setTimeout(r, left));
 }
 
-/** IP du client : dernier saut ajouté par le proxy (Coolify/Traefik), plus difficile à falsifier que le premier. */
-export function clientIp(h: { get(name: string): string | null }): string {
+/**
+ * IP du client : entrée X-Forwarded-For ajoutée par TON dernier proxy de confiance (TRUSTED_PROXY_HOPS sauts : 1 = Traefik seul, 2 = CDN puis Traefik), plus difficile à falsifier
+ * que les entrées de gauche, que le client écrit lui-même. Sans en-tête : "inconnue" (voir ipKnown).
+ */
+export function clientIp(h: { get(name: string): string | null }, hops: number = trustedProxyHops()): string {
   const xff = h.get("x-forwarded-for");
-  if (xff) { const parts = xff.split(",").map((s) => s.trim()).filter(Boolean); if (parts.length) return parts[parts.length - 1]; }
-  return h.get("x-real-ip")?.trim() || "inconnue";
+  if (xff) {
+    const parts = xff.split(",").map((s) => s.trim()).filter(Boolean);
+    if (parts.length) return parts[Math.max(0, parts.length - hops)];
+  }
+  return h.get("x-real-ip")?.trim() || UNKNOWN_IP;
+}
+export const UNKNOWN_IP = "inconnue";
+/** Nombre de proxys de confiance devant l'application (TRUSTED_PROXY_HOPS, défaut 1, entier 1 à 5). */
+export function trustedProxyHops(env: Record<string, string | undefined> = process.env): number {
+  const n = Number(env.TRUSTED_PROXY_HOPS);
+  return Number.isInteger(n) && n >= 1 && n <= 5 ? n : 1;
 }

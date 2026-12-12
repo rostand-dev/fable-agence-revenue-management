@@ -68,7 +68,7 @@ export async function confirmPasswordIfNeeded(u: CurrentUser, fd: FormData, what
   if ((needPassword && !pw) || (needMfa && !code.trim())) return { error: needPassword ? `Pour ${what}, confirmez votre mot de passe` + (needMfa ? " et saisissez votre code de vérification." : ".") : `Pour ${what}, saisissez votre code de vérification.`, ...flags };
   if (needPassword) {
     if (!(await allowAttempt("reauth-user", rateKey("user", u.id), 10))) return { error: "Trop de tentatives. Réessayez dans une heure.", ...flags };
-    if (!row?.hash || !verifyPassword(pw, row.hash)) return { error: "Mot de passe incorrect.", ...flags };
+    if (!row?.hash || !(await verifyPassword(pw, row.hash))) return { error: "Mot de passe incorrect.", ...flags };
     await db.update(schema.sessions).set({ passwordVerifiedAt: new Date() }).where(eq(schema.sessions.id, u.sessionId));
   }
   if (needMfa) {
@@ -91,7 +91,7 @@ export async function verifyPasswordNow(u: CurrentUser, password: string, what: 
   if (row && !row.hash) return (await passwordlessConfirmed(u)) ? null : { error: GOOGLE_REAUTH(what), field: "google" };
   if (!password) return { error: `Pour ${what}, saisissez votre mot de passe.`, field: "password" };
   if (!(await allowAttempt("reauth-user", rateKey("user", u.id), 10))) return { error: "Trop de tentatives. Réessayez dans une heure.", field: "password" };
-  if (!row?.hash || !verifyPassword(password, row.hash)) return { error: "Mot de passe incorrect.", field: "password" };
+  if (!row?.hash || !(await verifyPassword(password, row.hash))) return { error: "Mot de passe incorrect.", field: "password" };
   await db.update(schema.sessions).set({ passwordVerifiedAt: new Date() }).where(eq(schema.sessions.id, u.sessionId));
   return null;
 }

@@ -4,14 +4,15 @@ import { redirect } from "next/navigation";
 import { and, eq, gt, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, ensureMigrated, newId, schema } from "@/db";
-import { completeMfaLogin, createSession, destroySession, getPendingMfaUser, getUserForSecurity, hashPassword, verifyPassword } from "@/lib/auth";
+import { completeMfaLogin, createSession, destroySession, getPendingMfaUser, getUserForSecurity, hashPassword, verifyPassword, verifyPasswordDummy } from "@/lib/auth";
+import { log } from "@/lib/observability/logger";
 import { isProtectedDemoAccount } from "@/lib/privacy/account-guard";
 import { allowSecondFactorAttempt, checkSecondFactor, hasMfa, TOO_MANY_MFA } from "@/lib/mfa/service";
 import { forgetAllDevices, forgetThisDevice, issueRememberToken } from "@/lib/remember";
 import { recordAudit } from "@/lib/audit/log";
 import { userActor } from "@/lib/audit/types";
-import { clientIp, generateToken, hashToken, isPwned, looksLikeToken, padTo, passwordProblem, rateKey, resetLink, resetMinutesFromEnv } from "@/lib/password-reset";
-import { allowAttempt, purgeOldAttempts } from "@/lib/rate-limit";
+import { clientIp, UNKNOWN_IP, generateToken, hashToken, isPwned, looksLikeToken, padTo, passwordProblem, rateKey, resetLink, resetMinutesFromEnv } from "@/lib/password-reset";
+import { allowAttempt, countAttempts, forgetAttempts, purgeOldAttempts, recordAttempt } from "@/lib/rate-limit";
 import { emailConfigured, sendEmail } from "@/lib/email/resend";
 import { SIGNUP_CONFIRM_MINUTES, signupConfirmationEnabled } from "@/lib/signup";
 import { confirmSignupEmail } from "@/lib/email/templates/confirm-signup";
@@ -40,7 +41,7 @@ export async function signupAction(_: AuthState, fd: FormData): Promise<AuthStat
     const tenantId = newId("tn"), userId = newId("usr");
     await db.transaction(async (tx) => {
       await tx.insert(schema.tenants).values({ id: tenantId, name: p.data.name });
-      await tx.insert(schema.users).values({ id: userId, tenantId, email: p.data.email, name: p.data.name, passwordHash: hashPassword(p.data.password) });
+      await tx.insert(schema.users).values({ id: userId, tenantId, email: p.data.email, name: p.data.name, passwordHash: await hashPassword(p.data.password) });
       await recordAudit(tx, { tenantId, actor: userActor(userId), type: "account.created", entity: "Tenant", entityId: tenantId, summary: `${p.data.name} crée son espace.`, payload: { confirmation: "none" } });
     });
     await createSession(userId, { passwordVerified: true });
@@ -64,7 +65,7 @@ export async function signupAction(_: AuthState, fd: FormData): Promise<AuthStat
       const { token, hash } = generateToken();
       await db.transaction(async (tx) => {
         await tx.delete(schema.signupConfirmations).where(and(eq(schema.signupConfirmations.email, p.data.email), isNull(schema.signupConfirmations.usedAt)));
-        await tx.insert(schema.signupConfirmations).values({ id: newId("sgc"), email: p.data.email, name: p.data.name, passwordHash: hashPassword(p.data.password), tokenHash: hash, expiresAt: new Date(Date.now() + SIGNUP_CONFIRM_MINUTES * 60_000) });
+        await tx.insert(schema.signupConfirmations).values({ id: newId("sgc"), email: p.data.email, name: p.data.name, passwordHash: await hashPassword(p.data.password), tokenHash: hash, expiresAt: new Date(Date.now() + SIGNUP_CONFIRM_MINUTES * 60_000) });
       });
       const link = `${appUrl()}/confirmation/${token}`;
       void sendEmail({ to: p.data.email, ...confirmSignupEmail({ link, minutes: SIGNUP_CONFIRM_MINUTES, appUrl: appUrl(), name: p.data.name.split(" ")[0] }), idempotencyKey: `signup-${hash.slice(0, 32)}` });
@@ -103,12 +104,37 @@ export async function confirmSignupAction(_: ConfirmState, fd: FormData): Promis
 }
 const BAD_SIGNUP_LINK = "Ce lien n'est plus valable : il a expiré, a déjà été utilisé ou est incorrect. Recommencez votre inscription.";
 
+/**
+ * Tentatives de connexion par mot de passe, par quart d'heure : 10 par couple (adresse e-mail, IP), 30 par adresse e-mail quelle que soit l'IP, 100 par IP connue.
+ * Le couple protège un compte contre des essais répétés sans permettre à un tiers de le verrouiller depuis une autre adresse ; le plafond par e-mail arrête une attaque répartie ;
+ * le plafond par IP freine le balayage de comptes (la valeur est haute : une agence partage souvent une IP). IP inconnue (pas d'en-tête de proxy) : pas de plafond par IP.
+ */
+const LOGIN_MAX_PER_PAIR = 10, LOGIN_MAX_PER_EMAIL = 30, LOGIN_MAX_PER_IP = 100, LOGIN_WINDOW_MS = 15 * 60_000;
+const LOGIN_MAX_EMAIL_LENGTH = 254, LOGIN_MAX_PASSWORD_LENGTH = 1024;
 export async function loginAction(_: AuthState, fd: FormData): Promise<AuthState> {
   await ensureMigrated();
   const email = String(fd.get("email") ?? "").trim().toLowerCase(), password = String(fd.get("password") ?? "");
+  const BAD = { error: "Adresse ou mot de passe incorrect.", values: { email: email.slice(0, LOGIN_MAX_EMAIL_LENGTH) } };
+  // entrées démesurées : refusées avant tout calcul (un corps de 1 Mo ne doit pas coûter un scrypt ni une clé de compteur)
+  if (email.length > LOGIN_MAX_EMAIL_LENGTH || password.length > LOGIN_MAX_PASSWORD_LENGTH) return BAD;
+  // limitation AVANT tout calcul coûteux (audit SEC-001). Seuls les ÉCHECS comptent. La tentative est enregistrée AVANT le calcul puis retirée en cas de succès :
+  // une rafale de requêtes parallèles ne passe donc pas toutes le contrôle avant que la première ne soit comptée.
+  const ip = clientIp(await headers()), ipKnown = ip !== UNKNOWN_IP, ipKey = rateKey("ip", ip), mailKey = rateKey("email", email), pairKey = rateKey("email-ip", `${email}|${ip}`);
+  const pairId = await recordAttempt("login-pair", pairKey), mailId = await recordAttempt("login-email", mailKey), ipId = ipKnown ? await recordAttempt("login-ip", ipKey) : null;
+  const held = [pairId, mailId, ...(ipId ? [ipId] : [])];
+  // la tentative en cours est déjà comptée : > plafond signifie « plafond dépassé avant elle »
+  const over = (await countAttempts("login-pair", pairKey, LOGIN_WINDOW_MS)) > LOGIN_MAX_PER_PAIR || (await countAttempts("login-email", mailKey, LOGIN_WINDOW_MS)) > LOGIN_MAX_PER_EMAIL
+    || (ipKnown && (await countAttempts("login-ip", ipKey, LOGIN_WINDOW_MS)) > LOGIN_MAX_PER_IP);
+  if (over) {
+    log.warn("connexions limitées", { ipHash: ipKey.slice(0, 12) });
+    return { error: "Trop de tentatives de connexion. Réessayez dans un quart d'heure.", values: { email } };
+  }
   const [u] = await db.select().from(schema.users).where(eq(schema.users.email, email));
-  // compte sans mot de passe (créé par Google) : même message, aucun indice sur la façon dont le compte se connecte
-  if (!u || !u.passwordHash || !verifyPassword(password, u.passwordHash)) return { error: "Adresse ou mot de passe incorrect.", values: { email } };
+  // compte sans mot de passe (créé par Google) ou inconnu : même message, même durée de calcul, aucun indice sur l'existence du compte ni sur sa façon de se connecter (audit SEC-010)
+  const passwordOk = u?.passwordHash ? await verifyPassword(password, u.passwordHash) : await verifyPasswordDummy(password);
+  if (!u || !passwordOk) return { ...BAD, values: { email } };
+  // succès : la réservation est retirée et les échecs précédents de ce compte sont pardonnés (le mot de passe vient d'être donné : ce n'est pas un tiers qui devine) (les fautes de frappe d'avant ne comptent plus)
+  await forgetAttempts(held, [{ kind: "login-pair", keyHash: pairKey }, { kind: "login-email", keyHash: mailKey }]);
   // US-123 : suppression demandée. Échéance passée (la purge suit au prochain passage de la tâche) : connexion refusée. Délai de grâce : se connecter ANNULE la suppression,
   // donc la personne le confirme d'abord (le mot de passe est déjà vérifié : rien n'est révélé à un tiers).
   const deletion = await deletionStateAtLogin(u.id);
@@ -230,10 +256,10 @@ export async function resetPasswordAction(_: ResetState, fd: FormData): Promise<
   const problem = passwordProblem(password, user.email);
   if (problem) return { error: problem };
   if (password !== confirm) return { error: "Les deux mots de passe ne sont pas identiques." };
-  if (user.passwordHash && verifyPassword(password, user.passwordHash)) return { error: "Choisissez un mot de passe différent de l'ancien." };
+  if (user.passwordHash && await verifyPassword(password, user.passwordHash)) return { error: "Choisissez un mot de passe différent de l'ancien." };
   if (await isPwned(password)) return { error: "Ce mot de passe figure dans des fuites de données connues. Choisissez-en un autre." };
 
-  const newHash = hashPassword(password);
+  const newHash = await hashPassword(password);
   const ok = await db.transaction(async (tx) => {
     // consommation atomique : une seule requête peut réussir, même si deux arrivent en même temps
     const used = await tx.update(schema.passwordResets).set({ usedAt: new Date() })

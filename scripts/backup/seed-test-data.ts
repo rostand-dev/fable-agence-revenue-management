@@ -11,7 +11,7 @@ async function main() {
   for (const label of ["a", "b"]) {
     const tenantId = newId("tn"), userId = newId("usr");
     await db.insert(schema.tenants).values({ id: tenantId, name: `Espace sauvegarde ${label}` });
-    await db.insert(schema.users).values({ id: userId, tenantId, email: `sauvegarde-${label}-${userId}@example.test`, name: `Propriétaire ${label}`, passwordHash: hashPassword("mot-de-passe-factice-ci") });
+    await db.insert(schema.users).values({ id: userId, tenantId, email: `sauvegarde-${label}-${userId}@example.test`, name: `Propriétaire ${label}`, passwordHash: await hashPassword("mot-de-passe-factice-ci") });
     await seedDemo(tenantId);
     for (const p of await db.select().from(schema.properties).where(eq(schema.properties.tenantId, tenantId))) {
       await db.insert(schema.listings).values({ id: newId("lst"), tenantId, propertyId: p.id, channel: "AIRBNB", externalId: `abnb-${p.id}`, title: `Annonce ${p.name}` });
