@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { headers } from "next/headers";
 import { eq } from "drizzle-orm";
 import { logoutEverywhereAction } from "@/app/actions/auth";
 import { renameTenantAction } from "@/app/actions/portfolio";
@@ -17,14 +16,11 @@ import { loadFlags } from "@/lib/services/flags";
 import { RightsNotice } from "@/components/Rights";
 import { DeleteAccountForm, ExportDataForm, type MfaMode } from "@/components/PersonalData";
 import { MfaPanel } from "@/components/MfaPanel";
-import { isMfaFresh } from "@/lib/mfa/policy";
-import { hasMfa, hasTotp, recoveryCodesLeft } from "@/lib/mfa/service";
-import { PasskeyPanel, type AddMode } from "@/components/PasskeyPanel";
-import { passkeysOf } from "@/lib/webauthn/service";
-import { passkeysEnabledFor, requestOrigin, webauthnConfig } from "@/lib/webauthn/config";
-import { GoogleIdentityPanel, type ReauthKind } from "@/components/GoogleUi";
-import { googleEnabledFor, GOOGLE_MESSAGES, isIdpFresh } from "@/lib/oidc/config";
-import { canUnlinkIdentity, googleIdentityOf, signInMethods } from "@/lib/oidc/service";
+import { PasskeyPanel } from "@/components/PasskeyPanel";
+import { GoogleIdentityPanel } from "@/components/GoogleUi";
+import { GOOGLE_MESSAGES } from "@/lib/oidc/config";
+import { canUnlinkIdentity } from "@/lib/oidc/service";
+import { securityContext } from "@/lib/security-context";
 import { RetentionPanel } from "@/components/RetentionPanel";
 import { isLlmAdmin } from "@/lib/llm-registry/admin";
 import { DEMO_ACCOUNT_REFUSAL, isProtectedDemoAccount } from "@/lib/privacy/account-guard";
@@ -36,20 +32,10 @@ const MOVED: Record<string, string> = { "equipe-ia": "/modeles/agents", "modeles
 export default async function Compte({ searchParams }: { searchParams: Promise<{ google?: string }> }) {
   const user = await requireUser();
   const [flagRows, props] = await Promise.all([loadFlags(user.tenantId), db.select({ id: schema.properties.id, name: schema.properties.name }).from(schema.properties).where(eq(schema.properties.tenantId, user.tenantId)).orderBy(schema.properties.name)]);
-  const demo = isProtectedDemoAccount(user.email), totpOn = !demo && (await hasTotp(user.id)), anyFactor = !demo && (await hasMfa(user.id));
-  const passkeyRows = demo ? [] : await passkeysOf(user.id), recoveryLeft = anyFactor ? await recoveryCodesLeft(user.id) : 0;
-  const cfg = webauthnConfig(), passkeysAvailable = passkeysEnabledFor(requestOrigin(await headers()), cfg);
-  const origin = requestOrigin(await headers()), googleCfg = googleEnabledFor(origin);
-  const methods = await signInMethods(user.id), identity = demo ? null : await googleIdentityOf(user.id);
+  const { demo, totpOn, anyFactor, passkeyRows, recoveryLeft, cfg, passkeysAvailable, googleCfg, methods, identity, mfaMode, reauth, enrollReauth } = await securityContext(user);
   const unlink = canUnlinkIdentity(methods);
   const { google } = await searchParams;
   const googleNotice = google && Object.hasOwn(GOOGLE_MESSAGES, google) ? GOOGLE_MESSAGES[google] : null;
-  // compte sans mot de passe : le second facteur remplace le mot de passe, il est demandé à chaque fois (lib/reauth.ts, verifySecondFactorNow)
-  const mfaMode: MfaMode = !anyFactor ? "off" : isMfaFresh(user.mfaVerifiedAt) && methods.password ? "fresh" : "needed";
-  // confirmation d'identité des actions sensibles : mot de passe ; sans mot de passe, le second facteur ; sans second facteur, une confirmation Google récente (voir lib/reauth.ts)
-  const reauth: ReauthKind = methods.password ? { mode: "password" } : anyFactor ? { mode: "second-factor" } : { mode: "google", fresh: isIdpFresh(user.idpVerifiedAt), available: !!googleCfg };
-  // activer la double authentification sans mot de passe exige une preuve récente (Google ou second facteur) : jamais « rien »
-  const enrollReauth: ReauthKind = methods.password ? { mode: "password" } : { mode: "google", fresh: isIdpFresh(user.idpVerifiedAt) || isMfaFresh(user.mfaVerifiedAt), available: !!googleCfg };
   const day = (d: Date) => d.toLocaleDateString("fr-FR", { timeZone: "Europe/Paris", day: "numeric", month: "long", year: "numeric" });
   const canData = can(user.role, "account.data");
   return (
@@ -90,7 +76,7 @@ export default async function Compte({ searchParams }: { searchParams: Promise<{
         <h3 style={{ marginTop: 20 }}>Double authentification</h3>
         <MfaPanel enabled={totpOn} recoveryLeft={recoveryLeft} demo={demo} passkeys={passkeysAvailable && passkeyRows.length > 0} protectedByPasskey={passkeyRows.length > 0} reauth={reauth} enrollReauth={enrollReauth} />
         <h3 style={{ marginTop: 28 }}>Passkeys</h3>
-        <PasskeyPanel items={passkeyRows.map((p) => ({ id: p.id, name: p.name, created: day(p.createdAt), lastUsed: p.lastUsedAt ? day(p.lastUsedAt) : null, synced: p.deviceType === "multiDevice" }))} available={passkeysAvailable} rpHost={cfg.rpId} demo={demo} addMode={mfaMode satisfies AddMode} hasTotp={totpOn} reauth={reauth} />
+        <PasskeyPanel items={passkeyRows.map((p) => ({ id: p.id, name: p.name, created: day(p.createdAt), lastUsed: p.lastUsedAt ? day(p.lastUsedAt) : null, synced: p.deviceType === "multiDevice" }))} available={passkeysAvailable} rpHost={cfg.rpId} demo={demo} addMode={mfaMode} hasTotp={totpOn} reauth={reauth} />
         <h3 style={{ marginTop: 28 }}>Connexion avec Google</h3>
         <GoogleIdentityPanel identity={identity ? { email: identity.email, linked: day(identity.createdAt), lastLogin: identity.lastLoginAt ? day(identity.lastLoginAt) : null } : null} available={!!googleCfg} canUnlink={unlink.ok} unlinkReason={unlink.ok ? undefined : unlink.reason} kind={reauth} mfaMode={mfaMode} passkeys={passkeysAvailable && passkeyRows.length > 0} demo={demo} notice={googleNotice} />
         {!demo && !methods.password && <><h3 style={{ marginTop: 28 }}>Mot de passe</h3><p className="section-note" data-testid="sans-mot-de-passe">Votre compte n'a pas de mot de passe : vous vous connectez avec Google{methods.passkeys > 0 ? " ou une passkey" : ""}. Pour en définir un, utilisez <Link href="/mot-de-passe-oublie">« Mot de passe oublié »</Link> : le lien reçu par e-mail le crée (toutes vos sessions seront alors fermées).</p></>}

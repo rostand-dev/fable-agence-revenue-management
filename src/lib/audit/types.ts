@@ -140,6 +140,12 @@ export const AUDIT_TYPES = {
   "passkey.login": { category: "ACCESS", label: "Connexion par passkey" },
   "identity.linked": { category: "ACCESS", label: "Compte Google lié" },
   "identity.unlinked": { category: "ACCESS", label: "Compte Google délié" },
+  // membres de l'espace (US-010) : l'invitation n'est désignée que par son identifiant tant qu'elle n'est pas acceptée (aucune adresse d'invité au journal)
+  "member.invited": { category: "ACCESS", label: "Membre invité" },
+  "member.invitation_revoked": { category: "ACCESS", label: "Invitation révoquée" },
+  "member.joined": { category: "ACCESS", label: "Membre arrivé dans l'espace" },
+  "member.role_changed": { category: "ACCESS", label: "Rôle d'un membre modifié" },
+  "member.removed": { category: "ACCESS", label: "Membre retiré de l'espace" },
   "access.denied": { category: "ACCESS", label: "Action refusée (droits insuffisants)" },
   // données personnelles (US-123) : droits de la personne titulaire du compte, puis conservation
   "account.data_exported": { category: "ACCESS", label: "Export des données du compte" },

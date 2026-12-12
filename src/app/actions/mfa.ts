@@ -20,7 +20,7 @@ const refuseDemo = (email: string): MfaState | null => (isProtectedDemoAccount(e
 
 /** Début d'activation : nouveau secret, QR code en SVG. Rien ne change pour la connexion tant que le code n'est pas confirmé. */
 export async function startMfaEnrollmentAction(_: MfaState, __: FormData): Promise<MfaState> {
-  const u = await requireUser();
+  const u = await requireUser({ security: true });
   const demo = refuseDemo(u.email);
   if (demo) return demo;
   const r = await startEnrollment(u.id);
@@ -31,7 +31,7 @@ export async function startMfaEnrollmentAction(_: MfaState, __: FormData): Promi
 
 /** Fin d'activation : le premier code prouve que l'application est bien configurée. Retourne les 10 codes de secours (affichés une seule fois). */
 export async function confirmMfaEnrollmentAction(_: MfaState, fd: FormData): Promise<MfaState> {
-  const u = await requireUser();
+  const u = await requireUser({ security: true });
   const demo = refuseDemo(u.email);
   if (demo) return demo;
   // le mot de passe est exigé à chaque activation (une session volée ne doit pas suffire à poser un second facteur) ; contrôlé avant le code, qui n'est alors pas consommé
@@ -48,7 +48,7 @@ export async function confirmMfaEnrollmentAction(_: MfaState, fd: FormData): Pro
 
 /** Désactivation : mot de passe PUIS second facteur, à chaque fois. */
 export async function disableMfaAction(_: MfaState, fd: FormData): Promise<MfaState> {
-  const u = await requireUser();
+  const u = await requireUser({ security: true });
   if (!(await hasMfa(u.id))) return { error: "La double authentification n'est pas activée." };
   const badPw = await verifyPasswordNow(u, String(fd.get("password") ?? ""), "désactiver la double authentification");
   if (badPw) return badPw;
@@ -61,7 +61,7 @@ export async function disableMfaAction(_: MfaState, fd: FormData): Promise<MfaSt
 
 /** Nouveaux codes de secours : mot de passe PUIS second facteur ; les anciens codes cessent de fonctionner. */
 export async function regenerateRecoveryCodesAction(_: MfaState, fd: FormData): Promise<MfaState> {
-  const u = await requireUser();
+  const u = await requireUser({ security: true });
   if (!(await hasMfa(u.id))) return { error: "La double authentification n'est pas activée." };
   const badPw = await verifyPasswordNow(u, String(fd.get("password") ?? ""), "régénérer vos codes de secours");
   if (badPw) return badPw;

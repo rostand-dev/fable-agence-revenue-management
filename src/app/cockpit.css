@@ -2151,3 +2151,48 @@ fieldset.locked :is(input, select, textarea):disabled { opacity: .55; cursor: no
 @media (max-width: 560px) {
   .passkey-tools .btn { flex: 1 1 100%; }
 }
+
+/* Page « Activez la double authentification » (US-010, MFA_REQUIRED_ROLES) : un seul écran, sans menu */
+.gate { min-height: 100vh; padding: clamp(20px, 4vw, 48px) clamp(16px, 4vw, 32px) 48px; display: grid; align-content: start; gap: 24px; max-width: 720px; margin: 0 auto; width: 100%; box-sizing: border-box; }
+.gate-body { display: grid; gap: 14px; min-width: 0; }
+.gate-body h1 { margin: 0; font-size: clamp(22px, 5vw, 30px); line-height: 1.2; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.gate-body h2 { margin: 18px 0 0; font-size: 18px; }
+.gate-body p { margin: 0; }
+.gate-foot { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 18px; }
+.gate-foot .btn { min-height: 48px; }
+@media (max-width: 480px) { .gate-foot > *, .gate-foot form, .gate-foot .btn { width: 100%; } }
+
+/* Invitation : résumé en lecture seule (page publique, mobile d'abord) */
+.invite-recap { margin: 0; display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2, rgba(255,255,255,.03)); }
+.invite-recap > div { display: grid; grid-template-columns: minmax(0, 7.5rem) minmax(0, 1fr); gap: 10px; }
+.invite-recap dt { color: var(--quiet); font-size: 13.5px; }
+.invite-recap dd { margin: 0; overflow-wrap: anywhere; font-weight: 600; }
+@media (max-width: 420px) { .invite-recap > div { grid-template-columns: minmax(0, 1fr); gap: 2px; } }
+
+/* Paramètres › Équipe & accès (US-010) : une carte par membre, lisible dès 360 px */
+.team-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.team-item { display: grid; gap: 10px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-1, rgba(255,255,255,.02)); min-width: 0; }
+.team-name { margin: 0; font-weight: 650; overflow-wrap: anywhere; }
+.team-me { color: var(--quiet); font-weight: 500; }
+.team-email { margin: 2px 0 0; color: var(--quiet); font-size: 14px; overflow-wrap: anywhere; }
+.team-badges { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.team-warn { color: var(--amber, #fcd34d); font-size: 13px; }
+.team-since { margin: 0; color: var(--faint); font-size: 13px; }
+.team-lock { margin: 0; }
+.team-role-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+.team-role-row .field { flex: 1 1 220px; min-width: 0; }
+.team-role-row select, .team-invite select { width: 100%; }
+.team-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.team-invite-fields { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 14px; max-width: 720px; }
+.team-remove > summary { list-style: none; cursor: pointer; display: inline-flex; }
+.team-remove > summary::-webkit-details-marker { display: none; }
+.team-guide { margin-top: 18px; }
+.team-guide summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; }
+.team-guide dl { display: grid; gap: 10px; margin: 8px 0 0; }
+.team-guide dt { font-weight: 650; }
+.team-guide dd { margin: 2px 0 0; color: var(--quiet); font-size: 14px; }
+@media (max-width: 640px) {
+  .team-invite-fields { grid-template-columns: minmax(0, 1fr); }
+  .team-actions > form, .team-actions .btn, .team-role-row .btn { width: 100%; }
+  .team-remove, .team-remove > summary, .team-remove .btn { width: 100%; }
+}

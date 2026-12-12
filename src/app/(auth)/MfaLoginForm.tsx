@@ -40,7 +40,7 @@ export function MfaLoginForm({ minutes, rememberDays, rememberChecked, totp, pas
             <div className="remember">
               <input id="remember" name="remember" type="checkbox" defaultChecked={rememberChecked} aria-describedby="remember-help" />
               <label htmlFor="remember">Rester connecté sur cet appareil</label>
-              <span className="help" id="remember-help">Pendant {rememberDays} jour{rememberDays > 1 ? "s" : ""}, sans ressaisir mot de passe ni code, sauf pour modifier une clé API, exporter ou supprimer votre compte. À réserver à vos appareils personnels.</span>
+              <span className="help" id="remember-help">Pendant {rememberDays} jour{rememberDays > 1 ? "s" : ""}, sans ressaisir mot de passe ni code, sauf pour modifier une clé API, gérer l'équipe, exporter ou supprimer votre compte. À réserver à vos appareils personnels.</span>
             </div>
           )}
           {state.error && <div className="banner banner-attention" role="alert"><Icon name="alert" /><div><p className="banner-title">{state.error}</p></div></div>}

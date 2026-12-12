@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { and, eq, gt, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, ensureMigrated, newId, schema } from "@/db";
-import { completeMfaLogin, createSession, destroySession, getPendingMfaUser, getUser, hashPassword, verifyPassword } from "@/lib/auth";
+import { completeMfaLogin, createSession, destroySession, getPendingMfaUser, getUserForSecurity, hashPassword, verifyPassword } from "@/lib/auth";
 import { isProtectedDemoAccount } from "@/lib/privacy/account-guard";
 import { allowSecondFactorAttempt, checkSecondFactor, hasMfa, TOO_MANY_MFA } from "@/lib/mfa/service";
 import { forgetAllDevices, forgetThisDevice, issueRememberToken } from "@/lib/remember";
@@ -158,7 +158,7 @@ export async function logoutAction(): Promise<void> {
 
 /** « Se déconnecter partout » : ferme toutes les sessions et oublie tous les appareils de cet utilisateur. */
 export async function logoutEverywhereAction(): Promise<null> {
-  const u = await getUser();
+  const u = await getUserForSecurity();
   if (u) {
     await recordAudit(db, { tenantId: u.tenantId, actor: userActor(u.id), type: "account.logout_everywhere", entity: "User", entityId: u.id, summary: `${u.name} se déconnecte de tous ses appareils.` });
     await db.delete(schema.sessions).where(eq(schema.sessions.userId, u.id));

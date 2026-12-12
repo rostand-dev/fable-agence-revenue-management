@@ -2,7 +2,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { db, ensureMigrated, schema } from "@/db";
-import { createSession, getUser } from "@/lib/auth";
+import { createSession, getUserForSecurity } from "@/lib/auth";
 import { demoAccountDecision } from "@/lib/demo-account-config";
 import { demoReadonly } from "@/lib/demo-mode";
 import { clientIp, rateKey } from "@/lib/password-reset";
@@ -19,7 +19,7 @@ export async function GET() {
   const d = demoAccountDecision();
   if (!demoReadonly() || !d.run) return new Response("Introuvable", { status: 404 });
   await ensureMigrated();
-  if (await getUser()) redirect("/");
+  if (await getUserForSecurity()) redirect("/");
   if (!(await allowAttempt("demo-entry", rateKey("ip", clientIp(await headers())), 60)))
     return new Response("Trop de visites depuis cette adresse. Réessayez dans une heure.", { status: 429, headers: { "Retry-After": "3600" } });
   const [u] = await db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.email, d.email));

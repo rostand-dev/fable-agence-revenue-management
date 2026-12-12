@@ -43,7 +43,7 @@ async function providerConfig(cfg: GoogleConfig): Promise<client.Configuration> 
 
 const secureCookie = () => (process.env.APP_URL ?? "").startsWith("https");
 
-export type StartOptions = { mode: OidcMode; next?: string | null; remember?: boolean; userId?: string; loginHint?: string; cancelDeletion?: boolean };
+export type StartOptions = { invitation?: string; mode: OidcMode; next?: string | null; remember?: boolean; userId?: string; loginHint?: string; cancelDeletion?: boolean };
 
 /** Prépare l'aller chez Google : pose le cookie chiffré et renvoie l'adresse d'autorisation. */
 export async function beginAuthorization(cfg: GoogleConfig, o: StartOptions): Promise<string> {
@@ -51,7 +51,7 @@ export async function beginAuthorization(cfg: GoogleConfig, o: StartOptions): Pr
   const state = client.randomState(), nonce = client.randomNonce(), codeVerifier = client.randomPKCECodeVerifier();
   const payload: OidcState = {
     id: randomBytes(16).toString("hex"), state, nonce, codeVerifier, mode: o.mode, next: safeNext(o.next), remember: !!o.remember,
-    ...(o.userId ? { userId: o.userId } : {}), ...(o.cancelDeletion ? { cancelDeletion: true } : {}), exp: Date.now() + OIDC_STATE_MINUTES * 60_000,
+    ...(o.userId ? { userId: o.userId } : {}), ...(o.invitation ? { invitation: o.invitation } : {}), ...(o.cancelDeletion ? { cancelDeletion: true } : {}), exp: Date.now() + OIDC_STATE_MINUTES * 60_000,
   };
   const params: Record<string, string> = {
     redirect_uri: cfg.redirectUri, scope: SCOPE, response_type: "code", state, nonce,
@@ -61,7 +61,7 @@ export async function beginAuthorization(cfg: GoogleConfig, o: StartOptions): Pr
   // Limite assumée : Google n'envoie pas toujours `auth_time` ; sans lui, la fraîcheur ne se prouve pas par l'id_token, on accepte parce que la personne vient de passer par le sélecteur de compte
   // (le callback exige en plus que le `sub` soit celui du compte lié). Si `auth_time` est présent, il doit dater de moins de 5 minutes (callback).
   if (o.mode === "reauth") { params.prompt = "select_account"; params.max_age = "0"; }
-  else if (o.mode === "link") params.prompt = "select_account";
+  else if (o.mode === "link" || o.mode === "invitation") params.prompt = "select_account";
   if (o.loginHint) params.login_hint = o.loginHint;
   const url = client.buildAuthorizationUrl(config, params);
   (await cookies()).set(COOKIE, encryptSecret(JSON.stringify(payload)), { httpOnly: true, sameSite: "lax", secure: secureCookie(), path: "/api/auth/google", maxAge: OIDC_STATE_MINUTES * 60 });

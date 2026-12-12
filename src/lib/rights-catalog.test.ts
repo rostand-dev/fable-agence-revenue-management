@@ -53,7 +53,7 @@ describe("catalogue des droits d'écriture", () => {
     // ajouter une ligne ici est un choix : l'écriture est contrôlée par son service, ou volontairement ouverte
     const unguarded = (t: typeof ACTION_RIGHTS) => Object.entries(t).filter(([, r]) => !("permission" in r)).map(([n]) => n).sort();
     expect(unguarded(ACTION_RIGHTS)).toEqual([
-      "acknowledgeAlertAction", "approveAction", "benchModelAction", "cancelAccountDeletionAction", "chatAction", "confirmMfaEnrollmentAction", "confirmSignupAction", "decidePriceAction", "declarePromotionAction", "deferAction", "deletePropertyAction", "disableMfaAction",
+      "acceptInvitationAction", "acknowledgeAlertAction", "approveAction", "benchModelAction", "cancelAccountDeletionAction", "chatAction", "confirmMfaEnrollmentAction", "confirmSignupAction", "decidePriceAction", "declarePromotionAction", "deferAction", "deletePropertyAction", "disableMfaAction",
       "draftReportAction", "endPromotionAction", "executeAction", "interruptStuckAction", "loginAction", "logoutAction", "logoutEverywhereAction", "passkeyLoginAction", "passkeyLoginOptionsAction", "passkeyProofOptionsAction", "passkeyProofVerifyAction", "passkeyRegisterFinishAction", "passkeyRegisterOptionsAction", "passkeySecondFactorOptionsAction", "passkeySecondFactorVerifyAction", "regenerateRecoveryCodesAction", "rejectAction", "removePasskeyAction", "renamePasskeyAction", "reopenAction",
       "requestPasswordResetAction", "resetPasswordAction", "retryWitnessRollbackAction", "reviewAction", "rollbackAction", "saveReportAction", "setPilotAction", "signupAction", "startGoogleLinkAction", "startMfaEnrollmentAction", "startWitnessAction", "toggleRunbookStepAction", "unacknowledgeAlertAction", "unlinkGoogleAction", "updatePromotionAction", "verifyAction", "verifyMfaLoginAction", "verifyPromotionAction",
     ]);
@@ -72,6 +72,11 @@ describe("catalogue des droits d'écriture", () => {
   it("répartition : les logements à trois rôles, l'espace au propriétaire et à l'administrateur", () => {
     expect(ROLES.filter((r) => can(r, "property.manage"))).toEqual(["OWNER", "TENANT_ADMIN", "REVENUE_MANAGER"]);
     expect(ROLES.filter((r) => can(r, "workspace.manage"))).toEqual(["OWNER", "TENANT_ADMIN"]);
+    expect(ROLES.filter((r) => can(r, "members.manage"))).toEqual(["OWNER", "TENANT_ADMIN"]);
+  });
+
+  it("l'équipe : toute action de gestion exige members.manage à l'entrée", () => {
+    for (const n of ["inviteMemberAction", "resendInvitationAction", "revokeInvitationAction", "changeMemberRoleAction", "removeMemberAction"]) expect(ACTION_RIGHTS[n], n).toEqual({ permission: "members.manage" });
   });
 });
 

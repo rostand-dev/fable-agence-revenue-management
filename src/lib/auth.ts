@@ -10,6 +10,9 @@ import { START_URL } from "@/lib/pwa/manifest";
 import { forgetThisDevice } from "@/lib/remember";
 import { normalizeRole, type Role } from "@/lib/rbac";
 import { MFA_PENDING_MINUTES } from "@/lib/mfa/policy";
+import { hasMfa } from "@/lib/mfa/service";
+import { roleRequiresMfa } from "@/lib/members/policy";
+import { isProtectedDemoAccount } from "@/lib/privacy/account-guard";
 import { idleMsFromEnv, isExpired, newExpiry, refreshedExpiry } from "@/lib/session-policy";
 
 const COOKIE = "ns_session";
@@ -53,9 +56,18 @@ export async function destroySession(): Promise<void> {
 
 /** `sessionId` et `passwordVerified` servent aux actions sensibles (clés API) : voir lib/reauth.ts. */
 /** `role` : droits dans le circuit de décision (US-084, voir lib/rbac.ts). */
-export type CurrentUser = { sessionId: string; passwordVerified: boolean; /** Dernier second facteur vérifié dans cette session (null : jamais, ex. session rétablie par « Rester connecté »). */ mfaVerifiedAt: Date | null; /** Dernière confirmation de l'identité chez Google dans cette session (null : jamais). */ idpVerifiedAt: Date | null; id: string; name: string; email: string; role: Role; tenantId: string; tenantName: string; settings: Record<string, any> };
+export type CurrentUser = { sessionId: string; passwordVerified: boolean; /** Dernier second facteur vérifié dans cette session (null : jamais, ex. session rétablie par « Rester connecté »). */ mfaVerifiedAt: Date | null; /** Dernière confirmation de l'identité chez Google dans cette session (null : jamais). */ idpVerifiedAt: Date | null; id: string; name: string; email: string; role: Role; tenantId: string; tenantName: string; settings: Record<string, any>;
+  /** MFA_REQUIRED_ROLES (US-010) : le rôle exige un second facteur et la personne n'en a aucun. `getUser` ne renvoie alors personne ; seuls `getUserForSecurity` et `requireUser({ security: true })` la voient. */
+  mfaGate: boolean };
 
-export const getUser = cache(async (): Promise<CurrentUser | null> => {
+/** Adresse de la page « Activez la double authentification pour continuer ». */
+export const MFA_GATE_PATH = "/securite-obligatoire";
+
+/**
+ * Utilisateur de la session, y compris celui que la politique MFA_REQUIRED_ROLES bloque (`mfaGate`). Réservé aux écrans et actions de sécurité (activer un second facteur,
+ * se déconnecter) : tout le reste passe par `getUser` / `requireUser`, qui ne voient pas un utilisateur bloqué.
+ */
+export const getUserForSecurity = cache(async (): Promise<CurrentUser | null> => {
   await ensureMigrated();
   const id = (await cookies()).get(COOKIE)?.value;
   if (!id) return null;
@@ -75,7 +87,15 @@ export const getUser = cache(async (): Promise<CurrentUser | null> => {
   if (next) await db.update(schema.sessions).set({ expiresAt: next }).where(eq(schema.sessions.id, id));
   // les lignes de journal de cette requête (routes API, tâches lancées) portent l'espace du propriétaire ; sans effet dans une page (pas de contexte de journal)
   addLogContext({ tenantId: r.u.tenantId });
-  return { sessionId: id, passwordVerified: !!r.s.passwordVerifiedAt, mfaVerifiedAt: r.s.mfaVerifiedAt, idpVerifiedAt: r.s.idpVerifiedAt, id: r.u.id, name: r.u.name, email: r.u.email, role: normalizeRole(r.u.role), tenantId: r.u.tenantId, tenantName: r.t.name, settings: r.t.settings ?? {} };
+  const role = normalizeRole(r.u.role);
+  // politique « MFA obligatoire » : lue sans requête tant qu'aucun rôle n'est concerné ; le compte de démonstration est exempté
+  const mfaGate = roleRequiresMfa(role) && !isProtectedDemoAccount(r.u.email) && !(await hasMfa(r.u.id));
+  return { sessionId: id, passwordVerified: !!r.s.passwordVerifiedAt, mfaVerifiedAt: r.s.mfaVerifiedAt, idpVerifiedAt: r.s.idpVerifiedAt, id: r.u.id, name: r.u.name, email: r.u.email, role, tenantId: r.u.tenantId, tenantName: r.t.name, settings: r.t.settings ?? {}, mfaGate };
+});
+/** Utilisateur connecté et autorisé à travailler : null sans session, en attente du second facteur, ou bloqué par MFA_REQUIRED_ROLES (aucun second facteur : voir `getUserForSecurity`). */
+export const getUser = cache(async (): Promise<CurrentUser | null> => {
+  const u = await getUserForSecurity();
+  return u && !u.mfaGate ? u : null;
 });
 /** Session « en attente du second facteur » : seule la route du second facteur la lit. */
 export type PendingMfaUser = { sessionId: string; id: string; name: string; email: string; tenantId: string };
@@ -96,9 +116,16 @@ export async function completeMfaLogin(sessionId: string): Promise<boolean> {
   return done.length === 1;
 }
 
-/** Toute page et toute action du cockpit passe par ici : l'isolation par propriétaire en dépend. */
-export async function requireUser(): Promise<CurrentUser> {
-  const u = await getUser();
+/**
+ * Toute page et toute action du cockpit passe par ici : l'isolation par propriétaire en dépend.
+ * `security: true` : écran ou action de sécurité (activer un second facteur) : l'utilisateur que MFA_REQUIRED_ROLES bloque y est admis ; ailleurs, il est renvoyé vers MFA_GATE_PATH.
+ */
+export async function requireUser(opts: { security?: boolean } = {}): Promise<CurrentUser> {
+  const u = await getUserForSecurity();
+  if (u?.mfaGate) {
+    if (opts.security) return u;
+    redirect(MFA_GATE_PATH);
+  }
   // sans session : la route tente d'abord « Rester connecté », puis renvoie vers /connexion
   if (!u) {
     // l'application installée s'ouvre sur START_URL : cet écran est retenu pour y arriver une fois reconnecté

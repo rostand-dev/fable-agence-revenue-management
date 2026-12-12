@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { db, ensureMigrated, schema } from "@/db";
 import { recordAudit } from "@/lib/audit/log";
 import { userActor } from "@/lib/audit/types";
-import { createSession, getUser } from "@/lib/auth";
+import { createSession, getUserForSecurity } from "@/lib/auth";
 import { demoReadonly } from "@/lib/demo-mode";
 import { hasMfa } from "@/lib/mfa/service";
 import { withRequestLog } from "@/lib/observability/request-log";
@@ -15,6 +15,7 @@ import { issueRememberToken } from "@/lib/remember";
 import { googleEnabledFor, isoParisDay, OIDC_CALLBACK_PER_HOUR_IP, type OidcMode } from "@/lib/oidc/config";
 import { completeAuthorization, takeState, type GoogleClaims } from "@/lib/oidc/flow";
 import { googleIdentityOf, linkGoogleIdentity, signInWithGoogle } from "@/lib/oidc/service";
+import { acceptInvitation } from "@/lib/members/service";
 import { cancelDeletionOnLogin, deletionStateAtLogin } from "@/lib/services/account-deletion";
 import { requestOrigin } from "@/lib/webauthn/config";
 
@@ -22,7 +23,7 @@ export const dynamic = "force-dynamic";
 
 /** Une confirmation Google plus ancienne que ça n'est pas une confirmation. Si `auth_time` est absent (Google ne l'envoie pas toujours), on accepte : la personne vient de passer par le sélecteur de compte (prompt=select_account&max_age=0) et le `sub` doit être celui du compte lié. */
 const REAUTH_MAX_AGE_S = 300;
-const failTo = (mode: OidcMode, code: string) => mode === "login" ? `/connexion?google=${code}` : `/parametres/compte?google=${code}#securite`;
+const failTo = (mode: OidcMode, code: string, invitation?: string) => mode === "login" ? `/connexion?google=${code}` : mode === "invitation" ? `/invitation/${encodeURIComponent(invitation ?? "")}?google=${code}` : `/parametres/compte?google=${code}#securite`;
 
 /**
  * Retour de Google (US-010). Dans l'ordre : fonction active, limitation de débit, cookie `state` (lu et supprimé), échange du code et validation de l'id_token (iss, aud, nonce, exp, signature),
@@ -38,13 +39,18 @@ export const GET = withRequestLog(async function GET(req: Request) {
   if (!st) redirect(failTo("login", "echec"));
   const returned = new URL(req.url).searchParams;
   // refus ou erreur côté Google (ex. la personne a annulé) : le cookie est déjà consommé
-  if (returned.get("error")) redirect(failTo(st.mode, returned.get("error") === "access_denied" ? "annule" : "echec"));
+  if (returned.get("error")) redirect(failTo(st.mode, returned.get("error") === "access_denied" ? "annule" : "echec", st.invitation));
 
   let claims: GoogleClaims;
   try { claims = await completeAuthorization(cfg, st, returned); }
-  catch (e) { console.error("[oidc/callback] échange refusé :", e instanceof Error ? e.message : e); redirect(failTo(st.mode, "echec")); }
+  catch (e) { console.error("[oidc/callback] échange refusé :", e instanceof Error ? e.message : e); redirect(failTo(st.mode, "echec", st.invitation)); }
 
-  const current = await getUser();
+  const current = await getUserForSecurity();
+  if (st.mode === "invitation") {
+    // une session déjà ouverte n'est pas écrasée : on ne rejoint pas un espace en étant connecté à un autre compte
+    if (current) redirect("/");
+    return finishInvitation(st.invitation ?? "", claims);
+  }
   if (st.mode === "login") {
     // une session déjà ouverte n'est pas écrasée par une autre identité
     if (current) redirect(st.next);
@@ -87,4 +93,19 @@ async function finishLogin(st: Awaited<ReturnType<typeof takeState>> & object, c
   if (st.remember) await issueRememberToken(u.id);
   if (await cancelDeletionOnLogin(u.id).catch(() => false)) redirect("/?suppression=annulee");
   redirect(st.next);
+}
+
+/**
+ * Acceptation d'une invitation avec Google (US-010, PR 4) : l'adresse Google VÉRIFIÉE doit être exactement celle de l'invitation (fixée par l'invitation, jamais saisie).
+ * Aucune liaison automatique ailleurs : si l'adresse a déjà un compte, ou si le compte Google est déjà lié à un autre, rien n'est créé ni lié et la page de l'invitation dit « connectez-vous ».
+ */
+async function finishInvitation(token: string, claims: GoogleClaims): Promise<never> {
+  const back = (code?: string) => `/invitation/${encodeURIComponent(token)}${code ? `?google=${code}` : ""}`;
+  if (!claims.emailVerified) redirect(back("non-verifie"));
+  const name = claims.name.length >= 2 ? claims.name.slice(0, 120) : claims.email.split("@")[0].padEnd(2, "_");
+  const r = await acceptInvitation(token, { name, passwordHash: null, google: { sub: claims.sub, email: claims.email } });
+  if (r.kind === "email-mismatch") redirect(back("autre-adresse"));
+  if (r.kind !== "joined") redirect(back());
+  await createSession(r.user.id, { idpVerified: true });
+  redirect("/");
 }

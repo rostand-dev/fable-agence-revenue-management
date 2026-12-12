@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { db, ensureMigrated, schema } from "@/db";
 import { recordAudit } from "@/lib/audit/log";
 import { userActor } from "@/lib/audit/types";
-import { createSession, getPendingMfaUser, getUser } from "@/lib/auth";
+import { createSession, getPendingMfaUser, getUserForSecurity } from "@/lib/auth";
 import { clientIp, rateKey } from "@/lib/password-reset";
 import { allowAttempt } from "@/lib/rate-limit";
 import { restoreFromRemember, readRememberCookie } from "@/lib/remember";
@@ -22,7 +22,7 @@ export const GET = withRequestLog(async function GET(req: Request) {
   const next = safeNext(url.searchParams.get("next"));
   const failed = url.searchParams.get("expire") === "1" ? "/connexion?expire=1" : "/connexion";
   await ensureMigrated();
-  if (await getUser()) redirect(next);
+  if (await getUserForSecurity()) redirect(next);
   if (!(await readRememberCookie())) redirect((await getPendingMfaUser()) ? "/connexion/verification" : failed); // mot de passe donné, second facteur attendu : on y retourne
 
   if (!(await allowAttempt("remember-restore", rateKey("ip", clientIp(await headers())), 300))) redirect(failed);

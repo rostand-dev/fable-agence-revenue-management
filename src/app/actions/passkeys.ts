@@ -104,7 +104,7 @@ export async function passkeySecondFactorVerifyAction(input: { challengeId: stri
 
 /** Début d'ajout : mot de passe exigé à chaque fois (une session volée ne doit pas suffire à poser une passkey), puis second facteur si la session ne l'a pas vérifié récemment. */
 export async function passkeyRegisterOptionsAction(input: { password: string; mfaCode?: string }): Promise<PasskeyCreationOptions | PasskeyFail> {
-  const u = await requireUser();
+  const u = await requireUser({ security: true });
   if (isProtectedDemoAccount(u.email)) return { error: DEMO_REFUSAL };
   const cfg = await enabledConfig();
   if (!cfg) return { error: PASSKEYS_OFF };
@@ -118,7 +118,7 @@ export async function passkeyRegisterOptionsAction(input: { password: string; mf
 
 /** Fin d'ajout : la réponse de l'appareil est vérifiée (défi à usage unique, origine, RP ID, vérification de l'utilisateur). Au premier facteur du compte : dix codes de secours, montrés une fois. */
 export async function passkeyRegisterFinishAction(input: { challengeId: string; response: RegistrationResponseJSON; name: string }): Promise<{ ok: true; name: string; codes?: string[] } | PasskeyFail> {
-  const u = await requireUser();
+  const u = await requireUser({ security: true });
   if (isProtectedDemoAccount(u.email)) return { error: DEMO_REFUSAL };
   const cfg = await enabledConfig();
   if (!cfg) return { error: PASSKEYS_OFF };
@@ -129,7 +129,7 @@ export async function passkeyRegisterFinishAction(input: { challengeId: string; 
 }
 
 export async function renamePasskeyAction(_: PasskeyState, fd: FormData): Promise<PasskeyState> {
-  const u = await requireUser();
+  const u = await requireUser({ security: true });
   const name = await renamePasskey(u.id, String(fd.get("id") ?? ""), String(fd.get("name") ?? ""));
   if (!name) return { error: "Indiquez un nom (60 caractères au plus).", field: "name" };
   revalidatePath("/parametres/compte");
@@ -138,7 +138,7 @@ export async function renamePasskeyAction(_: PasskeyState, fd: FormData): Promis
 
 /** Retrait : mot de passe PUIS second facteur (code, code de secours ou passkey), à chaque fois. Refusé si c'est le dernier moyen de connexion sans mot de passe. */
 export async function removePasskeyAction(_: PasskeyState, fd: FormData): Promise<PasskeyState> {
-  const u = await requireUser();
+  const u = await requireUser({ security: true });
   const badPw = await verifyPasswordNow(u, String(fd.get("password") ?? ""), "retirer une passkey");
   if (badPw) return badPw;
   const badCode = await verifySecondFactorAlways(u, String(fd.get("mfaCode") ?? ""));
@@ -152,7 +152,7 @@ export async function removePasskeyAction(_: PasskeyState, fd: FormData): Promis
 // --- preuve par passkey pour les actions sensibles ------------------------------------------------------------------------------------------------------------------
 
 export async function passkeyProofOptionsAction(): Promise<PasskeyRequestOptions | PasskeyFail> {
-  const u = await requireUser();
+  const u = await requireUser({ security: true });
   const cfg = await enabledConfig();
   if (!cfg) return { error: PASSKEYS_OFF };
   if (!(await allowAttempt("passkey-options-ip", await ipKey(), PASSKEY_OPTIONS_PER_HOUR_IP))) return { error: TOO_MANY };
@@ -161,7 +161,7 @@ export async function passkeyProofOptionsAction(): Promise<PasskeyRequestOptions
 
 /** Une passkey du compte fait office de second facteur pour l'action sensible qui suit (preuve à usage unique, deux minutes) et rafraîchit la vérification de la session. */
 export async function passkeyProofVerifyAction(input: { challengeId: string; response: AuthenticationResponseJSON }): Promise<{ ok: true } | PasskeyFail> {
-  const u = await requireUser();
+  const u = await requireUser({ security: true });
   const cfg = await enabledConfig();
   if (!cfg) return { error: PASSKEYS_OFF };
   if (!(await allowSecondFactorAttempt(u.id, await headers()))) return { error: TOO_MANY_MFA };

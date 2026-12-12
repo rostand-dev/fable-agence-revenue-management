@@ -12,7 +12,7 @@ describe("navigation", () => {
   });
   it("conserve tous les écrans de l'ancien menu", () => {
     const hrefs = flat(buildNav(props(1)).flatMap((g) => g.items)).map((n) => n.href);
-    for (const h of ["/portefeuille", "/", "/logements", "/historique", "/alertes", "/equipe", "/methode", "/glossaire", "/bilan", "/rapports", "/proprietaires", "/integrations", "/modeles", "/modeles/cles", "/modeles/agents", "/modeles/budget", "/modeles/catalogue", "/parametres", "/parametres/compte", "/parametres/priorisation", "/parametres/demo"]) expect(hrefs).toContain(h);
+    for (const h of ["/portefeuille", "/", "/logements", "/historique", "/alertes", "/equipe", "/methode", "/glossaire", "/bilan", "/rapports", "/proprietaires", "/integrations", "/modeles", "/modeles/cles", "/modeles/agents", "/modeles/budget", "/modeles/catalogue", "/parametres", "/parametres/compte", "/parametres/equipe", "/parametres/priorisation", "/parametres/demo"]) expect(hrefs).toContain(h);
   });
   it("« Santé de la plateforme » n'existe que pour l'exploitant (US-120), sous Paramètres, réservé à l'ordinateur", () => {
     const find = (operator: boolean) => flat(buildNav(props(1), null, true, operator).flatMap((g) => g.items)).find((n) => n.id === "sante");

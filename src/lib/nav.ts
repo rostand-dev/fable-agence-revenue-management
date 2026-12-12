@@ -162,6 +162,7 @@ export function buildNav(properties: NavProperty[], currentPropertyId: string | 
       ] },
       { id: "parametres", label: "Paramètres", href: "/parametres", icon: "sliders", children: [
         { id: "compte", label: "Compte & sécurité", href: "/parametres/compte" },
+        { id: "membres", label: "Équipe & accès", href: "/parametres/equipe" },
         { id: "proprietaires", label: "Propriétaires", href: "/proprietaires" },
         { id: "integrations", label: "Intégrations", href: "/integrations" },
         { id: "modeles", label: "IA & modèles", href: "/modeles", children: [
@@ -201,7 +202,7 @@ export function currentNodeId(path: string, tab: string | null): string | null {
     return sectionNodeId(pid, section?.key ?? "apercu");
   }
   const leaves: [string, string][] = [["/portefeuille", "tableau-de-bord"], ["/alertes", "alertes"], ["/bilan", "bilan"], ["/rapports", "rapports"], ["/historique", "historique"],
-    ["/equipe", "equipe"], ["/methode", "methode"], ["/glossaire", "glossaire"], ["/parametres/compte", "compte"], ["/parametres/priorisation", "priorisation"], ["/parametres/demo", "demonstration"], ["/parametres/sante", "sante"], ["/parametres", "parametres"], ["/proprietaires", "proprietaires"], ["/integrations", "integrations"], ["/modeles/cles", "ia-cles"], ["/modeles/agents", "ia-agents"], ["/modeles/budget", "ia-budget"], ["/modeles/catalogue", "ia-catalogue"], ["/modeles", "modeles"]];
+    ["/equipe", "equipe"], ["/methode", "methode"], ["/glossaire", "glossaire"], ["/parametres/compte", "compte"], ["/parametres/equipe", "membres"], ["/parametres/priorisation", "priorisation"], ["/parametres/demo", "demonstration"], ["/parametres/sante", "sante"], ["/parametres", "parametres"], ["/proprietaires", "proprietaires"], ["/integrations", "integrations"], ["/modeles/cles", "ia-cles"], ["/modeles/agents", "ia-agents"], ["/modeles/budget", "ia-budget"], ["/modeles/catalogue", "ia-catalogue"], ["/modeles", "modeles"]];
   return leaves.find(([base]) => within(path, base))?.[1] ?? null;
 }
 
