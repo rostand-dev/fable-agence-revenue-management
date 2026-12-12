@@ -1,7 +1,7 @@
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
-import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { and, eq, lt } from "drizzle-orm";
 import { db, ensureMigrated, schema } from "@/db";
 import { PATH_HEADER } from "@/lib/nav";
@@ -13,9 +13,16 @@ import { MFA_PENDING_MINUTES } from "@/lib/mfa/policy";
 import { hasMfa } from "@/lib/mfa/service";
 import { roleRequiresMfa } from "@/lib/members/policy";
 import { isProtectedDemoAccount } from "@/lib/privacy/account-guard";
-import { idleMsFromEnv, isExpired, newExpiry, refreshedExpiry } from "@/lib/session-policy";
+import { idleMsFromEnv, isExpired, newExpiry, pastAbsoluteLimit, refreshedExpiry } from "@/lib/session-policy";
 
-const COOKIE = "ns_session";
+const secureCookies = () => (process.env.APP_URL ?? "").startsWith("https");
+/** Derrière HTTPS, le préfixe « __Host- » interdit à un sous-domaine d'écraser le cookie (le navigateur exige Secure, chemin « / » et aucun Domain). En HTTP (développement, tests), nom simple. */
+const cookieName = () => (secureCookies() ? "__Host-ns_session" : "ns_session");
+/**
+ * Identifiant de session en base = SHA-256 du jeton du cookie (audit SEC-012) : une lecture de la base ou d'une sauvegarde ne donne plus de session utilisable.
+ * Le jeton (32 octets aléatoires) n'a pas besoin d'un hachage lent.
+ */
+export const sessionDbId = (token: string): string => createHash("sha256").update(token).digest("hex");
 
 /** scrypt hors de la boucle d'événements : la version synchrone gelait tout le serveur pendant chaque calcul (déni de service par rafale de connexions, audit SEC-001). */
 function scryptAsync(pw: string, salt: Buffer): Promise<Buffer> {
@@ -55,18 +62,18 @@ export async function verifyPasswordDummy(pw: string): Promise<false> {
 export async function createSession(userId: string, opts: { passwordVerified?: boolean; mfaPending?: boolean; mfaVerified?: boolean; idpVerified?: boolean } = {}): Promise<void> {
   // connexion par mot de passe, par passkey ou par Google : un jeton « Rester connecté » laissé par quelqu'un d'autre sur ce navigateur ne doit pas rouvrir sa session plus tard
   if (opts.passwordVerified || opts.mfaVerified || opts.idpVerified) await forgetThisDevice();
-  const id = randomBytes(32).toString("hex");
+  const token = randomBytes(32).toString("hex"), id = sessionDbId(token);
   const expiresAt = opts.mfaPending ? newExpiry(MFA_PENDING_MINUTES * 60_000) : newExpiry(idleMsFromEnv());
   // ménage au passage : les sessions échues ne servent plus à rien
   await db.delete(schema.sessions).where(lt(schema.sessions.expiresAt, new Date()));
   await db.insert(schema.sessions).values({ id, userId, expiresAt, passwordVerifiedAt: opts.passwordVerified ? new Date() : null, idpVerifiedAt: opts.idpVerified ? new Date() : null, mfaPending: !!opts.mfaPending, mfaVerifiedAt: opts.mfaVerified ? new Date() : null, passkeyVerifiedAt: null });
   // cookie de session (sans date) : l'échéance qui fait foi est celle de la base, repoussée à chaque activité
-  (await cookies()).set(COOKIE, id, { httpOnly: true, sameSite: "lax", secure: (process.env.APP_URL ?? "").startsWith("https"), path: "/" });
+  (await cookies()).set(cookieName(), token, { httpOnly: true, sameSite: "lax", secure: secureCookies(), path: "/" });
 }
 export async function destroySession(): Promise<void> {
-  const jar = await cookies(); const id = jar.get(COOKIE)?.value;
-  if (id) await db.delete(schema.sessions).where(eq(schema.sessions.id, id));
-  jar.delete(COOKIE);
+  const jar = await cookies(); const token = jar.get(cookieName())?.value;
+  if (token) await db.delete(schema.sessions).where(eq(schema.sessions.id, sessionDbId(token)));
+  jar.delete(cookieName());
 }
 
 /** `sessionId` et `passwordVerified` servent aux actions sensibles (clés API) : voir lib/reauth.ts. */
@@ -84,14 +91,15 @@ export const MFA_GATE_PATH = "/securite-obligatoire";
  */
 export const getUserForSecurity = cache(async (): Promise<CurrentUser | null> => {
   await ensureMigrated();
-  const id = (await cookies()).get(COOKIE)?.value;
-  if (!id) return null;
+  const token = (await cookies()).get(cookieName())?.value;
+  if (!token) return null;
+  const id = sessionDbId(token);
   const rows = await db.select({ s: schema.sessions, u: schema.users, t: schema.tenants }).from(schema.sessions)
     .innerJoin(schema.users, eq(schema.users.id, schema.sessions.userId)).innerJoin(schema.tenants, eq(schema.tenants.id, schema.users.tenantId))
     .where(eq(schema.sessions.id, id)).limit(1);
   const r = rows[0];
   if (!r) return null;
-  if (isExpired(r.s.expiresAt)) {
+  if (isExpired(r.s.expiresAt) || pastAbsoluteLimit(r.s.createdAt)) {
     await db.delete(schema.sessions).where(eq(schema.sessions.id, id));
     return null;
   }
@@ -116,11 +124,12 @@ export const getUser = cache(async (): Promise<CurrentUser | null> => {
 export type PendingMfaUser = { sessionId: string; id: string; name: string; email: string; tenantId: string };
 export const getPendingMfaUser = cache(async (): Promise<PendingMfaUser | null> => {
   await ensureMigrated();
-  const id = (await cookies()).get(COOKIE)?.value;
-  if (!id) return null;
+  const token = (await cookies()).get(cookieName())?.value;
+  if (!token) return null;
+  const id = sessionDbId(token);
   const [r] = await db.select({ s: schema.sessions, u: schema.users }).from(schema.sessions).innerJoin(schema.users, eq(schema.users.id, schema.sessions.userId)).where(eq(schema.sessions.id, id)).limit(1);
   if (!r || !r.s.mfaPending) return null;
-  if (isExpired(r.s.expiresAt)) { await db.delete(schema.sessions).where(eq(schema.sessions.id, id)); return null; }
+  if (isExpired(r.s.expiresAt) || pastAbsoluteLimit(r.s.createdAt)) { await db.delete(schema.sessions).where(eq(schema.sessions.id, id)); return null; }
   return { sessionId: id, id: r.u.id, name: r.u.name, email: r.u.email, tenantId: r.u.tenantId };
 });
 /** Second facteur réussi : la session s'ouvre pour de bon (expiration glissante habituelle) et garde l'heure de la vérification. */

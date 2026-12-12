@@ -29,3 +29,24 @@ export function refreshedExpiry(expiresAt: Date, idleMs: number, now: number = D
   const next = now + idleMs;
   return next - expiresAt.getTime() >= REFRESH_STEP_MS ? new Date(next) : null;
 }
+
+export const DEFAULT_ABSOLUTE_HOURS = 24;
+/** Lit SESSION_ABSOLUTE_HOURS : durée de vie maximale d'une session, activité ou non (de 1 à 720 h). Valeur absente, invalide ou hors bornes : 24 h. Serveur uniquement, lu à chaque appel. */
+export function absoluteHoursFromEnv(raw: string | undefined = process.env.SESSION_ABSOLUTE_HOURS): number {
+  const n = Number(raw);
+  return raw?.trim() && Number.isFinite(n) && n >= 1 && n <= 720 ? n : DEFAULT_ABSOLUTE_HOURS;
+}
+/** Vrai si la session a plus de SESSION_ABSOLUTE_HOURS : même active, elle ne se prolonge plus (un cookie volé ne vit pas indéfiniment). */
+export function pastAbsoluteLimit(createdAt: Date, now: number = Date.now(), hours: number = absoluteHoursFromEnv()): boolean {
+  return now - createdAt.getTime() >= hours * 3_600_000;
+}
+
+/**
+ * Gestes à effet réel (exécuter ou annuler une action chez PriceLabs, publier une stratégie, activer un logement, écriture témoin) : refusés dans une session rétablie par
+ * « Rester connecté », qui n'a vu ni mot de passe, ni Google, ni second facteur (audit SEC-005). Un cookie « Rester connecté » volé ne suffit plus à modifier des prix.
+ * Retourne null si la session a été ouverte par une vraie authentification ; sinon le refus à renvoyer au formulaire.
+ */
+export function restoredSessionRefusal(u: { passwordVerified: boolean; idpVerifiedAt: Date | null; mfaVerifiedAt: Date | null }, what: string): { error: string } | null {
+  if (u.passwordVerified || u.idpVerifiedAt || u.mfaVerifiedAt) return null;
+  return { error: `Pour ${what}, ouvrez une nouvelle session : cette session a été rétablie par « Rester connecté ». Déconnectez-vous, puis reconnectez-vous avec votre mot de passe, Google ou une passkey.` };
+}

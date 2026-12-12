@@ -70,6 +70,10 @@ services:
       - EXECUTION_WATCH_MINUTES=${EXECUTION_WATCH_MINUTES:-5}
       # Facultatif : minutes d'inactivité avant déconnexion automatique (défaut 15, minimum 2). Sur la démo, la session expirée se rouvre seule.
       - SESSION_IDLE_MINUTES=${SESSION_IDLE_MINUTES:-15}
+      # Facultatif : durée de vie maximale d'une session en heures, activité ou non (défaut 24, de 1 à 720).
+      - SESSION_ABSOLUTE_HOURS=${SESSION_ABSOLUTE_HOURS:-24}
+      # Facultatif : contrôles au démarrage en production (défaut enforce : refuse de démarrer avec un APP_SECRET absent, court ou public ; warn : avertit seulement). Voir .env.example.
+      - STARTUP_CHECKS=${STARTUP_CHECKS:-enforce}
       # Facultatif : jours pendant lesquels un appareil reste reconnu après « Rester connecté sur cet appareil » (défaut 30, de 1 à 90 ; 0 désactive la fonction).
       - REMEMBER_ME_DAYS=${REMEMBER_ME_DAYS:-30}
       # Facultatif : nom affiché dans l'application d'authentification pour la double authentification (défaut « NuitSignal », jamais vide). Ex. « NuitSignal (staging) » pour distinguer les environnements.

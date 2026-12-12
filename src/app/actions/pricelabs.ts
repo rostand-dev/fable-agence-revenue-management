@@ -5,6 +5,7 @@ import { requireUser } from "@/lib/auth";
 import { refused } from "@/lib/rights";
 import { launch } from "@/lib/jobs/launch";
 import { confirmPasswordIfNeeded } from "@/lib/reauth";
+import { restoredSessionRefusal } from "@/lib/session-policy";
 import { connectPriceLabs, detachListing, disconnectPriceLabs, selectListing, setChannelOverrides, SyncError, syncPriceLabs, testPriceLabsConnection } from "@/lib/services/pricelabs-sync";
 import { runDailyReview } from "@/lib/services/review";
 import { retryWitnessRollback, startWitness, WitnessError } from "@/lib/services/pricelabs-witness";
@@ -62,6 +63,7 @@ export async function testPriceLabsAction(_: FormState, fd: FormData) {
  */
 async function runWitness(fn: (u: Awaited<ReturnType<typeof requireUser>>) => Promise<{ status: string; error: string | null }>): Promise<FormState> {
   const u = await requireUser();
+  const stale = restoredSessionRefusal(u, "lancer une écriture témoin"); if (stale) return stale;
   let r;
   try { r = await fn(u); }
   catch (e) { if (e instanceof WitnessError) return { error: e.message }; console.error("[pricelabs]", e instanceof Error ? e.message : e); return { error: "Erreur technique. Rien n'a été modifié." }; }
