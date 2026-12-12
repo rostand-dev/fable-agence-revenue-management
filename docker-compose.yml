@@ -72,7 +72,7 @@ services:
       - REMEMBER_ME_DAYS=${REMEMBER_ME_DAYS:-30}
       # Facultatif : nom affiché dans l'application d'authentification pour la double authentification (défaut « NuitSignal », jamais vide). Ex. « NuitSignal (staging) » pour distinguer les environnements.
       - MFA_ISSUER_NAME=${MFA_ISSUER_NAME:-NuitSignal}
-      # Passkeys (WebAuthn) : domaine de la partie de confiance. Défaut : le domaine parent de production (couvre connect. et staging.) ; ne plus le changer une fois des passkeys créées.
+      # Passkeys (WebAuthn) : domaine de la partie de confiance. Défaut : le domaine parent de production (couvre connect. et staging.) ; ne plus le changer une fois des passkeys créées. En local (docker compose up sur localhost), les passkeys restent désactivées : poser WEBAUTHN_RP_ID=localhost.
       # Sur une preview (autre domaine), les passkeys sont désactivées proprement ; la double authentification par application reste disponible. Jamais vide.
       - WEBAUTHN_RP_ID=${WEBAUTHN_RP_ID:-nuitsignal.rosyops.io}
       # Origines (schéma + hôte) autorisées à utiliser les passkeys, séparées par des virgules. Défaut : l'adresse publique (APP_URL). Jamais vide.

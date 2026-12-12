@@ -160,7 +160,7 @@ export async function verifyAssertion(cfg: WebAuthnConfig, o: { challengeId: str
   if (o.expect.kind === "session" && cred.userId !== o.expect.userId) return NO;
   // la poignée de compte renvoyée par l'appareil, quand elle existe, doit désigner le même compte
   const handle = o.response.response?.userHandle;
-  if (handle && Buffer.from(handle, "base64url").toString("utf8") !== cred.userId) return NO;
+  if (handle != null && handle !== "" && (typeof handle !== "string" || Buffer.from(handle, "base64url").toString("utf8") !== cred.userId)) return NO;
   try {
     const v = await verifyAuthenticationResponse({
       response: o.response, expectedChallenge: challenge, expectedOrigin: cfg.origins, expectedRPID: cfg.rpId, requireUserVerification: true,
