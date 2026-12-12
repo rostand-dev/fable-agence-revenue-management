@@ -37,14 +37,16 @@ export function issuerFromEnv(env: Env = process.env): string {
   if (u.protocol === "http:" && !isLoopback(u.hostname)) return DEFAULT_GOOGLE_ISSUER;
   return u.toString().replace(/\/+$/, "");
 }
-export const isLoopback = (host: string): boolean => host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host.endsWith(".localhost");
+export const isLoopback = (host: string): boolean => host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host === "::1" || host.endsWith(".localhost");
 
 /** Configuration complète, ou null : Google désactivé, ou identifiants absents. */
 export function googleConfig(env: Env = process.env): GoogleConfig | null {
   if (clean(env.OIDC_GOOGLE_ENABLED).toLowerCase() !== "true") return null;
   const clientId = given(env.OIDC_GOOGLE_CLIENT_ID), clientSecret = given(env.OIDC_GOOGLE_CLIENT_SECRET);
   if (!clientId || !clientSecret) return null;
-  const app = parseUrl(env.OIDC_GOOGLE_ORIGIN) ?? parseUrl(env.APP_URL) ?? new URL("http://localhost:3000");
+  // OIDC_GOOGLE_ORIGIN (tests) n'est reconnue que sur une machine locale : sur une autre adresse, elle est ignorée et APP_URL s'applique
+  const override = parseUrl(env.OIDC_GOOGLE_ORIGIN);
+  const app = (override && isLoopback(override.hostname) ? override : null) ?? parseUrl(env.APP_URL) ?? new URL("http://localhost:3000");
   return { issuer: issuerFromEnv(env), clientId, clientSecret, redirectUri: `${app.origin}${GOOGLE_CALLBACK_PATH}`, appOrigin: app.origin };
 }
 
@@ -73,6 +75,16 @@ export const normalizeEmail = (e: string): string => e.trim().toLowerCase();
 
 export const isIdpFresh = (verifiedAt: Date | null | undefined, now: number = Date.now()): boolean =>
   !!verifiedAt && now - verifiedAt.getTime() < IDP_FRESH_MINUTES * 60_000;
+
+/** Jour au format ISO (AAAA-MM-JJ) à l'heure de Paris, pour l'adresse de retour. */
+export const isoParisDay = (d: Date): string => d.toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
+/** Date lue dans une adresse : acceptée seulement au format ISO strict et existante, puis reformatée en français ; sinon undefined (jamais le texte brut). */
+export function frenchDayFromIso(raw: string | undefined): string | undefined {
+  if (!raw || !/^\d{4}-\d{2}-\d{2}$/.test(raw)) return undefined;
+  const d = new Date(`${raw}T12:00:00Z`);
+  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== raw) return undefined;
+  return d.toLocaleDateString("fr-FR", { timeZone: "UTC", day: "numeric", month: "long", year: "numeric" });
+}
 
 /** Messages affichés après le retour de Google (paramètre `google` de /connexion et de la page Sécurité). Clés inconnues : aucun message. */
 export const GOOGLE_MESSAGES: Record<string, { tone: "error" | "ok"; text: string }> = {

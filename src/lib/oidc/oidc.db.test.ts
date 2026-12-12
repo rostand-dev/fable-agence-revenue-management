@@ -19,7 +19,7 @@ import { startGoogleLinkAction, unlinkGoogleAction } from "@/app/actions/identit
 import { removePasskey } from "@/lib/webauthn/service";
 import { confirmEnrollment, startEnrollment } from "@/lib/mfa/service";
 import { totpAt } from "@/lib/mfa/totp";
-import { confirmPasswordIfNeeded, verifyPasswordNow } from "@/lib/reauth";
+import { confirmPasswordIfNeeded, verifyPasswordNow, verifySecondFactorNow } from "@/lib/reauth";
 import { GET as start } from "@/app/api/auth/google/start/route";
 import { GET as callback } from "@/app/api/auth/google/callback/route";
 import { googleConfig } from "./config";
@@ -45,12 +45,13 @@ const auditTypes = async (tenantId: string) => (await db.select({ t: schema.audi
 /** Ce que fait le navigateur chez le fournisseur : ouvre l'adresse d'autorisation, choisit la personne, suit la redirection. Retourne l'adresse de retour (code + state). */
 async function atProvider(authorizeUrl: string, who: { email: string; name?: string; sub?: string; verified?: boolean; deny?: boolean }): Promise<URL> {
   const u = new URL(authorizeUrl);
+  const provider = u.origin; // le faux fournisseur qui a servi l'adresse d'autorisation
   expect((await fetch(u)).status).toBe(200);
   const f = new URLSearchParams(Object.fromEntries(u.searchParams.entries()));
   f.set("email", who.email); f.set("name", who.name ?? "Personne Google"); if (who.sub) f.set("sub", who.sub);
   if (who.verified !== false) f.set("email_verified", "1");
   f.set("decision", who.deny ? "deny" : "allow");
-  const r = await fetch(`${fake.url}/authorize`, { method: "POST", body: f, redirect: "manual", headers: { "Content-Type": "application/x-www-form-urlencoded" } });
+  const r = await fetch(`${provider}/authorize`, { method: "POST", body: f, redirect: "manual", headers: { "Content-Type": "application/x-www-form-urlencoded" } });
   expect(r.status).toBe(302);
   return new URL(r.headers.get("location")!);
 }
@@ -134,6 +135,47 @@ describe("flux OIDC (code + PKCE) contre le faux fournisseur", () => {
       const b = await atProvider(au, { email: "a@gmail.test" });
       await expect(completeAuthorization(googleConfig()!, (await takeState())!, b.searchParams)).rejects.toThrow();
     } finally { process.env.OIDC_GOOGLE_CLIENT_SECRET = prev; }
+  });
+  it("le faux fournisseur refuse prompt=login (non documenté par Google) et accepte select_account", async () => {
+    const base = await beginAuthorization(cfg(), { mode: "login" });
+    const u = new URL(base);
+    u.searchParams.set("prompt", "login");
+    const bad = await fetch(u);
+    expect(bad.status).toBe(400);
+    expect(await bad.text()).toContain("invalid_request");
+    u.searchParams.set("prompt", "select_account");
+    expect((await fetch(u)).status).toBe(200);
+  });
+  it("sans jwks_uri dans les métadonnées : échec, la signature n'est jamais sautée", async () => {
+    const odd = await startFakeOidcServer({ omitJwksUri: true });
+    try {
+      const c = { ...cfg(), issuer: odd.url };
+      const authorize = await beginAuthorization(c, { mode: "login" });
+      const st = (await takeState())!;
+      const back = await atProvider(authorize, { email: `nojwks-${uniq()}@gmail.test` });
+      await expect(completeAuthorization(c, st, back.searchParams)).rejects.toThrow(/jwks_uri/);
+    } finally { await odd.close(); }
+  });
+  it("les clés publiques sont mises en cache : un seul chargement pour plusieurs retours", async () => {
+    const hits0 = fake.jwksHits();
+    for (let i = 0; i < 3; i++) {
+      const authorize = await beginAuthorization(cfg(), { mode: "login" });
+      const st = (await takeState())!;
+      const back = await atProvider(authorize, { email: `cache-${i}-${uniq()}@gmail.test` });
+      await completeAuthorization(cfg(), st, back.searchParams);
+    }
+    expect(fake.jwksHits() - hits0).toBeLessThanOrEqual(1);
+  });
+  it("usage unique du cookie d'état atomique : des retours simultanés, un seul passe", async () => {
+    await beginAuthorization(cfg(), { mode: "login" });
+    const raw = jar.get("ns_oidc")!;
+    const spy = vi.spyOn(jar, "delete").mockImplementation(() => false); // tous lisent le même cookie
+    try {
+      const results = await Promise.all(Array.from({ length: 8 }, () => takeState()));
+      expect(results.filter((r) => r !== null)).toHaveLength(1);
+    } finally { spy.mockRestore(); }
+    jar.set("ns_oidc", raw);
+    expect(await takeState()).toBeNull();
   });
   it("e-mail non vérifié : le drapeau est faux (l'application le refuse)", async () => {
     const back = await atProvider(await beginAuthorization(cfg(), { mode: "login" }), { email: "nv@gmail.test", verified: false });
@@ -377,7 +419,7 @@ describe("délai de grâce d'une suppression de compte", () => {
     const who = await linked(u);
     await pending(u, new Date(Date.now() + 20 * 86_400_000));
     const r = await viaGoogle({ email: who.email, sub: who.sub });
-    expect(r).toMatch(/^\/connexion\?google=suppression&date=/);
+    expect(r).toMatch(/^\/connexion\?google=suppression&date=\d{4}-\d{2}-\d{2}$/);
     expect(await getUser()).toBeNull();
     jar.clear();
     expect(await viaGoogle({ email: who.email, sub: who.sub }, "?cancel_deletion=1")).toBe("/?suppression=annulee");
@@ -410,6 +452,9 @@ describe("liaison depuis Sécurité (actions) et confirmation d'identité", () =
     expect(await redirectOf(callback(req(`${back.pathname}${back.search}`)))).toBe("/parametres/compte?google=lie#securite");
     expect((await googleIdentityOf(u.id))?.subject).toBe("sub-lier");
     expect(await auditTypes(u.tenantId)).toContain("identity.linked");
+    // l'adresse Google n'est écrite ni dans le résumé ni dans la charge de l'audit : le fournisseur seulement
+    const audits = await db.select().from(schema.auditEvents).where(eq(schema.auditEvents.tenantId, u.tenantId));
+    for (const a of audits.filter((x) => x.type === "identity.linked")) { expect(JSON.stringify([a.summary, a.payload])).not.toContain("gmail.test"); expect(a.payload).toMatchObject({ fournisseur: "google" }); }
     // déjà lié : refus propre
     expect(await startGoogleLinkAction({}, fd({ password: PASSWORD }))).toMatchObject({ error: expect.stringContaining("déjà lié") });
   });
@@ -436,6 +481,9 @@ describe("liaison depuis Sécurité (actions) et confirmation d'identité", () =
     await login(u);
     expect(await unlinkGoogleAction({}, fd({ password: "faux" }))).toMatchObject({ error: "Mot de passe incorrect." });
     expect(await unlinkGoogleAction({}, fd({ password: PASSWORD }))).toMatchObject({ ok: expect.any(String) });
+    const un = (await db.select().from(schema.auditEvents).where(eq(schema.auditEvents.tenantId, u.tenantId))).filter((a) => a.type === "identity.unlinked");
+    expect(un).toHaveLength(1);
+    expect(JSON.stringify([un[0].summary, un[0].payload])).not.toContain("@");
     const s = await account("solo2", { password: false });
     await linked(s);
     jar.clear(); await login(s, { idpVerified: true });
@@ -475,13 +523,13 @@ describe("liaison depuis Sécurité (actions) et confirmation d'identité", () =
       expect(await confirmPasswordIfNeeded(s, fd({}))).toMatchObject({ reauth: true });
       expect(await confirmPasswordIfNeeded(s, fd({ confirmPassword: PASSWORD }))).toBeNull();
     });
-    it("« Confirmer avec Google » : prompt=login, bon compte Google exigé, session marquée", async () => {
+    it("« Confirmer avec Google » : prompt=select_account, bon compte Google exigé, session marquée", async () => {
       const u = await account("reauth", { password: false });
       const who = await linked(u);
       await current(u, {});
       const authorize = await redirectOf(start(req("/api/auth/google/start?mode=reauth&next=%2Fparametres%2Fcompte%23securite")));
       const url = new URL(authorize);
-      expect(url.searchParams.get("prompt")).toBe("login");
+      expect(url.searchParams.get("prompt")).toBe("select_account");
       expect(url.searchParams.get("max_age")).toBe("0");
       expect(url.searchParams.get("login_hint")).toBe(who.email);
       // mauvais compte Google : refus, session non marquée
@@ -494,6 +542,46 @@ describe("liaison depuis Sécurité (actions) et confirmation d'identité", () =
       const fresh = (await getUser())!;
       expect(fresh.idpVerifiedAt).not.toBeNull();
       expect(await verifyPasswordNow(fresh, "", "exporter vos données")).toBeNull();
+    });
+    it("sans auth_time (Google ne l'envoie pas toujours) : acceptée si c'est le compte lié", async () => {
+      const u = await account("sans-auth-time", { password: false });
+      const who = await linked(u);
+      await current(u, {});
+      fake.omitAuthTime(true);
+      try {
+        const a = await redirectOf(start(req("/api/auth/google/start?mode=reauth&next=%2Fparametres%2Fcompte%23securite")));
+        const back = await atProvider(a, { email: who.email, sub: who.sub });
+        expect(await redirectOf(callback(req(`${back.pathname}${back.search}`)))).toBe("/parametres/compte#securite");
+        expect((await getUser())!.idpVerifiedAt).not.toBeNull();
+        // même sans auth_time, un autre compte Google reste refusé
+        const a2 = await redirectOf(start(req("/api/auth/google/start?mode=reauth&next=%2Fparametres%2Fcompte%23securite")));
+        const wrong = await atProvider(a2, { email: who.email, sub: "sub-intrus" });
+        expect(await redirectOf(callback(req(`${wrong.pathname}${wrong.search}`)))).toBe("/parametres/compte?google=autre-compte#securite");
+      } finally { fake.omitAuthTime(false); }
+    });
+    it("auth_time présent mais ancien (plus de 5 minutes) : refusé", async () => {
+      const u = await account("auth-time-ancien", { password: false });
+      const who = await linked(u);
+      await current(u, {});
+      const a = await redirectOf(start(req("/api/auth/google/start?mode=reauth&next=%2Fparametres%2Fcompte%23securite")));
+      const back = await atProvider(a, { email: who.email, sub: who.sub });
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 6 * 60_000 });
+      try { expect(await redirectOf(callback(req(`${back.pathname}${back.search}`)))).toBe("/parametres/compte?google=echec#securite"); } finally { vi.useRealTimers(); }
+      expect((await getUser())!.idpVerifiedAt).toBeNull();
+    });
+    it("compte sans mot de passe avec second facteur : le code est exigé à chaque fois, même session fraîche", async () => {
+      const u = await account("toujours", { password: false });
+      await linked(u);
+      await db.insert(schema.webauthnCredentials).values({ id: newId("pk"), userId: u.id, credentialId: `cred-${uniq()}`, publicKey: "x", name: "Clé" });
+      const s = await current(u, {});
+      await db.update(schema.sessions).set({ mfaVerifiedAt: new Date() }).where(eq(schema.sessions.id, s.sessionId));
+      const fresh = (await getUser())!;
+      expect(await verifySecondFactorNow(fresh, "")).toMatchObject({ field: "mfaCode" });
+      expect(await verifySecondFactorNow(fresh, "123456")).toMatchObject({ field: "mfaCode" });
+      // un compte avec mot de passe, même session fraîche mais sans MFA : rien à fournir
+      const p = await account("avec-mdp");
+      const ps = await current(p, { passwordVerified: true });
+      expect(await verifySecondFactorNow(ps, "")).toBeNull();
     });
     it("la confirmation exige d'être connecté et d'avoir un Google lié", async () => {
       expect(await redirectOf(start(req("/api/auth/google/start?mode=reauth")))).toBe("/connexion");

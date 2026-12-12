@@ -10,8 +10,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
 import * as client from "openid-client";
-import { createRemoteJWKSet, jwtVerify } from "jose";
-import { allowAttempt } from "@/lib/rate-limit";
+import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
+import { db, schema } from "@/db";
 import { decryptSecret, encryptSecret } from "@/lib/secret";
 import { safeNext } from "@/lib/remember-policy";
 import { isLoopback, OIDC_STATE_MINUTES, type GoogleConfig, type OidcMode, type OidcState } from "./config";
@@ -20,6 +20,14 @@ const COOKIE = "ns_oidc";
 const SCOPE = "openid email profile";
 
 const configs = new Map<string, { at: number; config: client.Configuration }>();
+/** Clés publiques par émetteur : un seul jeu distant par émetteur (jose le garde en cache et le renouvelle), au lieu d'un nouveau à chaque retour. */
+const jwksSets = new Map<string, JWTVerifyGetKey>();
+function jwksFor(issuer: string, jwksUri: string): JWTVerifyGetKey {
+  const key = `${issuer}|${jwksUri}`;
+  let set = jwksSets.get(key);
+  if (!set) { set = createRemoteJWKSet(new URL(jwksUri)); jwksSets.set(key, set); }
+  return set;
+}
 /** Métadonnées du fournisseur (découverte), gardées une heure en mémoire. */
 async function providerConfig(cfg: GoogleConfig): Promise<client.Configuration> {
   const key = `${cfg.issuer}|${cfg.clientId}|${createHash("sha256").update(cfg.clientSecret).digest("hex").slice(0, 16)}`;
@@ -49,8 +57,10 @@ export async function beginAuthorization(cfg: GoogleConfig, o: StartOptions): Pr
     redirect_uri: cfg.redirectUri, scope: SCOPE, response_type: "code", state, nonce,
     code_challenge: await client.calculatePKCECodeChallenge(codeVerifier), code_challenge_method: "S256",
   };
-  // confirmation d'identité : Google doit redemander la connexion (pas de session Google réutilisée en silence)
-  if (o.mode === "reauth") { params.prompt = "login"; params.max_age = "0"; }
+  // « Confirmation Google » : Google ne documente pas prompt=login. On demande le sélecteur de compte (prompt=select_account) et max_age=0.
+  // Limite assumée : Google n'envoie pas toujours `auth_time` ; sans lui, la fraîcheur ne se prouve pas par l'id_token, on accepte parce que la personne vient de passer par le sélecteur de compte
+  // (le callback exige en plus que le `sub` soit celui du compte lié). Si `auth_time` est présent, il doit dater de moins de 5 minutes (callback).
+  if (o.mode === "reauth") { params.prompt = "select_account"; params.max_age = "0"; }
   else if (o.mode === "link") params.prompt = "select_account";
   if (o.loginHint) params.login_hint = o.loginHint;
   const url = client.buildAuthorizationUrl(config, params);
@@ -68,8 +78,10 @@ export async function takeState(): Promise<OidcState | null> {
   try { s = JSON.parse(decryptSecret(raw)) as OidcState; } catch { return null; }
   if (!s || typeof s.id !== "string" || typeof s.state !== "string" || typeof s.nonce !== "string" || typeof s.codeVerifier !== "string" || !(s.exp > Date.now())) return null;
   // usage unique côté serveur : un cookie recopié ne passe pas une seconde fois
-  const key = createHash("sha256").update(`oidc-state:${s.id}`).digest("hex");
-  if (!(await allowAttempt("oidc-state-used", key, 1, OIDC_STATE_MINUTES * 60_000))) return null;
+  // atomique : l'identifiant du cookie est la clé primaire de la ligne ; deux retours simultanés ne peuvent pas l'insérer tous les deux
+  const rowId = "oidc_" + createHash("sha256").update(`oidc-state:${s.id}`).digest("hex").slice(0, 40);
+  const claimed = await db.insert(schema.authAttempts).values({ id: rowId, kind: "oidc-state-used", keyHash: rowId }).onConflictDoNothing().returning({ id: schema.authAttempts.id });
+  if (claimed.length !== 1) return null;
   return s;
 }
 
@@ -87,10 +99,9 @@ export async function completeAuthorization(cfg: GoogleConfig, st: OidcState, re
   const claims = tokens.claims();
   if (!idToken || !claims) throw new Error("id_token absent");
   const meta = config.serverMetadata();
-  if (meta.jwks_uri) {
-    const jwks = createRemoteJWKSet(new URL(meta.jwks_uri));
-    await jwtVerify(idToken, jwks, { issuer: meta.issuer, audience: cfg.clientId, algorithms: ["RS256"] });
-  }
+  // sans jwks_uri, la signature ne peut pas être vérifiée : on échoue plutôt que de sauter le contrôle
+  if (!meta.jwks_uri) throw new Error("jwks_uri absent des métadonnées du fournisseur");
+  await jwtVerify(idToken, jwksFor(meta.issuer, meta.jwks_uri), { issuer: meta.issuer, audience: cfg.clientId, algorithms: ["RS256"] });
   const sub = typeof claims.sub === "string" ? claims.sub : "", email = typeof claims.email === "string" ? claims.email : "";
   if (!sub || sub.length > 255 || !email) throw new Error("revendications incomplètes");
   // Google envoie un booléen ; certains fournisseurs envoient la chaîne « true »

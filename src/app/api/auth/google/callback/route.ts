@@ -12,15 +12,15 @@ import { clientIp, rateKey } from "@/lib/password-reset";
 import { isProtectedDemoAccount } from "@/lib/privacy/account-guard";
 import { allowAttempt } from "@/lib/rate-limit";
 import { issueRememberToken } from "@/lib/remember";
-import { googleEnabledFor, OIDC_CALLBACK_PER_HOUR_IP, type OidcMode } from "@/lib/oidc/config";
+import { googleEnabledFor, isoParisDay, OIDC_CALLBACK_PER_HOUR_IP, type OidcMode } from "@/lib/oidc/config";
 import { completeAuthorization, takeState, type GoogleClaims } from "@/lib/oidc/flow";
 import { googleIdentityOf, linkGoogleIdentity, signInWithGoogle } from "@/lib/oidc/service";
-import { cancelDeletionOnLogin, deletionStateAtLogin, frenchDay } from "@/lib/services/account-deletion";
+import { cancelDeletionOnLogin, deletionStateAtLogin } from "@/lib/services/account-deletion";
 import { requestOrigin } from "@/lib/webauthn/config";
 
 export const dynamic = "force-dynamic";
 
-/** Une confirmation Google plus ancienne que ça n'est pas une confirmation (quand Google renseigne `auth_time`). */
+/** Une confirmation Google plus ancienne que ça n'est pas une confirmation. Si `auth_time` est absent (Google ne l'envoie pas toujours), on accepte : la personne vient de passer par le sélecteur de compte (prompt=select_account&max_age=0) et le `sub` doit être celui du compte lié. */
 const REAUTH_MAX_AGE_S = 300;
 const failTo = (mode: OidcMode, code: string) => mode === "login" ? `/connexion?google=${code}` : `/parametres/compte?google=${code}#securite`;
 
@@ -75,7 +75,7 @@ async function finishLogin(st: Awaited<ReturnType<typeof takeState>> & object, c
   // US-123 : mêmes règles qu'au mot de passe. Échéance passée : refus. Délai de grâce : se connecter ANNULE la suppression, la personne le confirme d'abord.
   const deletion = await deletionStateAtLogin(u.id);
   if (deletion.state === "due") redirect(failTo("login", "suppression-due"));
-  if (deletion.state === "grace" && !st.cancelDeletion) redirect(`/connexion?google=suppression&date=${encodeURIComponent(frenchDay(deletion.purgeAt))}`);
+  if (deletion.state === "grace" && !st.cancelDeletion) redirect(`/connexion?google=suppression&date=${isoParisDay(deletion.purgeAt)}`);
   // double authentification active : session « en attente », le second facteur se donne sur /connexion/verification ; « Rester connecté » est reporté après lui
   if (await hasMfa(u.id)) {
     await createSession(u.id, { idpVerified: true, mfaPending: true });

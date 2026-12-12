@@ -262,10 +262,10 @@ test.describe("Connexion avec Google", () => {
     await capture(page, "confirmer-avec-google");
     await export_.getByRole("button", { name: "Exporter mes données" }).click();
     await expect(export_.getByRole("alert")).toContainText("confirmez d'abord votre identité avec Google");
-    // Google redemande la connexion (prompt=login) ; un autre compte Google est refusé
+    // Google redemande la connexion (prompt=select_account) ; un autre compte Google est refusé
     await export_.getByTestId("google-reauth").click();
     await page.waitForURL((url) => url.origin === FAKE && url.pathname === "/authorize");
-    await expect(page.locator("main")).toContainText("Reconfirmation demandée");
+    expect(new URL(page.url()).searchParams.get("prompt")).toBe("select_account");
     const sub = (await identites(u.id))[0].subject as string;
     await chezGoogle(page, { email, sub: "sub-autre-compte" });
     await page.waitForURL(/google=autre-compte/);

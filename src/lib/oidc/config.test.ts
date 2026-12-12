@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { canUnlinkIdentity } from "./service-rules";
-import { DEFAULT_GOOGLE_ISSUER, GOOGLE_MESSAGES, googleConfig, googleEnabledFor, IDP_FRESH_MINUTES, isIdpFresh, issuerFromEnv, NOT_CONFIGURED } from "./config";
+import { DEFAULT_GOOGLE_ISSUER, frenchDayFromIso, isoParisDay, GOOGLE_MESSAGES, googleConfig, googleEnabledFor, IDP_FRESH_MINUTES, isIdpFresh, issuerFromEnv, NOT_CONFIGURED } from "./config";
 
 const ok = { OIDC_GOOGLE_ENABLED: "true", OIDC_GOOGLE_CLIENT_ID: "id.apps.googleusercontent.com", OIDC_GOOGLE_CLIENT_SECRET: "s3cret", APP_URL: "https://connect.nuitsignal.rosyops.io" };
 
@@ -23,6 +23,10 @@ describe("configuration Google", () => {
     expect(googleConfig({ ...ok, APP_URL: "https://staging.nuitsignal.rosyops.io/chemin?x=1" })?.redirectUri).toBe("https://staging.nuitsignal.rosyops.io/api/auth/google/callback");
     expect(googleConfig({ ...ok, APP_URL: undefined })?.redirectUri).toBe("http://localhost:3000/api/auth/google/callback");
     expect(googleConfig({ ...ok, OIDC_GOOGLE_ORIGIN: "http://localhost:3000" })?.redirectUri).toBe("http://localhost:3000/api/auth/google/callback");
+  });
+  it("OIDC_GOOGLE_ORIGIN : acceptée seulement si l'hôte est local, sinon ignorée (APP_URL s'applique)", () => {
+    for (const o of ["http://localhost:3000", "http://127.0.0.1:3000", "http://[::1]:3000"]) expect(googleConfig({ ...ok, OIDC_GOOGLE_ORIGIN: o })?.appOrigin, o).toBe(new URL(o).origin);
+    for (const o of ["https://evil.example", "http://evil.example:3000", "https://localhost.evil.example", "http://10.0.0.5:3000"]) expect(googleConfig({ ...ok, OIDC_GOOGLE_ORIGIN: o })?.redirectUri, o).toBe("https://connect.nuitsignal.rosyops.io/api/auth/google/callback");
   });
   it("émetteur : Google par défaut ; http seulement vers la machine locale", () => {
     expect(issuerFromEnv({})).toBe(DEFAULT_GOOGLE_ISSUER);
@@ -49,6 +53,14 @@ describe("confirmation d'identité chez Google", () => {
     expect(isIdpFresh(new Date(now - (IDP_FRESH_MINUTES * 60_000 - 1000)), now)).toBe(true);
     expect(isIdpFresh(new Date(now - IDP_FRESH_MINUTES * 60_000), now)).toBe(false);
   });
+});
+
+describe("date de la bannière de suppression", () => {
+  it("ISO strict reformatée ; tout autre texte est ignoré", () => {
+    expect(frenchDayFromIso("2026-12-31")).toBe("31 décembre 2026");
+    for (const bad of [undefined, "", "31/12/2026", "2026-13-01", "2026-02-30", "<script>alert(1)</script>", "2026-12-31<b>", "2026-12-31T00:00:00Z", "Il sera supprimé demain"]) expect(frenchDayFromIso(bad), String(bad)).toBeUndefined();
+  });
+  it("jour de Paris au format ISO", () => { expect(isoParisDay(new Date("2026-12-31T23:30:00Z"))).toBe("2027-01-01"); });
 });
 
 describe("dernier moyen de connexion", () => {

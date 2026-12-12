@@ -96,8 +96,16 @@ export async function verifyPasswordNow(u: CurrentUser, password: string, what: 
   return null;
 }
 
-/** Second facteur d'une action sensible (export, suppression) : null si la MFA est inactive, récemment vérifiée ou si le code est bon. */
+/**
+ * Second facteur d'une action sensible (export, suppression, liaison/déliaison Google, ajout de passkey).
+ *  - Compte AVEC mot de passe : null si la MFA est inactive, récemment vérifiée ou si le code est bon.
+ *  - Compte SANS mot de passe ayant un second facteur : le second facteur remplace le mot de passe, il est donc exigé À CHAQUE FOIS
+ *    (comme un compte avec mot de passe redonne son mot de passe), quelle que soit la fraîcheur de la session.
+ *  - Compte sans mot de passe ni second facteur : rien ici ; la fenêtre « confirmation Google de moins de 5 minutes » (verifyPasswordNow) reste la seule garde, limite assumée (voir README).
+ */
 export async function verifySecondFactorNow(u: CurrentUser, code: string): Promise<{ error: string; field: string } | null> {
+  const [row] = await db.select({ hash: schema.users.passwordHash }).from(schema.users).where(eq(schema.users.id, u.id));
+  if (row && !row.hash && (await hasMfa(u.id))) return verifySecondFactorAlways(u, code);
   if (!(await secondFactorNeeded(u))) return null;
   const bad = await checkMfaCode(u, code);
   return bad ? { error: bad, field: MFA_FIELD } : null;

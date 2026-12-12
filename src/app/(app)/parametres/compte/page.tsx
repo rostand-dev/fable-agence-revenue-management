@@ -44,7 +44,8 @@ export default async function Compte({ searchParams }: { searchParams: Promise<{
   const unlink = canUnlinkIdentity(methods);
   const { google } = await searchParams;
   const googleNotice = google && Object.hasOwn(GOOGLE_MESSAGES, google) ? GOOGLE_MESSAGES[google] : null;
-  const mfaMode: MfaMode = !anyFactor ? "off" : isMfaFresh(user.mfaVerifiedAt) ? "fresh" : "needed";
+  // compte sans mot de passe : le second facteur remplace le mot de passe, il est demandé à chaque fois (lib/reauth.ts, verifySecondFactorNow)
+  const mfaMode: MfaMode = !anyFactor ? "off" : isMfaFresh(user.mfaVerifiedAt) && methods.password ? "fresh" : "needed";
   // confirmation d'identité des actions sensibles : mot de passe ; sans mot de passe, le second facteur ; sans second facteur, une confirmation Google récente (voir lib/reauth.ts)
   const reauth: ReauthKind = methods.password ? { mode: "password" } : anyFactor ? { mode: "second-factor" } : { mode: "google", fresh: isIdpFresh(user.idpVerifiedAt), available: !!googleCfg };
   // activer la double authentification sans mot de passe exige une preuve récente (Google ou second facteur) : jamais « rien »

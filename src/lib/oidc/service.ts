@@ -105,7 +105,7 @@ export async function linkGoogleIdentity(u: IdentityUser, c: GoogleClaims): Prom
     const inserted = await tx.insert(schema.userIdentities).values({ id: newId("idn"), userId: u.id, provider: GOOGLE_PROVIDER, subject: c.sub, email: c.email, lastLoginAt: new Date() })
       .onConflictDoNothing().returning({ id: schema.userIdentities.id });
     if (inserted.length !== 1) return { ok: false, code: "deja-lie", error: GOOGLE_ALREADY_LINKED } as const;
-    await recordAudit(tx, { tenantId: u.tenantId, actor: userActor(u.id), type: "identity.linked", entity: "User", entityId: u.id, summary: `${u.name} lie son compte Google (${c.email}).`, payload: { fournisseur: GOOGLE_PROVIDER, email: c.email } });
+    await recordAudit(tx, { tenantId: u.tenantId, actor: userActor(u.id), type: "identity.linked", entity: "User", entityId: u.id, summary: `${u.name} lie son compte Google.`, payload: { fournisseur: GOOGLE_PROVIDER } });
     return { ok: true } as const;
   });
   if (out.ok && !("already" in out)) notify(u, "linked", c.email);
@@ -122,7 +122,7 @@ export async function unlinkGoogleIdentity(u: IdentityUser): Promise<{ ok: true 
     const verdict = canUnlinkIdentity(await signInMethods(u.id, tx));
     if (!verdict.ok) return { error: verdict.reason, email: "" };
     await tx.delete(schema.userIdentities).where(eq(schema.userIdentities.id, row.id));
-    await recordAudit(tx, { tenantId: u.tenantId, actor: userActor(u.id), type: "identity.unlinked", entity: "User", entityId: u.id, summary: `${u.name} délie son compte Google (${row.email}).`, payload: { fournisseur: GOOGLE_PROVIDER, email: row.email } });
+    await recordAudit(tx, { tenantId: u.tenantId, actor: userActor(u.id), type: "identity.unlinked", entity: "User", entityId: u.id, summary: `${u.name} délie son compte Google.`, payload: { fournisseur: GOOGLE_PROVIDER } });
     return { error: undefined, email: row.email };
   });
   if (out.error !== undefined) return { ok: false, error: out.error };
