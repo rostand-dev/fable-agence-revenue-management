@@ -71,6 +71,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # Dépendances de production : une vulnérabilité haute ou critique connue fait échouer la CI (audit sécurité SEC-014). Les dépendances de développement (drizzle-kit) ne partent pas en production.
+      - run: npm audit --omit=dev --audit-level=high
       - run: npm run typecheck
       - run: npm test
       # Golden cases du moteur et des agents IA (US-075) : fournisseur scripté, aucun réseau, aucune écriture externe (contrôle statique des imports).

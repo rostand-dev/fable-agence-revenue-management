@@ -6,7 +6,10 @@ const base = { appUrl: "https://app.exemple.test/", link: "https://app.exemple.t
 describe("e-mail d'invitation", () => {
   it("gabarit mobile, lien en bouton et en clair, texte brut, échappement", () => {
     const m = memberInvitationEmail(base);
-    expect(m.subject).toContain("Léa vous invite");
+    // objet fixe : ni le nom de l'invitant ni celui de l'espace (libres) n'y figurent
+    expect(m.subject).toBe("Invitation à rejoindre un espace NuitSignal");
+    expect(m.subject).not.toMatch(/Léa|Soleil/);
+    expect(m.text).toContain("Léa vous invite");
     expect(m.html).toContain('name="viewport"');
     expect(m.html).toContain("max-width:480px");
     expect(m.html).toContain("https://app.exemple.test/invitation/TOKEN");
