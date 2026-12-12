@@ -9,7 +9,7 @@ import { buildAccountExport, ExportTooLargeError } from "./account-data";
 async function account(label: string) {
   const t = await makeTenant(label);
   const email = `${label.toLowerCase()}-${t.userId}@exemple.test`, name = `Prénom ${label}`;
-  await db.update(schema.users).set({ email, name, passwordHash: hashPassword("mot-de-passe-solide-1") }).where(eq(schema.users.id, t.userId));
+  await db.update(schema.users).set({ email, name, passwordHash: await hashPassword("mot-de-passe-solide-1") }).where(eq(schema.users.id, t.userId));
   return { ...t, email, name };
 }
 

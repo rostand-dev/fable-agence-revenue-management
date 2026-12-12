@@ -17,7 +17,19 @@ const nextConfig = {
       { key: "X-Frame-Options", value: "DENY" },
       { key: "X-Content-Type-Options", value: "nosniff" },
     ];
+    // en-têtes de toutes les pages et routes (audit SEC-002). La CSP appliquée ici ne porte que sur le cadrage, la base et les objets : les scripts en ligne de Next
+    // (hydratation, amorçage de l'écran d'accueil) demanderaient un nonce par requête avant de pouvoir restreindre script-src sans tout casser.
+    // HSTS sans includeSubDomains : le domaine de l'application partage son parent avec d'autres sites ; un navigateur ignore HSTS reçu en HTTP (développement).
+    const globalHeaders = [
+      { key: "X-Frame-Options", value: "DENY" },
+      { key: "Content-Security-Policy", value: "frame-ancestors 'none'; base-uri 'self'; object-src 'none'" },
+      { key: "X-Content-Type-Options", value: "nosniff" },
+      { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+      { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()" },
+      { key: "Strict-Transport-Security", value: "max-age=31536000" },
+    ];
     return [
+      { source: "/:path*", headers: globalHeaders },
       // service worker : jamais gardé par le navigateur ni par un intermédiaire, pour qu'une nouvelle version (ou son retrait) soit prise au prochain chargement
       { source: "/sw.js", headers: [{ key: "Cache-Control", value: "no-cache, no-store, must-revalidate" }] },
       // portraits de l'équipe : dossier versionné, donc gardés un an par le navigateur

@@ -29,7 +29,7 @@ beforeEach(() => { jar.clear(); mails.length = 0; delete process.env.MFA_REQUIRE
 
 async function addUser(tenantId: string, role: Role, label = role) {
   const id = newId("usr"), email = `${label.toLowerCase()}-${uniq()}@test.local`;
-  await db.insert(schema.users).values({ id, tenantId, email, name: `Test ${label}`, passwordHash: hashPassword("le-bon-mot-de-passe-12"), role });
+  await db.insert(schema.users).values({ id, tenantId, email, name: `Test ${label}`, passwordHash: await hashPassword("le-bon-mot-de-passe-12"), role });
   return { id, email, name: `Test ${label}`, tenantId, role } as Actor & { email: string };
 }
 const tokenFrom = (to: string): string => { const m = [...mails].reverse().find((x) => x.to === to); const t = m?.text.match(/\/invitation\/([A-Za-z0-9_-]{43})/)?.[1]; if (!t) throw new Error("aucun lien d'invitation envoyé à " + to); return t; };
@@ -112,7 +112,7 @@ describe("acceptation", () => {
     const { actor } = await makeTenant("accept"); const to = `a-${uniq()}@test.local`;
     await inviteMember(actor, { email: to, role: "OTA_OPERATOR" });
     const token = tokenFrom(to);
-    const r = await acceptInvitation(token, { name: "Nina Test", passwordHash: hashPassword("un-mot-de-passe-solide-1") });
+    const r = await acceptInvitation(token, { name: "Nina Test", passwordHash: await hashPassword("un-mot-de-passe-solide-1") });
     expect(r.kind).toBe("joined");
     const [u] = await db.select().from(schema.users).where(eq(schema.users.email, to));
     expect(u).toMatchObject({ tenantId: actor.tenantId, role: "OTA_OPERATOR", name: "Nina Test" });
@@ -184,7 +184,7 @@ describe("acceptation", () => {
     expect((await acceptInvitation(token, { name: "Gaëlle", passwordHash: null, google: { sub, email: to } })).kind).toBe("google-linked");
     expect((await rows(actor.tenantId))[0].acceptedAt).toBeNull();
     expect((await db.select().from(schema.users).where(eq(schema.users.email, to))).length).toBe(0);
-    expect((await acceptInvitation(token, { name: "Gaëlle", passwordHash: hashPassword("le-bon-mot-de-passe-12") })).kind).toBe("joined");
+    expect((await acceptInvitation(token, { name: "Gaëlle", passwordHash: await hashPassword("le-bon-mot-de-passe-12") })).kind).toBe("joined");
   });
 
   it("l'invitant qui n'a plus le droit ou a quitté l'espace : l'invitation ne vaut plus", async () => {

@@ -1,7 +1,7 @@
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
-import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { and, eq, lt } from "drizzle-orm";
 import { db, ensureMigrated, schema } from "@/db";
 import { PATH_HEADER } from "@/lib/nav";
@@ -17,17 +17,31 @@ import { idleMsFromEnv, isExpired, newExpiry, refreshedExpiry } from "@/lib/sess
 
 const COOKIE = "ns_session";
 
-export function hashPassword(pw: string): string {
+/** scrypt hors de la boucle d'événements : la version synchrone gelait tout le serveur pendant chaque calcul (déni de service par rafale de connexions, audit SEC-001). */
+function scryptAsync(pw: string, salt: Buffer): Promise<Buffer> {
+  return new Promise((resolve, reject) => scrypt(pw, salt, 64, (err, key) => (err ? reject(err) : resolve(key))));
+}
+export async function hashPassword(pw: string): Promise<string> {
   const salt = randomBytes(16);
-  return `scrypt$${salt.toString("hex")}$${scryptSync(pw, salt, 64).toString("hex")}`;
+  return `scrypt$${salt.toString("hex")}$${(await scryptAsync(pw, salt)).toString("hex")}`;
 }
 /** `stored` vide : compte sans mot de passe (créé par Google) : aucun mot de passe ne correspond. */
-export function verifyPassword(pw: string, stored: string | null | undefined): boolean {
+export async function verifyPassword(pw: string, stored: string | null | undefined): Promise<boolean> {
   if (!stored) return false;
   const [algo, salt, hash] = stored.split("$");
   if (algo !== "scrypt" || !salt || !hash) return false;
-  const a = Buffer.from(hash, "hex"), b = scryptSync(pw, Buffer.from(salt, "hex"), 64);
+  const a = Buffer.from(hash, "hex"), b = await scryptAsync(pw, Buffer.from(salt, "hex"));
   return a.length === b.length && timingSafeEqual(a, b);
+}
+/**
+ * Même durée de calcul pour un compte inconnu ou sans mot de passe que pour un compte réel : la rapidité de la réponse ne dit pas si l'adresse existe (audit SEC-010).
+ * Le hachage factice est calculé une fois, avec un mot de passe aléatoire propre au processus ; aucun mot de passe saisi ne lui correspond.
+ */
+let dummyHash: Promise<string> | null = null;
+export async function verifyPasswordDummy(pw: string): Promise<false> {
+  dummyHash ??= hashPassword(randomBytes(16).toString("hex"));
+  await verifyPassword(pw, await dummyHash);
+  return false;
 }
 
 /**

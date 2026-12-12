@@ -54,7 +54,7 @@ async function main() {
   await ensureMigrated();
   const now = new Date(), today = todayISO(now);
   const templates = buildDemo(today);
-  const passwordHash = hashPassword(CHARGE_PASSWORD);
+  const passwordHash = await hashPassword(CHARGE_PASSWORD);
   const caps = capabilityFlags({ isDemo: false, killSwitch: {} });
   const defaultCaps = Object.fromEntries(PROVIDERS.map((p) => [p, Object.fromEntries(capabilitiesOf(p).map((c) => [c.id, caps[c.id]]))]));
   const chunk = async <T,>(rows: T[], size: number, f: (part: T[]) => Promise<unknown>) => { for (let i = 0; i < rows.length; i += size) await f(rows.slice(i, i + size)); };

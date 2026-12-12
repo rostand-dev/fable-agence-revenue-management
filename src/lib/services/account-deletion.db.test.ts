@@ -18,7 +18,7 @@ const day = 86_400_000;
 async function account(label: string) {
   const t = await makeTenant(label);
   const email = `${label.toLowerCase().replace(/\W/g, "")}-${t.userId}@exemple.test`, name = `Prénom ${label}`;
-  await db.update(schema.users).set({ email, name, passwordHash: hashPassword("mot-de-passe-solide-1") }).where(eq(schema.users.id, t.userId));
+  await db.update(schema.users).set({ email, name, passwordHash: await hashPassword("mot-de-passe-solide-1") }).where(eq(schema.users.id, t.userId));
   await db.update(schema.tenants).set({ name: `Société ${label}` }).where(eq(schema.tenants.id, t.tenantId));
   return { ...t, email, name, user: { id: t.userId, name, email, tenantId: t.tenantId } };
 }

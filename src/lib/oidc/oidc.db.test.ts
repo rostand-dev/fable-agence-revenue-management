@@ -67,7 +67,7 @@ async function viaGoogle(who: Parameters<typeof atProvider>[1], q = ""): Promise
 async function account(label: string, o: { password?: boolean; email?: string } = {}) {
   const t = await makeTenant(label);
   const email = o.email ?? `${t.userId}@test.local`;
-  await db.update(schema.users).set({ email, passwordHash: o.password === false ? null : hashPassword(PASSWORD) }).where(eq(schema.users.id, t.userId));
+  await db.update(schema.users).set({ email, passwordHash: o.password === false ? null : await hashPassword(PASSWORD) }).where(eq(schema.users.id, t.userId));
   return { id: t.userId, name: `Utilisateur ${label}`, email, tenantId: t.tenantId };
 }
 async function linked(u: { id: string }, sub = `sub-${uniq()}`, email = `g-${uniq()}@gmail.test`) {
