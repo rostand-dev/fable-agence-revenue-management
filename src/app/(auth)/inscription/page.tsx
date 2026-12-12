@@ -1,7 +1,10 @@
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { demoReadonly, demoSignupUrl } from "@/lib/demo-mode";
 import { signupAction } from "@/app/actions/auth";
 import { getUser } from "@/lib/auth";
+import { googleEnabledFor } from "@/lib/oidc/config";
+import { requestOrigin } from "@/lib/webauthn/config";
 import { signupConfirmationEnabled } from "@/lib/signup";
 import { AuthFrame } from "../AuthFrame";
 import { AuthForm } from "../AuthForm";
@@ -11,5 +14,5 @@ export const dynamic = "force-dynamic";
 export default async function Page() {
   if (demoReadonly()) redirect(demoSignupUrl() ?? "/demo"); // démo : la création de compte se fait sur la production
   if (await getUser()) redirect("/");
-  return <AuthFrame><AuthForm mode="signup" action={signupAction} confirmation={signupConfirmationEnabled()} /></AuthFrame>;
+  return <AuthFrame><AuthForm mode="signup" action={signupAction} confirmation={signupConfirmationEnabled()} google={!!googleEnabledFor(requestOrigin(await headers()))} /></AuthFrame>;
 }

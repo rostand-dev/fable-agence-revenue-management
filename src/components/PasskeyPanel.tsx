@@ -3,6 +3,7 @@ import { useActionState, useState } from "react";
 import { passkeyRegisterFinishAction, passkeyRegisterOptionsAction, removePasskeyAction, renamePasskeyAction, type PasskeyState } from "@/app/actions/passkeys";
 import { Submit } from "@/components/forms";
 import { Icon } from "@/components/Icon";
+import { ReauthPasswordField, type ReauthKind } from "@/components/GoogleUi";
 import { RecoveryCodes } from "@/components/MfaPanel";
 import { SecondFactorField } from "@/components/PasskeyUi";
 import { createPasskey, useWebAuthnSupport } from "@/components/passkey-client";
@@ -15,7 +16,7 @@ export type AddMode = "off" | "fresh" | "needed";
 const Alert = ({ text }: { text?: string | null }) => text ? <div className="banner banner-attention" role="alert" style={{ marginTop: 12 }}><Icon name="alert" /><div><p className="banner-title">{text}</p></div></div> : null;
 const Note = ({ text }: { text?: string | null }) => text ? <div className="banner banner-sain" role="status" style={{ marginTop: 12 }}><Icon name="check" /><div><p className="banner-title">{text}</p></div></div> : null;
 
-function Item({ p, passkeys }: { p: PasskeyView; passkeys: boolean }) {
+function Item({ p, passkeys, reauth }: { p: PasskeyView; passkeys: boolean; reauth: ReauthKind }) {
   const [rename, renameAction] = useActionState<PasskeyState, FormData>(renamePasskeyAction, {});
   const [remove, removeAction] = useActionState<PasskeyState, FormData>(removePasskeyAction, {});
   return (
@@ -43,7 +44,7 @@ function Item({ p, passkeys }: { p: PasskeyView; passkeys: boolean }) {
             <PendingFields>
               <input type="hidden" name="id" value={p.id} />
               <p className="muted" style={{ margin: 0 }}>Cette passkey ne permettra plus de vous connecter. Un e-mail d'alerte vous sera envoyé.</p>
-              <div className="field"><label htmlFor={`rm-pw-${p.id}`}>Votre mot de passe</label><input id={`rm-pw-${p.id}`} name="password" type="password" autoComplete="current-password" required /></div>
+              <ReauthPasswordField id={`rm-pw-${p.id}`} kind={reauth} />
               <SecondFactorField prefix={`rm-${p.id}`} mode="always" passkeys={passkeys} />
               <Alert text={remove.error} />
               <div><Submit className="btn btn-danger" icon="cross" pendingLabel="Retrait…">Retirer cette passkey</Submit></div>
@@ -56,7 +57,7 @@ function Item({ p, passkeys }: { p: PasskeyView; passkeys: boolean }) {
 }
 
 /** Passkeys : liste, ajout (mot de passe exigé), renommage, retrait. Une passkey tient lieu de second facteur et permet de se connecter sans mot de passe. */
-export function PasskeyPanel({ items, available, rpHost, demo, addMode, hasTotp }: { items: PasskeyView[]; available: boolean; rpHost: string; demo: boolean; addMode: AddMode; hasTotp: boolean }) {
+export function PasskeyPanel({ items, available, rpHost, demo, addMode, hasTotp, reauth = { mode: "password" } }: { reauth?: ReauthKind; items: PasskeyView[]; available: boolean; rpHost: string; demo: boolean; addMode: AddMode; hasTotp: boolean }) {
   const supported = useWebAuthnSupport();
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null), [field, setField] = useState<string | null>(null), [added, setAdded] = useState<string | null>(null);
   const [codes, setCodes] = useState<string[] | null>(null);
@@ -93,7 +94,7 @@ export function PasskeyPanel({ items, available, rpHost, demo, addMode, hasTotp 
       {codes && <RecoveryCodes codes={codes} onDone={() => setCodes(null)} />}
       <p className="section-note">Une passkey remplace le mot de passe : elle s'ouvre avec l'empreinte, le visage ou le code de votre appareil (ou une clé de sécurité). Elle sert aussi de second facteur quand vous saisissez votre mot de passe. Rien de secret ne quitte votre appareil.{!hasTotp && !hasPasskeys ? " Dix codes de secours vous seront remis à la première passkey." : ""}</p>
       {hasPasskeys
-        ? <ul className="passkey-list" data-testid="passkey-liste">{items.map((p) => <Item key={p.id} p={p} passkeys={supported} />)}</ul>
+        ? <ul className="passkey-list" data-testid="passkey-liste">{items.map((p) => <Item key={p.id} p={p} passkeys={supported} reauth={reauth} />)}</ul>
         : <p className="muted" data-testid="passkey-aucune">Aucune passkey enregistrée.</p>}
       <Note text={added ? `Passkey « ${added} » ajoutée.` : null} />
       {!supported
@@ -103,7 +104,7 @@ export function PasskeyPanel({ items, available, rpHost, demo, addMode, hasTotp 
             <summary className="btn btn-primary" style={{ minHeight: 44 }}><Icon name="plus" />Ajouter une passkey</summary>
             <form id="passkey-add-form" onSubmit={add} className="passkey-add" style={{ marginTop: 12 }} noValidate>
               <div className="field"><label htmlFor="passkey-name">Nom de la passkey (facultatif)</label><input id="passkey-name" name="name" type="text" maxLength={60} placeholder="Téléphone, ordinateur…" autoComplete="off" /></div>
-              <div className="field"><label htmlFor="passkey-password">Votre mot de passe</label><input id="passkey-password" name="password" type="password" autoComplete="current-password" required aria-invalid={field === "password" || undefined} /></div>
+              <ReauthPasswordField id="passkey-password" kind={reauth} />
               {addMode !== "off" && <SecondFactorField prefix="passkey-add" mode={addMode} passkeys={hasPasskeys} />}
               <Alert text={error} />
               <div><button type="submit" className="btn btn-primary" style={{ minHeight: 48 }} disabled={busy}><Icon name="key" />{busy ? "Ajout en cours…" : "Ajouter cette passkey"}</button></div>

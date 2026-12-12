@@ -14,6 +14,9 @@ import { SANS_360 } from "./e2e/couverture";
  * - ANTHROPIC_API_BASE : adresse du faux serveur de modèle (ex. http://127.0.0.1:4011). Si elle pointe vers cette machine, le faux serveur (scripts/fake-llm-server.ts)
  *   est lancé avant l'application, qui le lit comme elle lirait Anthropic (avec la clé factice DEMO_ACCOUNT_LLM_KEY, enregistrée comme clé du propriétaire du compte de démo). Absente : les agents restent en repli déterministe.
  *   Le même faux serveur sert OpenAI (OPENAI_API_BASE), Mistral (MISTRAL_API_BASE, sous /mistral) et Agnes AI (AGNES_API_BASE, sous /agnes).
+ * - OIDC_GOOGLE_ISSUER : adresse du faux fournisseur OpenID Connect (ex. http://127.0.0.1:4020). Si elle pointe vers cette machine, le faux fournisseur (scripts/fake-oidc-server.ts) est lancé avant l'application
+ *   (avec OIDC_GOOGLE_ENABLED=true, OIDC_GOOGLE_CLIENT_ID=fake-client-id et OIDC_GOOGLE_CLIENT_SECRET=fake-client-secret, que l'application lit comme elle lirait Google). Google n'étant proposé que depuis l'adresse déclarée
+ *   (APP_URL, ou OIDC_GOOGLE_ORIGIN en CI), e2e/google.spec.ts ouvre http://localhost:3000 comme e2e/passkeys.spec.ts. Absente : e2e/google.spec.ts est ignoré.
  * - NS_BACKGROUND_DISABLED=1 est posée à la seconde instance (planificateur, surveillance, conservation, tâches de fond coupés : la base est partagée avec la première, qui seule fait ce travail).
  * - PRICELABS_API_BASE : adresse du faux serveur PriceLabs (ex. http://127.0.0.1:4010/v1). Si elle pointe vers cette machine, le faux serveur
  *   (scripts/fake-pricelabs-server.ts) est lancé avant l'application, qui le lit comme elle lirait PriceLabs. Absente : les tests PriceLabs sont ignorés.
@@ -35,6 +38,10 @@ const writeOpenUrl = !external && fakePriceLabs ? `http://127.0.0.1:${writeOpenP
 const writeOpenFakeOrigin = `http://127.0.0.1:${writeOpenFakePort}`;
 // transmis aux processus de test (ils relisent cette configuration) : e2e/temoin-ecriture-ouvert.spec.ts s'y branche, ou s'ignore s'il est absent
 if (writeOpenUrl) { process.env.E2E_WRITE_OPEN_URL = writeOpenUrl; process.env.E2E_WRITE_OPEN_FAKE_URL = writeOpenFakeOrigin; }
+
+const fakeOidc = (() => { try { const u = new URL(process.env.OIDC_GOOGLE_ISSUER ?? ""); return u.hostname === "127.0.0.1" || u.hostname === "localhost" ? u : null; } catch { return null; } })();
+// transmis aux processus de test : e2e/google.spec.ts s'y branche, ou s'ignore s'il est absent
+if (fakeOidc && !external) process.env.E2E_OIDC_FAKE_URL = fakeOidc.origin;
 
 const fakeLlm = (() => { try { const u = new URL(process.env.ANTHROPIC_API_BASE ?? ""); return u.hostname === "127.0.0.1" || u.hostname === "localhost" ? u : null; } catch { return null; } })();
 
@@ -96,6 +103,7 @@ export default defineConfig({
     : [
       // le faux serveur PriceLabs démarre avant l'application (qui le lit via PRICELABS_API_BASE)
       ...(fakePriceLabs ? [{ command: "npx tsx scripts/fake-pricelabs-server.ts", url: `${fakePriceLabs.origin}/__health`, env: { FAKE_PRICELABS_PORT: fakePriceLabs.port || "4010" }, reuseExistingServer: !process.env.CI, timeout: 60_000 }] : []),
+      ...(fakeOidc ? [{ command: "npx tsx scripts/fake-oidc-server.ts", url: `${fakeOidc.origin}/__health`, env: { FAKE_OIDC_PORT: fakeOidc.port || "4020" }, reuseExistingServer: !process.env.CI, timeout: 60_000 }] : []),
       ...(fakeLlm ? [{ command: "npx tsx scripts/fake-llm-server.ts", url: `${fakeLlm.origin}/__health`, env: { FAKE_LLM_PORT: fakeLlm.port || "4011" }, reuseExistingServer: !process.env.CI, timeout: 60_000 }] : []),
       { command: "npm run start", url: `${baseURL}/api/health`, reuseExistingServer: !process.env.CI, timeout: 120_000 },
       // seconde instance, démarrée après la première (les migrations ne se rejouent pas en même temps) : même base, verrou d'écriture OUVERT, et son propre faux serveur PriceLabs.

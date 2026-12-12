@@ -18,7 +18,9 @@ export function hashPassword(pw: string): string {
   const salt = randomBytes(16);
   return `scrypt$${salt.toString("hex")}$${scryptSync(pw, salt, 64).toString("hex")}`;
 }
-export function verifyPassword(pw: string, stored: string): boolean {
+/** `stored` vide : compte sans mot de passe (créé par Google) : aucun mot de passe ne correspond. */
+export function verifyPassword(pw: string, stored: string | null | undefined): boolean {
+  if (!stored) return false;
   const [algo, salt, hash] = stored.split("$");
   if (algo !== "scrypt" || !salt || !hash) return false;
   const a = Buffer.from(hash, "hex"), b = scryptSync(pw, Buffer.from(salt, "hex"), 64);
@@ -30,15 +32,16 @@ export function verifyPassword(pw: string, stored: string): boolean {
  * `mfaPending` : le mot de passe est correct mais l'utilisateur a une double authentification : la session ne donne accès à rien (`getUser` renvoie null), expire en
  * MFA_PENDING_MINUTES sans se prolonger, et ne s'ouvre qu'après le second facteur (`completeMfaLogin`).
  * `mfaVerified` : connexion par passkey (présence et identité vérifiées par l'appareil) : le second facteur est vérifié dès l'ouverture, sans mot de passe.
+ * `idpVerified` : connexion par Google (US-010) : l'identité vient d'être confirmée chez le fournisseur ; `passwordVerified` reste faux (les actions sensibles demandent un second facteur ou une confirmation Google récente).
  */
-export async function createSession(userId: string, opts: { passwordVerified?: boolean; mfaPending?: boolean; mfaVerified?: boolean } = {}): Promise<void> {
-  // connexion par mot de passe ou par passkey : un jeton « Rester connecté » laissé par quelqu'un d'autre sur ce navigateur ne doit pas rouvrir sa session plus tard
-  if (opts.passwordVerified || opts.mfaVerified) await forgetThisDevice();
+export async function createSession(userId: string, opts: { passwordVerified?: boolean; mfaPending?: boolean; mfaVerified?: boolean; idpVerified?: boolean } = {}): Promise<void> {
+  // connexion par mot de passe, par passkey ou par Google : un jeton « Rester connecté » laissé par quelqu'un d'autre sur ce navigateur ne doit pas rouvrir sa session plus tard
+  if (opts.passwordVerified || opts.mfaVerified || opts.idpVerified) await forgetThisDevice();
   const id = randomBytes(32).toString("hex");
   const expiresAt = opts.mfaPending ? newExpiry(MFA_PENDING_MINUTES * 60_000) : newExpiry(idleMsFromEnv());
   // ménage au passage : les sessions échues ne servent plus à rien
   await db.delete(schema.sessions).where(lt(schema.sessions.expiresAt, new Date()));
-  await db.insert(schema.sessions).values({ id, userId, expiresAt, passwordVerifiedAt: opts.passwordVerified ? new Date() : null, mfaPending: !!opts.mfaPending, mfaVerifiedAt: opts.mfaVerified ? new Date() : null, passkeyVerifiedAt: null });
+  await db.insert(schema.sessions).values({ id, userId, expiresAt, passwordVerifiedAt: opts.passwordVerified ? new Date() : null, idpVerifiedAt: opts.idpVerified ? new Date() : null, mfaPending: !!opts.mfaPending, mfaVerifiedAt: opts.mfaVerified ? new Date() : null, passkeyVerifiedAt: null });
   // cookie de session (sans date) : l'échéance qui fait foi est celle de la base, repoussée à chaque activité
   (await cookies()).set(COOKIE, id, { httpOnly: true, sameSite: "lax", secure: (process.env.APP_URL ?? "").startsWith("https"), path: "/" });
 }
@@ -50,7 +53,7 @@ export async function destroySession(): Promise<void> {
 
 /** `sessionId` et `passwordVerified` servent aux actions sensibles (clés API) : voir lib/reauth.ts. */
 /** `role` : droits dans le circuit de décision (US-084, voir lib/rbac.ts). */
-export type CurrentUser = { sessionId: string; passwordVerified: boolean; /** Dernier second facteur vérifié dans cette session (null : jamais, ex. session rétablie par « Rester connecté »). */ mfaVerifiedAt: Date | null; id: string; name: string; email: string; role: Role; tenantId: string; tenantName: string; settings: Record<string, any> };
+export type CurrentUser = { sessionId: string; passwordVerified: boolean; /** Dernier second facteur vérifié dans cette session (null : jamais, ex. session rétablie par « Rester connecté »). */ mfaVerifiedAt: Date | null; /** Dernière confirmation de l'identité chez Google dans cette session (null : jamais). */ idpVerifiedAt: Date | null; id: string; name: string; email: string; role: Role; tenantId: string; tenantName: string; settings: Record<string, any> };
 
 export const getUser = cache(async (): Promise<CurrentUser | null> => {
   await ensureMigrated();
@@ -72,7 +75,7 @@ export const getUser = cache(async (): Promise<CurrentUser | null> => {
   if (next) await db.update(schema.sessions).set({ expiresAt: next }).where(eq(schema.sessions.id, id));
   // les lignes de journal de cette requête (routes API, tâches lancées) portent l'espace du propriétaire ; sans effet dans une page (pas de contexte de journal)
   addLogContext({ tenantId: r.u.tenantId });
-  return { sessionId: id, passwordVerified: !!r.s.passwordVerifiedAt, mfaVerifiedAt: r.s.mfaVerifiedAt, id: r.u.id, name: r.u.name, email: r.u.email, role: normalizeRole(r.u.role), tenantId: r.u.tenantId, tenantName: r.t.name, settings: r.t.settings ?? {} };
+  return { sessionId: id, passwordVerified: !!r.s.passwordVerifiedAt, mfaVerifiedAt: r.s.mfaVerifiedAt, idpVerifiedAt: r.s.idpVerifiedAt, id: r.u.id, name: r.u.name, email: r.u.email, role: normalizeRole(r.u.role), tenantId: r.u.tenantId, tenantName: r.t.name, settings: r.t.settings ?? {} };
 });
 /** Session « en attente du second facteur » : seule la route du second facteur la lit. */
 export type PendingMfaUser = { sessionId: string; id: string; name: string; email: string; tenantId: string };

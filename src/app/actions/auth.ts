@@ -107,7 +107,8 @@ export async function loginAction(_: AuthState, fd: FormData): Promise<AuthState
   await ensureMigrated();
   const email = String(fd.get("email") ?? "").trim().toLowerCase(), password = String(fd.get("password") ?? "");
   const [u] = await db.select().from(schema.users).where(eq(schema.users.email, email));
-  if (!u || !verifyPassword(password, u.passwordHash)) return { error: "Adresse ou mot de passe incorrect.", values: { email } };
+  // compte sans mot de passe (créé par Google) : même message, aucun indice sur la façon dont le compte se connecte
+  if (!u || !u.passwordHash || !verifyPassword(password, u.passwordHash)) return { error: "Adresse ou mot de passe incorrect.", values: { email } };
   // US-123 : suppression demandée. Échéance passée (la purge suit au prochain passage de la tâche) : connexion refusée. Délai de grâce : se connecter ANNULE la suppression,
   // donc la personne le confirme d'abord (le mot de passe est déjà vérifié : rien n'est révélé à un tiers).
   const deletion = await deletionStateAtLogin(u.id);
@@ -229,7 +230,7 @@ export async function resetPasswordAction(_: ResetState, fd: FormData): Promise<
   const problem = passwordProblem(password, user.email);
   if (problem) return { error: problem };
   if (password !== confirm) return { error: "Les deux mots de passe ne sont pas identiques." };
-  if (verifyPassword(password, user.passwordHash)) return { error: "Choisissez un mot de passe différent de l'ancien." };
+  if (user.passwordHash && verifyPassword(password, user.passwordHash)) return { error: "Choisissez un mot de passe différent de l'ancien." };
   if (await isPwned(password)) return { error: "Ce mot de passe figure dans des fuites de données connues. Choisissez-en un autre." };
 
   const newHash = hashPassword(password);

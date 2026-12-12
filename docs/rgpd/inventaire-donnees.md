@@ -27,9 +27,11 @@ La pseudonymisation à 3 ans décidée le 10/12/2026 s'applique donc surtout à 
 |---|---|---|
 | Nom | `users.name`, `tenants.name` (nom de l'espace, repris du nom à l'inscription), recopié dans `*_by_name` (`statement_imports.imported_by_name`, `guest_refunds.confirmed_by_name`, `statement_confirmations.confirmed_by_name`, `activation_validations.validated_by_name`) | Supprimé avec l'espace. |
 | Adresse e-mail | `users.email` (unique) | Aussi dans `signup_confirmations.email` (inscription en attente **et conservée après usage** jusqu'à la purge de la tâche de conservation). |
-| Mot de passe | `users.password_hash` (scrypt, sel unique), `signup_confirmations.password_hash` | Jamais exporté. |
+| Mot de passe | `users.password_hash` (scrypt, sel unique ; **vide** pour un compte créé par Google), `signup_confirmations.password_hash` | Jamais exporté. |
+| Identités de connexion (Google, OIDC) | `user_identities` : fournisseur (`google`), identifiant du fournisseur (`sub`), **adresse e-mail du fournisseur**, dates de liaison et de dernière connexion ; `sessions.idp_verified_at` | Rien d'autre n'est lu chez Google (ni contacts, ni jetons conservés). Supprimées avec le compte. Jamais utilisées pour relier un compte par l'e-mail. |
 | Rôle, date de création | `users.role`, `users.created_at` | |
 | Sessions, appareils reconnus | `sessions`, `remember_tokens` (hash SHA-256), `password_resets` (hash) | Aucun jeton en clair. |
+| Passkeys | `webauthn_credentials` (identifiant et clé publique du justificatif, compteur, nom donné par la personne), `webauthn_challenges` (défis à usage unique, 5 min) | Aucun secret : clé publique seulement ; supprimées avec le compte. |
 | Double authentification | `user_mfa_factors` (secret TOTP chiffré, dernier pas utilisé), `mfa_recovery_codes` (hash) | Aucun secret ni code en clair ; supprimés avec le compte. |
 | Tentatives sensibles | `auth_attempts` | Clés hachées : ni e-mail ni adresse IP en clair. Purgées après 24 h. |
 | Clés des modèles de langage | `llm_credentials.api_key_enc` (AES-256-GCM) | Secret, pas une donnée de personne ; supprimé avec l'espace. |

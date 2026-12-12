@@ -282,6 +282,13 @@ jobs:
       # Passkeys (e2e/passkeys.spec.ts) : Chromium refuse une adresse IP comme RP ID, le test ouvre donc http://localhost:3000 (le reste de la suite reste sur 127.0.0.1, où les passkeys sont désactivées, comme sur une preview).
       WEBAUTHN_RP_ID: localhost
       WEBAUTHN_ORIGINS: http://localhost:3000
+      # Connexion Google (e2e/google.spec.ts) : faux fournisseur OpenID Connect local (scripts/fake-oidc-server.ts, lancé par Playwright), aucun appel à Google ni identifiant réel.
+      # Google n'est proposé que depuis l'adresse déclarée : le test ouvre http://localhost:3000 (comme pour les passkeys), d'où OIDC_GOOGLE_ORIGIN.
+      OIDC_GOOGLE_ENABLED: "true"
+      OIDC_GOOGLE_CLIENT_ID: fake-client-id
+      OIDC_GOOGLE_CLIENT_SECRET: fake-client-secret
+      OIDC_GOOGLE_ISSUER: http://127.0.0.1:4020
+      OIDC_GOOGLE_ORIGIN: http://localhost:3000
       # Identifiants que Playwright saisit pour se connecter : ceux du compte de démo ci-dessus.
       E2E_EMAIL: demo-e2e@example.test
       # Mot de passe que Playwright saisit pour se connecter : celui du compte de démo (DEMO_ACCOUNT_PASSWORD).

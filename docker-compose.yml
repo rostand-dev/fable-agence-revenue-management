@@ -79,6 +79,14 @@ services:
       - WEBAUTHN_ORIGINS=${WEBAUTHN_ORIGINS:-${SERVICE_URL_APP:-http://localhost:3000}}
       # Nom affiché quand on crée une passkey (défaut « NuitSignal », jamais vide).
       - WEBAUTHN_RP_NAME=${WEBAUTHN_RP_NAME:-NuitSignal}
+      # Connexion avec Google (OpenID Connect, US-010) : « true » affiche « Continuer avec Google » (connexion, inscription, liaison dans Sécurité). Défaut false. Sans identifiants valides, Google reste masqué.
+      # URI de redirection à déclarer chez Google (console Google Cloud, client « Application Web ») : <adresse publique>/api/auth/google/callback, pour la production et le staging seulement ; jamais les previews.
+      - OIDC_GOOGLE_ENABLED=${OIDC_GOOGLE_ENABLED:-false}
+      # Identifiant et secret du client OAuth Google. Coolify refuse les valeurs vides : « non-configure » (défaut) est traité comme absent.
+      - OIDC_GOOGLE_CLIENT_ID=${OIDC_GOOGLE_CLIENT_ID:-non-configure}
+      - OIDC_GOOGLE_CLIENT_SECRET=${OIDC_GOOGLE_CLIENT_SECRET:-non-configure}
+      # Émetteur OpenID Connect : défaut Google. Ne se change qu'en test (faux fournisseur local).
+      - OIDC_GOOGLE_ISSUER=${OIDC_GOOGLE_ISSUER:-https://accounts.google.com}
       # Clé API Resend pour envoyer les e-mails (mot de passe oublié, confirmation d'inscription, alertes d'exécution PriceLabs). Vide = aucun e-mail envoyé (les alertes restent visibles dans l'écran « Alertes »).
       - RESEND_API_KEY=${RESEND_API_KEY:-}
       # Expéditeur des e-mails, sur un domaine vérifié dans Resend. Ex. : NuitSignal <no-reply@votre-domaine.fr>

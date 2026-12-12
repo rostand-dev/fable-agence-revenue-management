@@ -3,6 +3,7 @@ import { useActionState, useRef, useState } from "react";
 import { confirmMfaEnrollmentAction, disableMfaAction, regenerateRecoveryCodesAction, startMfaEnrollmentAction, type MfaState } from "@/app/actions/mfa";
 import { Submit } from "@/components/forms";
 import { Icon } from "@/components/Icon";
+import { ReauthPasswordField, type ReauthKind } from "@/components/GoogleUi";
 import { SecondFactorField } from "@/components/PasskeyUi";
 import { PendingFields } from "@/components/pending";
 
@@ -38,10 +39,10 @@ export function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () =
 }
 
 /** Mot de passe + second facteur : exigés à chaque désactivation et à chaque régénération des codes. */
-function ProofFields({ prefix, passkeys }: { prefix: string; passkeys: boolean }) {
+function ProofFields({ prefix, passkeys, reauth }: { prefix: string; passkeys: boolean; reauth: ReauthKind }) {
   return (
     <>
-      <div className="field"><label htmlFor={`${prefix}-password`}>Votre mot de passe</label><input id={`${prefix}-password`} name="password" type="password" autoComplete="current-password" required /></div>
+      <ReauthPasswordField id={`${prefix}-password`} kind={reauth} />
       <div style={{ marginTop: 12 }}>
         <SecondFactorField prefix={prefix} inputId={`${prefix}-code`} mode="always" passkeys={passkeys} help={`Code à 6 chiffres de votre application, ou un code de secours. Si votre dernier code vient d'être utilisé, attendez le suivant (30 secondes).${passkeys ? " Vous pouvez aussi vérifier une passkey." : ""}`} />
       </div>
@@ -49,7 +50,7 @@ function ProofFields({ prefix, passkeys }: { prefix: string; passkeys: boolean }
   );
 }
 
-export function MfaPanel({ enabled, recoveryLeft, demo, passkeys = false, protectedByPasskey = false }: { enabled: boolean; recoveryLeft: number; demo: boolean; /** Des passkeys utilisables ici peuvent remplacer le code. */ passkeys?: boolean; /** Le compte est déjà protégé par au moins une passkey (sans application d'authentification). */ protectedByPasskey?: boolean }) {
+export function MfaPanel({ enabled, recoveryLeft, demo, passkeys = false, protectedByPasskey = false, reauth = { mode: "password" }, enrollReauth = reauth }: { /** Comment confirmer son identité (mot de passe, second facteur ou Google selon le compte). */ reauth?: ReauthKind; /** Idem pour l'activation (aucun second facteur n'existe encore, ou une preuve récente est exigée). */ enrollReauth?: ReauthKind; enabled: boolean; recoveryLeft: number; demo: boolean; /** Des passkeys utilisables ici peuvent remplacer le code. */ passkeys?: boolean; /** Le compte est déjà protégé par au moins une passkey (sans application d'authentification). */ protectedByPasskey?: boolean }) {
   const [start, startAction] = useActionState<MfaState, FormData>(startMfaEnrollmentAction, {});
   const [confirm, confirmAction] = useActionState<MfaState, FormData>(confirmMfaEnrollmentAction, {});
   const [disable, disableAction] = useActionState<MfaState, FormData>(disableMfaAction, {});
@@ -66,7 +67,7 @@ export function MfaPanel({ enabled, recoveryLeft, demo, passkeys = false, protec
             <form action={regenAction} className="stack" style={{ ["--gap" as any]: "12px", marginTop: 12, maxWidth: 420 }} noValidate>
               <PendingFields>
                 <p className="muted" style={{ margin: 0 }}>Les anciens codes, utilisés ou non, cesseront de fonctionner.</p>
-                <ProofFields prefix="regen" passkeys={passkeys} />
+                <ProofFields prefix="regen" passkeys={passkeys} reauth={reauth} />
                 <Err state={regen} />
                 <div><Submit icon="undo" pendingLabel="Génération…">Générer de nouveaux codes</Submit></div>
               </PendingFields>
@@ -88,7 +89,7 @@ export function MfaPanel({ enabled, recoveryLeft, demo, passkeys = false, protec
       )}
       {!enabled && enroll && (
         <div data-testid="mfa-enroll">
-          <p className="section-note"><strong>1.</strong> Scannez ce QR code avec votre application d'authentification, ou saisissez la clé à la main. <strong>2.</strong> Saisissez votre mot de passe et le code à 6 chiffres qu'elle affiche.</p>
+          <p className="section-note"><strong>1.</strong> Scannez ce QR code avec votre application d'authentification, ou saisissez la clé à la main. <strong>2.</strong> Confirmez votre identité (mot de passe) et saisissez le code à 6 chiffres qu'elle affiche.</p>
           <div className="mfa-enroll">
             <div className="mfa-qr" role="img" aria-label="QR code à scanner avec votre application d'authentification" data-testid="mfa-qr" dangerouslySetInnerHTML={{ __html: enroll.svg }} />
             <div className="stack" style={{ ["--gap" as any]: "8px" }}>
@@ -98,7 +99,7 @@ export function MfaPanel({ enabled, recoveryLeft, demo, passkeys = false, protec
           </div>
           <form action={confirmAction} className="stack" style={{ ["--gap" as any]: "12px", marginTop: 16, maxWidth: 360 }} noValidate>
             <PendingFields>
-              <div className="field"><label htmlFor="mfa-confirm-password">Votre mot de passe</label><input id="mfa-confirm-password" name="password" type="password" autoComplete="current-password" required /></div>
+              <ReauthPasswordField id="mfa-confirm-password" kind={enrollReauth} />
               <div className="field">
                 <label htmlFor="mfa-confirm-code">Code à 6 chiffres</label>
                 <input id="mfa-confirm-code" name="mfaCode" type="text" inputMode="numeric" pattern="[0-9 ]*" autoComplete="one-time-code" maxLength={7} required className="mfa-code-input" />
@@ -133,7 +134,7 @@ export function MfaPanel({ enabled, recoveryLeft, demo, passkeys = false, protec
             <form action={disableAction} className="stack" style={{ ["--gap" as any]: "12px", marginTop: 12, maxWidth: 420 }} noValidate>
               <PendingFields>
                 <p className="muted" style={{ margin: 0 }}>Votre compte ne sera plus protégé que par son mot de passe. Un e-mail d'alerte vous sera envoyé.</p>
-                <ProofFields prefix="disable" passkeys={passkeys} />
+                <ProofFields prefix="disable" passkeys={passkeys} reauth={reauth} />
                 <Err state={disable} />
                 <div><Submit className="btn btn-danger" icon="cross" pendingLabel="Désactivation…">Désactiver</Submit></div>
               </PendingFields>

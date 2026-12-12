@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { requestAccountDeletionAction } from "@/app/actions/account";
 import { ActionForm, Submit } from "@/components/forms";
 import { Icon } from "@/components/Icon";
+import { ReauthPasswordField, type ReauthKind } from "@/components/GoogleUi";
 import { SecondFactorField } from "@/components/PasskeyUi";
 
 /**
@@ -22,7 +23,7 @@ const fileNameOf = (res: Response) => /filename="([^"]+)"/.exec(res.headers.get(
  * Export des données du compte (US-123). Le mot de passe est redemandé : la requête est un POST qui renvoie l'archive ; on la reçoit ici pour pouvoir
  * afficher une erreur (mot de passe incorrect) sans quitter la page, puis on la remet au navigateur comme un téléchargement.
  */
-export function ExportDataForm({ mfa = "off", passkeys = false }: { mfa?: MfaMode; passkeys?: boolean }) {
+export function ExportDataForm({ mfa = "off", passkeys = false, reauth = { mode: "password" } }: { mfa?: MfaMode; passkeys?: boolean; reauth?: ReauthKind }) {
   const form = useRef<HTMLFormElement>(null);
   const [state, setState] = useState<{ busy?: boolean; error?: string; ok?: string }>({});
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -48,11 +49,7 @@ export function ExportDataForm({ mfa = "off", passkeys = false }: { mfa?: MfaMod
   }
   return (
     <form ref={form} onSubmit={onSubmit} data-testid="export-donnees" style={{ maxWidth: 520 }}>
-      <div className="field">
-        <label htmlFor="export-password">Votre mot de passe</label>
-        <input id="export-password" name="password" type="password" autoComplete="current-password" required aria-describedby="export-help" disabled={state.busy} />
-        <span className="help" id="export-help">Redemandé à chaque export : une session laissée ouverte ne suffit pas à emporter vos données.</span>
-      </div>
+      <ReauthPasswordField id="export-password" kind={reauth} disabled={state.busy} help="Redemandé à chaque export : une session laissée ouverte ne suffit pas à emporter vos données." />
       <MfaField prefix="export" mode={mfa} disabled={state.busy} passkeys={passkeys} />
       {state.error && <div className="banner banner-attention" role="alert" style={{ marginTop: 12 }}><Icon name="alert" /><div><p className="banner-title">Export impossible</p><p className="banner-body">{state.error}</p></div></div>}
       {state.ok && <div className="banner banner-sain" role="status" style={{ marginTop: 12 }}><Icon name="check" /><div><p className="banner-body">{state.ok}</p></div></div>}
@@ -66,13 +63,10 @@ export function ExportDataForm({ mfa = "off", passkeys = false }: { mfa?: MfaMod
 }
 
 /** Demande de suppression du compte : mot de passe puis saisie du mot SUPPRIMER. Réussie, la personne est déconnectée et renvoyée vers la connexion. */
-export function DeleteAccountForm({ graceDays, mfa = "off", passkeys = false }: { graceDays: number; mfa?: MfaMode; passkeys?: boolean }) {
+export function DeleteAccountForm({ graceDays, mfa = "off", passkeys = false, reauth = { mode: "password" } }: { graceDays: number; mfa?: MfaMode; passkeys?: boolean; reauth?: ReauthKind }) {
   return (
     <ActionForm need="account.data" action={requestAccountDeletionAction} writes style={{ maxWidth: 520 }} replay={false}>
-      <div className="field">
-        <label htmlFor="delete-password">Votre mot de passe</label>
-        <input id="delete-password" name="password" type="password" autoComplete="current-password" required />
-      </div>
+      <ReauthPasswordField id="delete-password" kind={reauth} />
       <MfaField prefix="delete" mode={mfa} passkeys={passkeys} />
       <div className="field" style={{ marginTop: 12 }}>
         <label htmlFor="delete-confirmation">Pour confirmer, saisissez SUPPRIMER</label>
