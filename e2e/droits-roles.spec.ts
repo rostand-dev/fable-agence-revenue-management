@@ -12,7 +12,7 @@ async function login(page: Page, u: { email: string; password: string }) {
   await page.goto("/connexion");
   await page.getByLabel("Adresse e-mail").fill(u.email);
   await page.getByLabel("Mot de passe").fill(u.password);
-  await page.getByRole("button", { name: "Se connecter" }).click();
+  await page.getByRole("button", { name: "Se connecter", exact: true }).click();
   await page.waitForURL((url) => !url.pathname.startsWith("/connexion"), { timeout: 15_000 });
 }
 const tag = () => test.info().project.name.replace(/\W/g, "") + "-" + test.info().parallelIndex + "-" + Date.now().toString(36);
@@ -237,8 +237,8 @@ test("Analyste : écrans de saisie réservés, formulaires verrouillés avec exp
     await page.goto("/parametres/compte");
     await expect(page.locator(".rights-notice")).toHaveCount(2); // réglages de l'espace, puis fonctions des logements
     await expect(page.getByLabel("Nom de l'espace")).toBeDisabled();
-    // export, suppression de son propre compte (US-123) et double authentification (US-010) : droits de la personne, quel que soit son rôle
-    expect((await activeSubmits(page)).filter((b) => !["Exporter mes données", "Supprimer mon compte", "Activer la double authentification"].includes(b))).toEqual([]);
+    // export, suppression de son propre compte (US-123), double authentification et passkeys (US-010) : droits de la personne, quel que soit son rôle
+    expect((await activeSubmits(page)).filter((b) => !["Exporter mes données", "Supprimer mon compte", "Activer la double authentification", "Ajouter cette passkey"].includes(b))).toEqual([]);
     await expect(page.getByRole("button", { name: "Se déconnecter partout" })).toBeEnabled();
     await shot(page, "compte-analyste");
     await page.goto("/modeles/budget");

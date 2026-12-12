@@ -26,7 +26,7 @@ export async function loginNewTenant(page: Page, info: TestInfo, name: string): 
     await page.goto("/connexion");
     await page.getByLabel("Adresse e-mail").fill(email);
     await page.getByLabel("Mot de passe").fill(PASSWORD);
-    await page.getByRole("button", { name: "Se connecter" }).click();
+    await page.getByRole("button", { name: "Se connecter", exact: true }).click();
     await page.waitForURL((u) => !u.pathname.startsWith("/connexion"), { timeout: 15_000 });
   } catch (e) {
     await drop(); // connexion en échec : l'appelant ne recevra jamais `drop`

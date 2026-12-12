@@ -135,6 +135,9 @@ export const AUDIT_TYPES = {
   "mfa.recovery_used": { category: "ACCESS", label: "Code de secours utilisé" },
   "mfa.attempts_limited": { category: "ACCESS", label: "Trop d'essais de second facteur" },
   "mfa.recovery_regenerated": { category: "ACCESS", label: "Codes de secours régénérés" },
+  "passkey.added": { category: "ACCESS", label: "Passkey ajoutée" },
+  "passkey.removed": { category: "ACCESS", label: "Passkey retirée" },
+  "passkey.login": { category: "ACCESS", label: "Connexion par passkey" },
   "access.denied": { category: "ACCESS", label: "Action refusée (droits insuffisants)" },
   // données personnelles (US-123) : droits de la personne titulaire du compte, puis conservation
   "account.data_exported": { category: "ACCESS", label: "Export des données du compte" },

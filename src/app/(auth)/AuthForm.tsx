@@ -4,9 +4,10 @@ import { useActionState } from "react";
 import type { AuthState } from "@/app/actions/auth";
 import { Submit } from "@/components/forms";
 import { Icon } from "@/components/Icon";
+import { PasskeyLoginButton } from "@/components/PasskeyUi";
 import { PendingFields } from "@/components/pending";
 
-export function AuthForm({ mode, action, expired, idleMinutes, reset, confirmation, rememberDays, deletion, mfaExpired }: { deletion?: boolean; mfaExpired?: boolean; mode: "login" | "signup"; action: (s: AuthState, fd: FormData) => Promise<AuthState>; expired?: boolean; idleMinutes?: number; reset?: boolean; confirmation?: boolean; rememberDays?: number }) {
+export function AuthForm({ mode, action, expired, idleMinutes, reset, confirmation, rememberDays, deletion, mfaExpired, passkeys }: { passkeys?: boolean; deletion?: boolean; mfaExpired?: boolean; mode: "login" | "signup"; action: (s: AuthState, fd: FormData) => Promise<AuthState>; expired?: boolean; idleMinutes?: number; reset?: boolean; confirmation?: boolean; rememberDays?: number }) {
   const [state, formAction] = useActionState(action, {});
   const signup = mode === "signup";
   if (signup && state.ok) return (
@@ -54,6 +55,7 @@ export function AuthForm({ mode, action, expired, idleMinutes, reset, confirmati
         <Submit style={{ width: "100%", minHeight: 48 }} pendingLabel={signup ? (confirmation ? "Envoi…" : "Installation de la démonstration…") : "Connexion…"}>{signup ? "Créer mon espace" : state.deletionPending ? "Me connecter et annuler la suppression" : "Se connecter"}</Submit>
         </PendingFields>
       </form>
+      {!signup && passkeys && <PasskeyLoginButton />}
       <p className="muted" style={{ margin: "16px 0 0" }}>
         {signup ? <>Déjà un compte ? <Link href="/connexion">Se connecter</Link></> : <>Pas encore de compte ? <Link href="/inscription">Créer mon espace</Link></>}
       </p>

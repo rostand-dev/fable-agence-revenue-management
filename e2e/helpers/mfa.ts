@@ -52,5 +52,5 @@ export async function saisirIdentifiants(page: Page, email: string, remember = f
   await page.getByLabel("Adresse e-mail").fill(email);
   await page.getByLabel("Mot de passe").fill(PASSWORD);
   if (remember) await page.getByLabel("Rester connecté sur cet appareil").check();
-  await page.getByRole("button", { name: "Se connecter" }).click();
+  await page.getByRole("button", { name: "Se connecter", exact: true }).click();
 }

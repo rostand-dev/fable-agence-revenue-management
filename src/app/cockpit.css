@@ -2136,3 +2136,18 @@ fieldset.locked :is(input, select, textarea):disabled { opacity: .55; cursor: no
   .cat-chips { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: thin; padding-bottom: 6px; }
   .cat-chips .chip { flex: none; white-space: nowrap; }
 }
+
+/* Passkeys (US-010) : liste, ajout, bouton de connexion. Largeur toujours bornée à l'écran (360 px compris). */
+.auth-or { display: flex; align-items: center; gap: 12px; margin: 18px 0 14px; color: var(--muted, #9aa4bf); font-size: 14px; }
+.auth-or::before, .auth-or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.passkey-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; max-width: 720px; }
+.passkey-item { border: 1px solid var(--line); border-radius: var(--r-md); background: rgb(255 255 255 / 3%); padding: 12px 14px; min-width: 0; }
+.passkey-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; justify-content: space-between; }
+.passkey-name { font-weight: 600; overflow-wrap: anywhere; min-width: 0; margin: 0; }
+.passkey-meta { margin: 2px 0 0; font-size: 14px; }
+.passkey-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.passkey-tools details { min-width: 0; flex: 1 1 100%; }
+.passkey-add { display: grid; gap: 12px; max-width: 420px; }
+@media (max-width: 560px) {
+  .passkey-tools .btn { flex: 1 1 100%; }
+}

@@ -69,7 +69,7 @@ test.describe("Ouverture de l'application après expiration de la session", () =
     await page.getByLabel("Adresse e-mail").fill(process.env.E2E_EMAIL!);
     await page.getByLabel("Mot de passe").fill(process.env.E2E_PASSWORD!);
     await rester.check();
-    await page.getByRole("button", { name: "Se connecter" }).click();
+    await page.getByRole("button", { name: "Se connecter", exact: true }).click();
     await page.waitForURL((u) => !u.pathname.startsWith("/connexion"));
     await context.clearCookies({ name: "ns_session" });
     await page.goto("/portefeuille");

@@ -35,6 +35,8 @@ export const sessions = pgTable("sessions", {
   mfaPending: boolean("mfa_pending").notNull().default(false),
   /** Dernier second facteur vérifié dans cette session. Vide pour une session rétablie par « Rester connecté » : les actions sensibles le redemandent. */
   mfaVerifiedAt: ts("mfa_verified_at"),
+  /** Dernière vérification par passkey dans cette session : preuve à usage unique (2 minutes) des actions qui exigent le second facteur À CHAQUE FOIS (désactiver la MFA, retirer une passkey). */
+  passkeyVerifiedAt: ts("passkey_verified_at"),
   createdAt: created(),
 });
 
@@ -57,6 +59,36 @@ export const mfaRecoveryCodes = pgTable("mfa_recovery_codes", {
   usedAt: ts("used_at"),
   createdAt: created(),
 }, (t) => [index("mfa_recovery_codes_user").on(t.userId)]);
+
+/** Passkeys (WebAuthn, US-010). La clé publique et l'identifiant sont publics ; le compteur de signature sert à détecter un authentificateur cloné ou une réponse rejouée. */
+export const webauthnCredentials = pgTable("webauthn_credentials", {
+  id: id(),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  /** Identifiant du justificatif (base64url), unique sur toute la base. */
+  credentialId: text("credential_id").notNull(),
+  /** Clé publique COSE (base64url). */
+  publicKey: text("public_key").notNull(),
+  counter: bigint("counter", { mode: "number" }).notNull().default(0),
+  transports: jsonb("transports").$type<string[]>().notNull().default([]),
+  /** `singleDevice` (clé de sécurité, appareil) ou `multiDevice` (passkey synchronisée). */
+  deviceType: text("device_type").notNull().default("singleDevice"),
+  backedUp: boolean("backed_up").notNull().default(false),
+  /** Nom donné par la personne (« Téléphone », « Clé de bureau »…). */
+  name: text("name").notNull(),
+  createdAt: created(),
+  lastUsedAt: ts("last_used_at"),
+}, (t) => [uniqueIndex("webauthn_credentials_credential_id").on(t.credentialId), index("webauthn_credentials_user").on(t.userId)]);
+
+/** Défis WebAuthn : à usage unique et courts (5 minutes). Supprimés à la première lecture (réussie ou non). `purpose` : register, login (sans compte connu), assert (session en attente ou ouverte). */
+export const webauthnChallenges = pgTable("webauthn_challenges", {
+  id: id(),
+  challenge: text("challenge").notNull(),
+  purpose: text("purpose").notNull(),
+  userId: text("user_id").references(() => users.id, { onDelete: "cascade" }),
+  sessionId: text("session_id").references(() => sessions.id, { onDelete: "cascade" }),
+  expiresAt: ts("expires_at").notNull(),
+  createdAt: created(),
+}, (t) => [index("webauthn_challenges_expires").on(t.expiresAt)]);
 
 /** Jetons « Rester connecté » : seul le hash SHA-256 est conservé. Un jeton change à chaque utilisation (même `familyId`) ; un jeton déjà utilisé qui revient révoque toute la famille. */
 export const rememberTokens = pgTable("remember_tokens", {

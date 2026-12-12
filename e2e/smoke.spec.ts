@@ -33,7 +33,7 @@ test("la page de connexion est lisible sans session", { tag: "@smoke" }, async (
   const ctx = await browser.newContext({ baseURL, storageState: { cookies: [], origins: [] }, httpCredentials });
   const page = await ctx.newPage();
   await page.goto("/connexion");
-  await expect(page.getByRole("button", { name: "Se connecter" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Se connecter", exact: true })).toBeVisible();
   await expectNoHorizontalOverflow(page, "/connexion");
   await ctx.close();
 });

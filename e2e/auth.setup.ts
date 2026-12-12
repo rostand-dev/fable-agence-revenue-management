@@ -14,7 +14,7 @@ setup("connexion du compte de démo", async ({ page }) => {
     if (statut >= 400) { await page.waitForTimeout(3_000); continue; } // 401 : identifiants HTTP de la preview refusés ; 5xx : application indisponible
     await page.getByLabel("Adresse e-mail").fill(email);
     await page.getByLabel("Mot de passe").fill(password);
-    await page.getByRole("button", { name: "Se connecter" }).click();
+    await page.getByRole("button", { name: "Se connecter", exact: true }).click();
     connecte = await page.waitForURL((u) => !u.pathname.startsWith("/connexion"), { timeout: 5_000 }).then(() => true, () => false);
     if (!connecte) {
       // Message affiché par l'application (jamais un identifiant) : permet de distinguer mauvais identifiants et application en difficulté.

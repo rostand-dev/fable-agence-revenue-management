@@ -54,7 +54,7 @@ describe("catalogue des droits d'écriture", () => {
     const unguarded = (t: typeof ACTION_RIGHTS) => Object.entries(t).filter(([, r]) => !("permission" in r)).map(([n]) => n).sort();
     expect(unguarded(ACTION_RIGHTS)).toEqual([
       "acknowledgeAlertAction", "approveAction", "benchModelAction", "cancelAccountDeletionAction", "chatAction", "confirmMfaEnrollmentAction", "confirmSignupAction", "decidePriceAction", "declarePromotionAction", "deferAction", "deletePropertyAction", "disableMfaAction",
-      "draftReportAction", "endPromotionAction", "executeAction", "interruptStuckAction", "loginAction", "logoutAction", "logoutEverywhereAction", "regenerateRecoveryCodesAction", "rejectAction", "reopenAction",
+      "draftReportAction", "endPromotionAction", "executeAction", "interruptStuckAction", "loginAction", "logoutAction", "logoutEverywhereAction", "passkeyLoginAction", "passkeyLoginOptionsAction", "passkeyProofOptionsAction", "passkeyProofVerifyAction", "passkeyRegisterFinishAction", "passkeyRegisterOptionsAction", "passkeySecondFactorOptionsAction", "passkeySecondFactorVerifyAction", "regenerateRecoveryCodesAction", "rejectAction", "removePasskeyAction", "renamePasskeyAction", "reopenAction",
       "requestPasswordResetAction", "resetPasswordAction", "retryWitnessRollbackAction", "reviewAction", "rollbackAction", "saveReportAction", "setPilotAction", "signupAction", "startMfaEnrollmentAction", "startWitnessAction", "toggleRunbookStepAction", "unacknowledgeAlertAction", "updatePromotionAction", "verifyAction", "verifyMfaLoginAction", "verifyPromotionAction",
     ]);
     expect(unguarded(ROUTE_RIGHTS)).toEqual([

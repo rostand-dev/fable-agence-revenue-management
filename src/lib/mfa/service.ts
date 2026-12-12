@@ -28,8 +28,17 @@ export async function confirmedFactor(userId: string) {
   const [row] = await db.select().from(schema.userMfaFactors).where(and(eq(schema.userMfaFactors.userId, userId), isNotNull(schema.userMfaFactors.confirmedAt)));
   return row ?? null;
 }
-export async function hasMfa(userId: string): Promise<boolean> {
+/** Application d'authentification (TOTP) active. */
+export async function hasTotp(userId: string): Promise<boolean> {
   return !!(await confirmedFactor(userId));
+}
+export async function passkeyCount(userId: string): Promise<number> {
+  const [r] = await db.select({ n: sql<number>`count(*)::int` }).from(schema.webauthnCredentials).where(eq(schema.webauthnCredentials.userId, userId));
+  return r?.n ?? 0;
+}
+/** Un second facteur existe : application d'authentification OU au moins une passkey. C'est ce qui décide si la connexion par mot de passe demande une vérification. */
+export async function hasMfa(userId: string): Promise<boolean> {
+  return (await hasTotp(userId)) || (await passkeyCount(userId)) > 0;
 }
 export async function recoveryCodesLeft(userId: string): Promise<number> {
   const [r] = await db.select({ n: sql<number>`count(*)::int` }).from(schema.mfaRecoveryCodes).where(and(eq(schema.mfaRecoveryCodes.userId, userId), isNull(schema.mfaRecoveryCodes.usedAt)));
@@ -60,7 +69,7 @@ export const TOO_MANY_MFA = "Trop de tentatives. Réessayez dans une heure.";
 
 /** Début d'activation : un nouveau secret (l'ancien non confirmé est remplacé). Refusé si la MFA est déjà active. */
 export async function startEnrollment(userId: string): Promise<{ secret: string } | { alreadyEnabled: true }> {
-  if (await hasMfa(userId)) return { alreadyEnabled: true };
+  if (await hasTotp(userId)) return { alreadyEnabled: true };
   const secret = generateSecret();
   // un seul facteur par utilisateur (unique sur user_id) : deux débuts d'activation simultanés ne se heurtent pas (le second remplace le secret du premier),
   // et ne touchent jamais un facteur déjà confirmé (condition sur confirmed_at ; si un facteur confirmé a surgi entre-temps, rien n'est écrit)
@@ -78,7 +87,7 @@ export async function pendingEnrollmentSecret(userId: string): Promise<string | 
 }
 
 /** Remplace tous les codes de secours de l'utilisateur par 10 nouveaux ; retourne les codes en clair (affichés une seule fois). */
-async function replaceRecoveryCodes(tx: Pick<typeof db, "insert" | "delete">, userId: string): Promise<string[]> {
+export async function replaceRecoveryCodes(tx: Pick<typeof db, "insert" | "delete">, userId: string): Promise<string[]> {
   const codes = generateRecoveryCodes();
   await tx.delete(schema.mfaRecoveryCodes).where(eq(schema.mfaRecoveryCodes.userId, userId));
   await tx.insert(schema.mfaRecoveryCodes).values(codes.map((c) => ({ id: newId("rcv"), userId, codeHash: hashRecoveryCode(normalizeRecoveryCode(c)!) })));
@@ -116,9 +125,11 @@ export type SecondFactorResult = { ok: true; method: "totp" | "recovery"; recove
  */
 export async function checkSecondFactor(u: MfaUser, raw: string): Promise<SecondFactorResult> {
   const factor = await confirmedFactor(u.id);
-  if (!factor) return { ok: false, reason: "no_factor" };
   const input = raw.trim();
+  // sans application d'authentification (compte protégé par passkeys seulement), seuls les codes de secours se saisissent
+  if (!factor && (await passkeyCount(u.id)) === 0) return { ok: false, reason: "no_factor" };
   if (looksLikeTotpCode(input)) {
+    if (!factor) return { ok: false, reason: "invalid" };
     const step = verifyTotp(decryptSecret(factor.secretEnc), input, { lastUsedStep: factor.lastUsedStep });
     if (step === null) return { ok: false, reason: "invalid" };
     // anti-rejeu atomique : deux requêtes simultanées avec le même code ne passent pas toutes les deux
@@ -140,9 +151,13 @@ export async function checkSecondFactor(u: MfaUser, raw: string): Promise<Second
 export async function disableMfa(u: MfaUser): Promise<void> {
   await db.transaction(async (tx) => {
     await tx.delete(schema.userMfaFactors).where(eq(schema.userMfaFactors.userId, u.id));
-    await tx.delete(schema.mfaRecoveryCodes).where(eq(schema.mfaRecoveryCodes.userId, u.id));
-    // une session encore « en attente » de cet utilisateur est supprimée : la rendre ouverte (mfaPending=false) donnerait accès à qui n'a pas fourni le second facteur
-    await tx.delete(schema.sessions).where(and(eq(schema.sessions.userId, u.id), eq(schema.sessions.mfaPending, true)));
+    // des passkeys restantes gardent le compte protégé : leurs codes de secours et les sessions en attente (elles attendent une passkey) restent en place
+    const [{ n: passkeys }] = await tx.select({ n: sql<number>`count(*)::int` }).from(schema.webauthnCredentials).where(eq(schema.webauthnCredentials.userId, u.id));
+    if (passkeys === 0) {
+      await tx.delete(schema.mfaRecoveryCodes).where(eq(schema.mfaRecoveryCodes.userId, u.id));
+      // une session encore « en attente » de cet utilisateur est supprimée : la rendre ouverte (mfaPending=false) donnerait accès à qui n'a pas fourni le second facteur
+      await tx.delete(schema.sessions).where(and(eq(schema.sessions.userId, u.id), eq(schema.sessions.mfaPending, true)));
+    }
     await recordAudit(tx, { tenantId: u.tenantId, actor: userActor(u.id), type: "mfa.disabled", entity: "User", entityId: u.id, summary: `${u.name} désactive la double authentification.` });
   });
   notify(u, false);

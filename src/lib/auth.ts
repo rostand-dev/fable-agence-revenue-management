@@ -29,15 +29,16 @@ export function verifyPassword(pw: string, stored: string): boolean {
  * `passwordVerified` : la personne vient de saisir son mot de passe (connexion, inscription). Faux pour une session rétablie par « Rester connecté » ou la démo.
  * `mfaPending` : le mot de passe est correct mais l'utilisateur a une double authentification : la session ne donne accès à rien (`getUser` renvoie null), expire en
  * MFA_PENDING_MINUTES sans se prolonger, et ne s'ouvre qu'après le second facteur (`completeMfaLogin`).
+ * `mfaVerified` : connexion par passkey (présence et identité vérifiées par l'appareil) : le second facteur est vérifié dès l'ouverture, sans mot de passe.
  */
-export async function createSession(userId: string, opts: { passwordVerified?: boolean; mfaPending?: boolean } = {}): Promise<void> {
-  // connexion par mot de passe : un jeton « Rester connecté » laissé par quelqu'un d'autre sur ce navigateur ne doit pas rouvrir sa session plus tard
-  if (opts.passwordVerified) await forgetThisDevice();
+export async function createSession(userId: string, opts: { passwordVerified?: boolean; mfaPending?: boolean; mfaVerified?: boolean } = {}): Promise<void> {
+  // connexion par mot de passe ou par passkey : un jeton « Rester connecté » laissé par quelqu'un d'autre sur ce navigateur ne doit pas rouvrir sa session plus tard
+  if (opts.passwordVerified || opts.mfaVerified) await forgetThisDevice();
   const id = randomBytes(32).toString("hex");
   const expiresAt = opts.mfaPending ? newExpiry(MFA_PENDING_MINUTES * 60_000) : newExpiry(idleMsFromEnv());
   // ménage au passage : les sessions échues ne servent plus à rien
   await db.delete(schema.sessions).where(lt(schema.sessions.expiresAt, new Date()));
-  await db.insert(schema.sessions).values({ id, userId, expiresAt, passwordVerifiedAt: opts.passwordVerified ? new Date() : null, mfaPending: !!opts.mfaPending });
+  await db.insert(schema.sessions).values({ id, userId, expiresAt, passwordVerifiedAt: opts.passwordVerified ? new Date() : null, mfaPending: !!opts.mfaPending, mfaVerifiedAt: opts.mfaVerified ? new Date() : null, passkeyVerifiedAt: null });
   // cookie de session (sans date) : l'échéance qui fait foi est celle de la base, repoussée à chaque activité
   (await cookies()).set(COOKIE, id, { httpOnly: true, sameSite: "lax", secure: (process.env.APP_URL ?? "").startsWith("https"), path: "/" });
 }
