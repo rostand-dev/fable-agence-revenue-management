@@ -113,7 +113,7 @@ export function deskScreen(address: string): DeskScreen | null {
 }
 
 /** Feuille « Plus » en mode poche : [identifiant du nœud, libellé, précision]. */
-const POCKET_LINKS: [string, string, string?][] = [["historique", "Historique des décisions"], ["equipe", "Équipe de l'agence"], ["rapports", "Rapports mensuels", "lecture"], ["glossaire", "Glossaire"]];
+const POCKET_LINKS: [string, string, string?][] = [["historique", "Historique des décisions"], ["equipe", "Équipe de l'agence"], ["membres", "Équipe & accès", "membres de l'espace"], ["rapports", "Rapports mensuels", "lecture"], ["glossaire", "Glossaire"]];
 const POCKET_DESK_LINKS: [string, string][] = [["parametres", "Paramètres"], ["modeles", "IA & modèles"], ["integrations", "Intégrations"], ["ajouter-logement", "Création d'un logement"], ["bilan", "Analyse"], ["methode", "Méthode"]];
 /** Le coupe-circuit reste utilisable sur téléphone : il s'affiche au-dessus de l'encart de l'écran Intégrations. */
 export const KILL_SWITCH_HREF = "/integrations";

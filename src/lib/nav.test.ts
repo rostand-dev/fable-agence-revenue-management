@@ -135,7 +135,7 @@ describe("mode poche : écrans réservés à l'ordinateur", () => {
   });
   it("feuille « Plus » : consultation d'un côté, ordinateur de l'autre", () => {
     const m = pocketMenu(buildNav(props(1)));
-    expect(m.links.map((l) => l.label)).toEqual(["Historique des décisions", "Équipe de l'agence", "Rapports mensuels", "Glossaire"]);
+    expect(m.links.map((l) => l.label)).toEqual(["Historique des décisions", "Équipe de l'agence", "Équipe & accès", "Rapports mensuels", "Glossaire"]);
     expect(m.desk.map((l) => l.label)).toEqual(["Paramètres", "IA & modèles", "Intégrations", "Création d'un logement", "Analyse", "Méthode"]);
     expect(pocketMenu(buildNav(props(1), null, false)).desk.map((l) => l.id)).not.toContain("ajouter-logement");
     expect(deskScreen(KILL_SWITCH_HREF)).not.toBeNull();
