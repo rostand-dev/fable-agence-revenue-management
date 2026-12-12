@@ -9,7 +9,7 @@ type T = Awaited<ReturnType<typeof makeTenant>>;
 let a: T;
 beforeAll(async () => { a = await makeTenant("A-rec"); });
 
-const sh = (id: string, o: Partial<ShReservation> = {}): ShReservation => ({ id, externalId: "HM-" + id, rentalId: "r1", channel: "AIRBNB", platformName: "Airbnb", checkIn: "2026-12-01", checkOut: "2026-12-04", nights: 3, canceled: false, bookedAt: "2026-11-01", updatedAt: "2026-11-10T10:00:00Z", totalCents: 30000, hostPayoutCents: 25500, cityTaxCents: null, cleaningCents: 5000, platformDiscountCents: 0, hostFeesCents: 4500, feeLines: [], ...o });
+const sh = (id: string, o: Partial<ShReservation> = {}): ShReservation => ({ id, externalId: "HM-" + id, rentalId: "r1", channel: "AIRBNB", platformName: "Airbnb", checkIn: "2099-12-01", checkOut: "2099-12-04", nights: 3, canceled: false, bookedAt: "2026-11-01", updatedAt: "2026-11-10T10:00:00Z", totalCents: 30000, hostPayoutCents: 25500, cityTaxCents: null, cleaningCents: 5000, platformDiscountCents: 0, hostFeesCents: 4500, feeLines: [], ...o });
 const run = (p: string, rows: ShReservation[], readAt = new Date()) => db.transaction((tx) => reconcileReservations(tx, { tenantId: a.tenantId, propertyId: p, model: null, reservations: rows, readAt }));
 const resas = (p: string) => db.select().from(schema.reservations).where(eq(schema.reservations.propertyId, p));
 const nights = (p: string) => db.select().from(schema.reservationNights).where(eq(schema.reservationNights.propertyId, p));
@@ -20,7 +20,7 @@ const changes = (p: string) => db.select().from(schema.reservationChanges).where
 describe("réconciliation d'une lecture complète SuperHote (US-032)", () => {
   it("première lecture : créations ; seconde identique : aucun écart, aucune écriture d'historique", async () => {
     const p = await makeProperty(a.tenantId, "Création");
-    const rows = [sh("1"), sh("2", { checkIn: "2026-12-10", checkOut: "2026-12-12", nights: 2, totalCents: 20000 })];
+    const rows = [sh("1"), sh("2", { checkIn: "2099-12-10", checkOut: "2099-12-12", nights: 2, totalCents: 20000 })];
     expect(await run(p, rows)).toMatchObject({ created: 2, modified: 0, cancelled: 0, unchanged: 0, vanished: 0, suspicious: false });
     expect(await nights(p)).toHaveLength(5);
     expect(await run(p, rows)).toMatchObject({ created: 0, modified: 0, unchanged: 2 });
@@ -40,22 +40,22 @@ describe("réconciliation d'une lecture complète SuperHote (US-032)", () => {
   });
   it("détecte une modification, une annulation et une réactivation manquées par les webhooks", async () => {
     const p = await makeProperty(a.tenantId, "Écarts");
-    await run(p, [sh("1"), sh("2", { checkIn: "2026-12-10", checkOut: "2026-12-12", nights: 2 })]);
-    const r = await run(p, [sh("1", { checkOut: "2026-12-06", nights: 5, totalCents: 50000, updatedAt: "2026-11-11T10:00:00Z" }), sh("2", { checkIn: "2026-12-10", checkOut: "2026-12-12", nights: 2, canceled: true, updatedAt: "2026-11-11T10:00:00Z" })]);
+    await run(p, [sh("1"), sh("2", { checkIn: "2099-12-10", checkOut: "2099-12-12", nights: 2 })]);
+    const r = await run(p, [sh("1", { checkOut: "2099-12-06", nights: 5, totalCents: 50000, updatedAt: "2026-11-11T10:00:00Z" }), sh("2", { checkIn: "2099-12-10", checkOut: "2099-12-12", nights: 2, canceled: true, updatedAt: "2026-11-11T10:00:00Z" })]);
     expect(r).toMatchObject({ modified: 1, cancelled: 1, created: 0 });
     expect((await nights(p)).length).toBe(5);
-    const r2 = await run(p, [sh("1", { checkOut: "2026-12-06", nights: 5, totalCents: 50000, updatedAt: "2026-11-11T10:00:00Z" }), sh("2", { checkIn: "2026-12-10", checkOut: "2026-12-12", nights: 2, updatedAt: "2026-11-12T10:00:00Z" })]);
+    const r2 = await run(p, [sh("1", { checkOut: "2099-12-06", nights: 5, totalCents: 50000, updatedAt: "2026-11-11T10:00:00Z" }), sh("2", { checkIn: "2099-12-10", checkOut: "2099-12-12", nights: 2, updatedAt: "2026-11-12T10:00:00Z" })]);
     expect(r2).toMatchObject({ reactivated: 1, unchanged: 1 });
     expect((await changes(p)).map((c) => c.kind).sort()).toEqual(["CANCELLED", "CREATED", "CREATED", "MODIFIED", "REACTIVATED"]);
   });
   it("une réservation absente d'une lecture complète est annulée avec son historique, et libère ses nuits", async () => {
     const p = await makeProperty(a.tenantId, "Disparue");
-    await run(p, [sh("1"), sh("2", { checkIn: "2026-12-10", checkOut: "2026-12-12", nights: 2 })]);
+    await run(p, [sh("1"), sh("2", { checkIn: "2099-12-10", checkOut: "2099-12-12", nights: 2 })]);
     await age(p);
     const r = await run(p, [sh("1")]);
     expect(r).toMatchObject({ vanished: 1, unchanged: 1 });
     expect((await resas(p)).find((x) => x.externalId === "2")!.status).toBe("CANCELLED");
-    expect((await nights(p)).map((n) => n.night)).toEqual(["2026-12-01", "2026-12-02", "2026-12-03"]);
+    expect((await nights(p)).map((n) => n.night)).toEqual(["2099-12-01", "2099-12-02", "2099-12-03"]);
     expect((await changes(p)).find((c) => c.externalId === "2" && c.kind === "CANCELLED")).toMatchObject({ source: "RECONCILE" });
   });
   it("une réservation modifiée depuis le début de la lecture (webhook plus récent) n'est pas annulée", async () => {
@@ -77,14 +77,14 @@ describe("réconciliation d'une lecture complète SuperHote (US-032)", () => {
   });
   it("une lecture plus ancienne que l'état connu (webhook) ne l'écrase pas", async () => {
     const p = await makeProperty(a.tenantId, "Ancienne");
-    await run(p, [sh("1", { checkOut: "2026-12-06", nights: 5, totalCents: 50000, updatedAt: "2026-11-12T10:00:00Z" })]);
+    await run(p, [sh("1", { checkOut: "2099-12-06", nights: 5, totalCents: 50000, updatedAt: "2026-11-12T10:00:00Z" })]);
     const r = await run(p, [sh("1", { updatedAt: "2026-11-10T10:00:00Z" })]);
     expect(r).toMatchObject({ stale: 1, modified: 0 });
     expect(await nights(p)).toHaveLength(5);
   });
   it("remplace les réservations relayées par PriceLabs ; celles de démonstration restent", async () => {
     const p = await makeProperty(a.tenantId, "Sources");
-    const base = { tenantId: a.tenantId, propertyId: p, channel: "AIRBNB", checkIn: "2026-12-01", checkOut: "2026-12-04", nights: 3, grossRoomCents: 1000, status: "CONFIRMED", bookedAt: "2026-11-01" } as any;
+    const base = { tenantId: a.tenantId, propertyId: p, channel: "AIRBNB", checkIn: "2099-12-01", checkOut: "2099-12-04", nights: 3, grossRoomCents: 1000, status: "CONFIRMED", bookedAt: "2026-11-01" } as any;
     await db.insert(schema.reservations).values([{ ...base, id: "rs_pl_" + p, externalId: "PL-1", source: "PRICELABS" }, { ...base, id: "rs_demo_" + p, externalId: "DEMO-1", source: "DEMO", checkIn: "2027-03-01", checkOut: "2027-03-03" }]);
     await run(p, [sh("1")]);
     const rows = await resas(p);
@@ -112,7 +112,7 @@ describe("réconciliation d'une lecture complète SuperHote (US-032)", () => {
   });
   it("lecture vide : les réservations relayées par PriceLabs ne sont pas effacées", async () => {
     const p = await makeProperty(a.tenantId, "Sans remplacement");
-    await db.insert(schema.reservations).values({ id: "rs_pl2_" + p, tenantId: a.tenantId, propertyId: p, externalId: "PL-9", channel: "AIRBNB", checkIn: "2026-12-01", checkOut: "2026-12-04", nights: 3, grossRoomCents: 1000, status: "CONFIRMED", bookedAt: "2026-11-01", source: "PRICELABS" } as any);
+    await db.insert(schema.reservations).values({ id: "rs_pl2_" + p, tenantId: a.tenantId, propertyId: p, externalId: "PL-9", channel: "AIRBNB", checkIn: "2099-12-01", checkOut: "2099-12-04", nights: 3, grossRoomCents: 1000, status: "CONFIRMED", bookedAt: "2026-11-01", source: "PRICELABS" } as any);
     await run(p, []);
     expect((await resas(p)).map((x) => x.externalId)).toEqual(["PL-9"]);
   });

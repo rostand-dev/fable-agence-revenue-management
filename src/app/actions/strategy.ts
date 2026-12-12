@@ -2,6 +2,8 @@
 import { revalidatePath } from "next/cache";
 import type { FormState } from "@/components/forms";
 import { requireUser } from "@/lib/auth";
+import { restoredSessionRefusal } from "@/lib/session-policy";
+import { isProtectedDemoAccount } from "@/lib/privacy/account-guard";
 import { refused } from "@/lib/rights";
 import { PortfolioError } from "@/lib/services/portfolio";
 import { discardDraft, publishDraft, rollbackToVersion, saveDraft } from "@/lib/services/strategy";
@@ -29,11 +31,13 @@ export async function discardStrategyDraftAction(_: FormState, fd: FormData): Pr
 }
 export async function publishStrategyAction(_: FormState, fd: FormData): Promise<FormState> {
   const u = await requireUser();
+  const stale = restoredSessionRefusal({ ...u, isDemo: isProtectedDemoAccount(u.email) }, "publier une stratégie"); if (stale) return stale;
   const no = await refused(u, "property.manage", fd.get("propertyId")); if (no) return no;
   return run(() => publishDraft(u, txt(fd, "propertyId"), txt(fd, "note")), "Stratégie publiée.");
 }
 export async function rollbackStrategyAction(_: FormState, fd: FormData): Promise<FormState> {
   const u = await requireUser();
+  const stale = restoredSessionRefusal({ ...u, isDemo: isProtectedDemoAccount(u.email) }, "restaurer une version de stratégie"); if (stale) return stale;
   const no = await refused(u, "property.manage", fd.get("propertyId")); if (no) return no;
   return run(() => rollbackToVersion(u, txt(fd, "propertyId"), txt(fd, "version"), txt(fd, "note")), "Réglages restaurés dans une nouvelle version.");
 }

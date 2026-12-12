@@ -71,7 +71,7 @@ test.describe("Ouverture de l'application après expiration de la session", () =
     await rester.check();
     await page.getByRole("button", { name: "Se connecter", exact: true }).click();
     await page.waitForURL((u) => !u.pathname.startsWith("/connexion"));
-    await context.clearCookies({ name: "ns_session" });
+    await context.clearCookies({ name: /^(__Host-)?ns_session$/ });
     await page.goto("/portefeuille");
     await expect(page).toHaveURL(/\/portefeuille$/);
     await expect(page.locator(".topbar")).toContainText("Tableau de bord");

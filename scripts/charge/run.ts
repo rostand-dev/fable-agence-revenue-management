@@ -82,7 +82,7 @@ async function login(email: string): Promise<{ cookie: string; ms: number }> {
   }
   form.append("email", email); form.append("password", CHARGE_PASSWORD);
   const res = await fetch(`${BASE}/connexion`, { method: "POST", body: form, redirect: "manual", headers: { "user-agent": UA } });
-  const raw = res.headers.getSetCookie().map((c) => c.split(";")[0]).find((c) => c.startsWith("ns_session="));
+  const raw = res.headers.getSetCookie().map((c) => c.split(";")[0]).find((c) => /^(__Host-)?ns_session=/.test(c));
   await res.arrayBuffer().catch(() => {});
   if (!raw) throw new Error(`connexion refusée (HTTP ${res.status})`);
   return { cookie: raw, ms: performance.now() - t0 };

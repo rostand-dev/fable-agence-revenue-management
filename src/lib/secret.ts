@@ -22,3 +22,15 @@ export function decryptSecret(stored: string): string {
   return Buffer.concat([d.update(Buffer.from(enc, "base64")), d.final()]).toString("utf8");
 }
 export const secretHint = (plain: string) => "••••" + plain.slice(-4);
+
+/**
+ * Clé des empreintes HMAC (limitation des tentatives, codes de secours). En production, sans APP_SECRET, on refuse : l'ancien repli sur une valeur publique rendait ces empreintes
+ * calculables par n'importe qui (audit SEC-004). Hors production (développement, tests), repli de confort.
+ */
+export function hmacSecret(env: Record<string, string | undefined> = process.env): string {
+  const s = env.APP_SECRET;
+  if (s) return s;
+  // STARTUP_CHECKS=warn : le démarrage a été autorisé malgré l'absence de APP_SECRET (régularisation en cours), donc le repli de confort reste utilisable
+  if (env.NODE_ENV === "production" && (env.STARTUP_CHECKS ?? "").trim().toLowerCase() !== "warn") throw new Error("APP_SECRET manquant sur le serveur : impossible de calculer une empreinte de façon sûre.");
+  return "nuitsignal-dev";
+}
