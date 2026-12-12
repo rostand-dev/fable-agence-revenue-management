@@ -14,7 +14,10 @@ import { can, denyMessage, PERMISSIONS, PERMISSION_LABEL, ROLE_LABEL, ROLE_SUMMA
 import { rememberDaysFromEnv } from "@/lib/remember-policy";
 import { loadFlags } from "@/lib/services/flags";
 import { RightsNotice } from "@/components/Rights";
-import { DeleteAccountForm, ExportDataForm } from "@/components/PersonalData";
+import { DeleteAccountForm, ExportDataForm, type MfaMode } from "@/components/PersonalData";
+import { MfaPanel } from "@/components/MfaPanel";
+import { isMfaFresh } from "@/lib/mfa/policy";
+import { hasMfa, recoveryCodesLeft } from "@/lib/mfa/service";
 import { RetentionPanel } from "@/components/RetentionPanel";
 import { isLlmAdmin } from "@/lib/llm-registry/admin";
 import { DEMO_ACCOUNT_REFUSAL, isProtectedDemoAccount } from "@/lib/privacy/account-guard";
@@ -26,7 +29,9 @@ const MOVED: Record<string, string> = { "equipe-ia": "/modeles/agents", "modeles
 export default async function Compte() {
   const user = await requireUser();
   const [flagRows, props] = await Promise.all([loadFlags(user.tenantId), db.select({ id: schema.properties.id, name: schema.properties.name }).from(schema.properties).where(eq(schema.properties.tenantId, user.tenantId)).orderBy(schema.properties.name)]);
-  const demo = isProtectedDemoAccount(user.email), canData = can(user.role, "account.data");
+  const demo = isProtectedDemoAccount(user.email), mfaOn = !demo && (await hasMfa(user.id)), recoveryLeft = mfaOn ? await recoveryCodesLeft(user.id) : 0;
+  const mfaMode: MfaMode = !mfaOn ? "off" : isMfaFresh(user.mfaVerifiedAt) ? "fresh" : "needed";
+  const canData = can(user.role, "account.data");
   return (
     <Page title="Compte & sécurité" sub="Compte, droits, fonctions et sécurité" crumbs={[{ label: "Paramètres", href: "/parametres" }, { label: "Compte & sécurité" }]}>
       <LegacyAnchor targets={MOVED} />
@@ -62,6 +67,9 @@ export default async function Compte() {
       <section className="section" id="securite">
         <h2>Sécurité</h2>
         <p className="section-note">Si vous avez coché « Rester connecté » sur un appareil, il reste reconnu jusqu'à {rememberDaysFromEnv()} jours. « Se déconnecter partout » ferme toutes vos sessions et fait oublier tous vos appareils, celui-ci compris.</p>
+        <h3 style={{ marginTop: 20 }}>Double authentification</h3>
+        <MfaPanel enabled={mfaOn} recoveryLeft={recoveryLeft} demo={demo} />
+        <h3 style={{ marginTop: 28 }}>Appareils</h3>
         <ActionForm action={logoutEverywhereAction}><Submit className="btn btn-danger" icon="cross" pendingLabel="Déconnexion…">Se déconnecter partout</Submit></ActionForm>
       </section>
       <section className="section" id="donnees-personnelles" data-testid="donnees-personnelles">
@@ -71,10 +79,10 @@ export default async function Compte() {
           <>
             <h3 style={{ marginTop: 20 }}>Exporter mes données</h3>
             <p className="section-note">Une archive ZIP avec vos données au format JSON et un fichier CSV par rubrique : compte, propriétaires, logements, annonces, réservations, relevés et confirmations que vous avez saisis, actions approuvées, journal d'audit, conversations avec les agents. Le LISEZ-MOI de l'archive précise ce qu'elle ne contient pas. Vos mots de passe et clés ne sont jamais inclus. Réservé au propriétaire du compte.</p>
-            <ExportDataForm />
+            <ExportDataForm mfa={mfaMode} />
             <h3 style={{ marginTop: 28 }}>Supprimer mon compte</h3>
             <p className="section-note">Votre compte, vos logements, vos réservations, vos décisions, vos clés et vos conversations seront supprimés <strong>définitivement {ACCOUNT_DELETION_GRACE_DAYS} jours après votre demande</strong>. Pendant ce délai, vous reconnecter (ou ouvrir le lien reçu par e-mail) annule la suppression : ne vous connectez plus si vous voulez qu'elle aille à son terme. Passé ce délai, la connexion est refusée jusqu'à la purge. Le journal d'audit est conservé sans votre nom ni votre adresse e-mail : il est en ajout seul pour garantir la traçabilité des décisions, et plus rien ne le rattache à vous.</p>
-            <DeleteAccountForm graceDays={ACCOUNT_DELETION_GRACE_DAYS} />
+            <DeleteAccountForm graceDays={ACCOUNT_DELETION_GRACE_DAYS} mfa={mfaMode} />
           </>
         )}
       </section>

@@ -19,7 +19,9 @@ const operator = { open: "Réservé à l'exploitant de la plateforme (LLM_ADMIN_
 
 export const ACTION_RIGHTS: Record<string, Right> = {
   // actions/auth.ts
-  signupAction: own, confirmSignupAction: own, loginAction: own, logoutAction: own, logoutEverywhereAction: own, requestPasswordResetAction: own, resetPasswordAction: own,
+  signupAction: own, confirmSignupAction: own, loginAction: own, logoutAction: own, logoutEverywhereAction: own, verifyMfaLoginAction: own, requestPasswordResetAction: own, resetPasswordAction: own,
+  // actions/mfa.ts (US-010) : sécurité personnelle du compte, ouverte à tous les rôles ; mot de passe et second facteur redemandés pour désactiver ou régénérer
+  startMfaEnrollmentAction: own, confirmMfaEnrollmentAction: own, disableMfaAction: own, regenerateRecoveryCodesAction: own,
   // actions/account.ts (US-123) : réservés au propriétaire du compte (`account.data`), mot de passe redemandé ; l'annulation par lien n'a pas de session
   requestAccountDeletionAction: { permission: "account.data" }, cancelAccountDeletionAction: { open: "Annulation par le lien reçu par e-mail, sans session : le jeton à usage limité fait foi, et il ne permet que d'annuler une suppression." },
   // actions/costs.ts, seasons.ts

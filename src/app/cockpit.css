@@ -1887,6 +1887,20 @@ table.cascade .delta-neu { color: var(--quiet); }
 .remember label { min-height: 44px; display: flex; align-items: center; margin: 0; cursor: pointer; }
 .remember .help { grid-column: 2; margin-top: -6px; }
 .reauth-field input { width: 100%; }
+/* Double authentification (US-010) : saisie du code, QR, codes de secours. Largeur toujours bornée à l'écran (360 px compris). */
+.mfa-code-input { font-family: var(--mono); font-size: 22px; letter-spacing: .18em; text-align: center; }
+.mfa-qr { width: 100%; max-width: 208px; padding: 8px; background: #fff; border-radius: var(--r-md); line-height: 0; }
+.mfa-qr svg { width: 100%; height: auto; display: block; }
+.mfa-secret { font-family: var(--mono); font-size: 15px; letter-spacing: .06em; overflow-wrap: anywhere; word-break: break-all; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: rgb(255 255 255 / 3%); margin: 0; }
+.mfa-enroll { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 20px; align-items: start; max-width: 620px; }
+.mfa-codes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; max-width: 520px; }
+.mfa-codes li { font-family: var(--mono); font-size: 15px; letter-spacing: .06em; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: rgb(255 255 255 / 3%); text-align: center; overflow-wrap: anywhere; }
+.mfa-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+@media (max-width: 560px) {
+  .mfa-enroll { grid-template-columns: minmax(0, 1fr); }
+  .mfa-codes { grid-template-columns: minmax(0, 1fr); }
+  .mfa-actions .btn { flex: 1 1 100%; }
+}
 
 /* Fonctions activées (US-013) : une carte par fonction, une ligne par niveau ; s'empile sur mobile */
 .flag-list { display: grid; gap: 16px; margin-top: 14px; }

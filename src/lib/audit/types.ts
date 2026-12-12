@@ -129,6 +129,12 @@ export const AUDIT_TYPES = {
   "account.password_changed": { category: "ACCESS", label: "Mot de passe modifié" },
   "account.login_remembered": { category: "ACCESS", label: "Connexion automatique (appareil reconnu)" },
   "account.logout_everywhere": { category: "ACCESS", label: "Déconnexion de tous les appareils" },
+  // double authentification (US-010)
+  "mfa.enabled": { category: "ACCESS", label: "Double authentification activée" },
+  "mfa.disabled": { category: "ACCESS", label: "Double authentification désactivée" },
+  "mfa.recovery_used": { category: "ACCESS", label: "Code de secours utilisé" },
+  "mfa.attempts_limited": { category: "ACCESS", label: "Trop d'essais de second facteur" },
+  "mfa.recovery_regenerated": { category: "ACCESS", label: "Codes de secours régénérés" },
   "access.denied": { category: "ACCESS", label: "Action refusée (droits insuffisants)" },
   // données personnelles (US-123) : droits de la personne titulaire du compte, puis conservation
   "account.data_exported": { category: "ACCESS", label: "Export des données du compte" },

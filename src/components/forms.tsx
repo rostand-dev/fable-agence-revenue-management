@@ -19,7 +19,7 @@ import { useShowIntent, type Intent } from "./optimistic";
  * `note` : information à garder sous les yeux après une réussite ; elle reste dans le formulaire jusqu'à l'envoi suivant.
  * `undoable` : le geste réussi peut encore être annulé ; la notification le propose alors (si le formulaire porte `undo`).
  */
-export type FormState = { error?: string; ok?: string; note?: string; reauth?: boolean; field?: string; offline?: boolean; undoable?: boolean; proof?: string; /** Une tâche en arrière-plan vient d'être lancée : l'écran en suit l'avancement. */ job?: boolean } | null;
+export type FormState = { error?: string; ok?: string; note?: string; reauth?: boolean; /** L'action demande aussi le code du second facteur (champ `mfaCode`). */ mfa?: boolean; field?: string; offline?: boolean; undoable?: boolean; proof?: string; /** Une tâche en arrière-plan vient d'être lancée : l'écran en suit l'avancement. */ job?: boolean } | null;
 type ServerAction = (prev: FormState, fd: FormData) => Promise<FormState>;
 
 /** Sujet d'un geste annulable : le dossier ou l'alerte que désigne le formulaire. */
@@ -151,7 +151,8 @@ export function ActionForm({ action, children, hidden, style, className, id, res
   };
   // mot de passe redemandé : le champ naît verrouillé avec la carte, il prend le focus dès qu'il est utilisable (une fois par réponse)
   const reauth = useRef<HTMLInputElement>(null), asked = useRef<FormState>(null);
-  useEffect(() => { if (state?.reauth && !busy && asked.current !== state) { asked.current = state; reauth.current?.focus(); } }, [state, busy]);
+  const mfaCode = useRef<HTMLInputElement>(null);
+  useEffect(() => { if ((state?.reauth || state?.mfa) && !busy && asked.current !== state) { asked.current = state; (state.reauth ? reauth.current : mfaCode.current)?.focus(); } }, [state, busy]);
   // une erreur s'efface dès que la personne modifie un champ
   const [read, setRead] = useState<FormState>(null);
   const error = state?.error && read !== state ? state.error : null;
@@ -206,6 +207,13 @@ export function ActionForm({ action, children, hidden, style, className, id, res
       <LockContext.Provider value={lock}>
       <fieldset className={refused ? "form-lock locked" : "form-lock"} disabled={refused || busy} data-hold={!refused && lock.hold ? "" : undefined}>
       {children}
+      {state?.mfa && (
+        <div className="field reauth-field" style={{ marginTop: 12 }}>
+          <label htmlFor={`${reauthId}-mfa`}>Code de vérification</label>
+          <input ref={mfaCode} id={`${reauthId}-mfa`} name="mfaCode" type="text" autoComplete="one-time-code" autoCapitalize="characters" spellCheck={false} maxLength={14} required aria-describedby={`${reauthId}-mfa-help`} />
+          <span className="help" id={`${reauthId}-mfa-help`}>Code à 6 chiffres de votre application d'authentification, ou un code de secours. Demandé pour modifier une clé API quand la double authentification est active.</span>
+        </div>
+      )}
       {state?.reauth && (
         <div className="field reauth-field" style={{ marginTop: 12 }}>
           <label htmlFor={reauthId}>Confirmez votre mot de passe</label>

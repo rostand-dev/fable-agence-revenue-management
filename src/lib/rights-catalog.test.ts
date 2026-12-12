@@ -53,9 +53,9 @@ describe("catalogue des droits d'écriture", () => {
     // ajouter une ligne ici est un choix : l'écriture est contrôlée par son service, ou volontairement ouverte
     const unguarded = (t: typeof ACTION_RIGHTS) => Object.entries(t).filter(([, r]) => !("permission" in r)).map(([n]) => n).sort();
     expect(unguarded(ACTION_RIGHTS)).toEqual([
-      "acknowledgeAlertAction", "approveAction", "benchModelAction", "cancelAccountDeletionAction", "chatAction", "confirmSignupAction", "decidePriceAction", "declarePromotionAction", "deferAction", "deletePropertyAction",
-      "draftReportAction", "endPromotionAction", "executeAction", "interruptStuckAction", "loginAction", "logoutAction", "logoutEverywhereAction", "rejectAction", "reopenAction",
-      "requestPasswordResetAction", "resetPasswordAction", "retryWitnessRollbackAction", "reviewAction", "rollbackAction", "saveReportAction", "setPilotAction", "signupAction", "startWitnessAction", "toggleRunbookStepAction", "unacknowledgeAlertAction", "updatePromotionAction", "verifyAction", "verifyPromotionAction",
+      "acknowledgeAlertAction", "approveAction", "benchModelAction", "cancelAccountDeletionAction", "chatAction", "confirmMfaEnrollmentAction", "confirmSignupAction", "decidePriceAction", "declarePromotionAction", "deferAction", "deletePropertyAction", "disableMfaAction",
+      "draftReportAction", "endPromotionAction", "executeAction", "interruptStuckAction", "loginAction", "logoutAction", "logoutEverywhereAction", "regenerateRecoveryCodesAction", "rejectAction", "reopenAction",
+      "requestPasswordResetAction", "resetPasswordAction", "retryWitnessRollbackAction", "reviewAction", "rollbackAction", "saveReportAction", "setPilotAction", "signupAction", "startMfaEnrollmentAction", "startWitnessAction", "toggleRunbookStepAction", "unacknowledgeAlertAction", "updatePromotionAction", "verifyAction", "verifyMfaLoginAction", "verifyPromotionAction",
     ]);
     expect(unguarded(ROUTE_RIGHTS)).toEqual([
       "POST api/chat", "POST api/jobs", "POST api/session/end", "POST api/session/touch", "POST api/v1/opportunities/[id]/approve", "POST api/v1/opportunities/[id]/reject", "POST api/webhooks/superhote/[endpointId]",
