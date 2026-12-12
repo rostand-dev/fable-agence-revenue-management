@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const getUser = vi.fn();
 vi.mock("@/lib/auth", () => ({ getUser: () => getUser() }));
 vi.mock("@/lib/agents/llm", () => ({ streamLlm: vi.fn() }));
+vi.mock("@/lib/rate-limit", () => ({ countAttempts: async () => 0, recordAttempt: async () => "att_x" }));
 vi.mock("@/lib/services/chat", () => ({ CHAT_MAX_TOKENS: 1, prepareChat: vi.fn(), finishChat: vi.fn(), completeOther: vi.fn() }));
 
 import { completeOther, finishChat, prepareChat } from "@/lib/services/chat";

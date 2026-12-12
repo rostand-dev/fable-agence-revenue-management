@@ -6,7 +6,8 @@ import type { Rendered } from "./reset-password";
  * `mfaRequired` : le rôle proposé impose la double authentification (MFA_REQUIRED_ROLES) : le message le dit avant l'acceptation.
  */
 export function memberInvitationEmail(o: { appUrl: string; link: string; days: number; tenantName: string; inviterName: string; roleLabel: string; roleSummary: string; mfaRequired: boolean }): Rendered {
-  const subject = `${o.inviterName} vous invite à rejoindre « ${o.tenantName} » sur NuitSignal`;
+  // objet FIXE : les noms de l'invitant et de l'espace sont libres (choisis à l'inscription) ; repris dans l'objet, ils serviraient à écrire un message d'hameçonnage depuis notre domaine d'envoi (audit SEC-015). Ils restent dans le corps, échappés.
+  const subject = "Invitation à rejoindre un espace NuitSignal";
   const lead = `<strong style="color:#eef1f8;">${esc(o.inviterName)}</strong> vous invite à rejoindre l'espace <strong style="color:#eef1f8;">${esc(o.tenantName)}</strong> sur NuitSignal, avec le rôle <strong style="color:#eef1f8;">${esc(o.roleLabel)}</strong>.`;
   const leadText = `${o.inviterName} vous invite à rejoindre l'espace « ${o.tenantName} » sur NuitSignal, avec le rôle ${o.roleLabel}.`;
   const mfaLine = "Ce rôle exige la double authentification : après votre première connexion, vous devrez activer une application d'authentification ou une passkey pour continuer.";

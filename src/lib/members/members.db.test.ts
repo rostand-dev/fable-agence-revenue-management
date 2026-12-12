@@ -151,7 +151,7 @@ describe("acceptation", () => {
     // même issue, même message, même e-mail envoyé que pour une adresse libre
     await inviteMember(actor, { email: existing.email, role: "ANALYST" });
     await inviteMember(actor, { email: `libre-${uniq()}@test.local`, role: "ANALYST" });
-    expect(mails.filter((m) => m.subject.includes("vous invite"))).toHaveLength(2);
+    expect(mails.filter((m) => m.subject === "Invitation à rejoindre un espace NuitSignal")).toHaveLength(2);
     const token = tokenFrom(existing.email);
     expect(await invitationForToken(token)).toMatchObject({ accountExists: true });
     expect((await acceptInvitation(token, { name: "Intrus", passwordHash: "x" })).kind).toBe("account-exists");

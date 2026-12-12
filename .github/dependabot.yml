@@ -1,0 +1,14 @@
+# Mises à jour automatiques proposées en PR (audit sécurité SEC-014) : les actions GitHub, les paquets npm et les images Docker (étiquettes mobiles aujourd'hui).
+# Chaque PR passe la CI complète avant d'être fusionnée par une personne.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule: { interval: weekly }
+  - package-ecosystem: npm
+    directory: "/"
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 5
+  - package-ecosystem: docker
+    directory: "/"
+    schedule: { interval: weekly }

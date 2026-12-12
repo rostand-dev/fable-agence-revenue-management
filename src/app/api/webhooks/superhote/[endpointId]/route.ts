@@ -1,9 +1,14 @@
 import { MAX_WEBHOOK_BYTES } from "@/lib/integrations/superhote-webhook";
 import { receiveWebhook } from "@/lib/services/superhote-webhook";
 import { withRequestLog } from "@/lib/observability/request-log";
+import { allowAttempt } from "@/lib/rate-limit";
+import { clientIp, rateKey, UNKNOWN_IP } from "@/lib/password-reset";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
+
+/** Livraisons reçues par minute : 300 par adresse IP (une rafale de réservations d'un gros compte SuperHote reste très en dessous ; SuperHote réessaie à 1 puis 5 minutes). */
+const WEBHOOK_MAX_PER_IP_MINUTE = 300;
 
 /**
  * Réception des webhooks SuperHote (US-030). Pas de session : l'authenticité vient de la signature HMAC-SHA256 du corps brut (secret propre à chaque
@@ -28,6 +33,12 @@ async function readBounded(req: Request): Promise<Buffer | null> {
 
 export const POST = withRequestLog(async function POST(req: Request, ctx: { params: Promise<{ endpointId: string }> }) {
   const { endpointId } = await ctx.params;
+  // identifiant mal formé : 404 sans toucher la base ni le déchiffrement (forme « whk_ » + lettres, chiffres, _ ou -, 64 au plus)
+  if (!/^whk_[A-Za-z0-9_-]{1,64}$/.test(endpointId)) return Response.json({ error: "Point de réception inconnu." }, { status: 404, headers: { "Cache-Control": "no-store" } });
+  // limitation AVANT de lire le corps, d'interroger la base ou de déchiffrer un secret (audit SEC-009) : par adresse IP de l'appelant, par minute. Pas de plafond par point de réception
+  // (un tiers connaissant l'identifiant épuiserait le quota des vraies livraisons) ni quand l'IP est inconnue (tous les appelants partageraient un seul quota).
+  const ip = clientIp(req.headers);
+  if (ip !== UNKNOWN_IP && !(await allowAttempt("webhook-ip", rateKey("ip", ip), WEBHOOK_MAX_PER_IP_MINUTE, 60_000))) return Response.json({ error: "Trop de requêtes." }, { status: 429, headers: { "Cache-Control": "no-store", "Retry-After": "60" } });
   const raw = await readBounded(req);
   if (!raw) return Response.json({ error: "Corps trop volumineux." }, { status: 413, headers: { "Cache-Control": "no-store" } });
   try {
