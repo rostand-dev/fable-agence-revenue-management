@@ -206,7 +206,7 @@ jobs:
       - run: npm run build
       # Compilation transmise aux tests de bout en bout, qui ne recompilent plus (archive : garde les fichiers cachés et les liens).
       - run: tar -cf next-build.tar --exclude=.next/cache .next
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: next-build
           path: next-build.tar
@@ -335,7 +335,7 @@ jobs:
       - run: tar -xf next-build.tar && rm next-build.tar
       - run: npx playwright test --shard=${{ matrix.morceau }}/4 --reporter=list,blob
       # Rapport « blob » (captures et traces comprises), fusionné par le job suivant.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: blob-report-${{ matrix.morceau }}
@@ -388,7 +388,7 @@ jobs:
         continue-on-error: true
         run: npx tsx scripts/ci-resume-e2e.ts playwright-report.json
       - if: ${{ always() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-report
           path: playwright-report/
@@ -442,7 +442,7 @@ jobs:
           LANDING_EXPECTED_APP_URL: https://connect.nuitsignal.rosyops.io
       - if: ${{ failure() }}
         run: docker logs landing
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: playwright-report-landing
