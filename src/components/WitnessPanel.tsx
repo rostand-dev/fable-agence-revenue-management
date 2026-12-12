@@ -24,7 +24,7 @@ function WitnessProof({ w }: { w: Witness }) {
       <Recap rows={[
         ["Résultat", <State key="s" role={role}>{label}</State>],
         ["Lancée le", fmtDateTime(w.startedAt), true],
-        ["Date d'essai", w.witnessDate ? `${fmtDate(w.witnessDate as string)} · prix recommandé et prix écrit : ${euro(w.priceCents, true)}` : "Aucune date retenue", true],
+        ["Date d'essai", w.witnessDate ? `${fmtDate(w.witnessDate as string)} · prix écrit (égal au prix envoyé à SuperHote) : ${euro(w.priceCents, true)}` : "Aucune date retenue", true],
         ["Source", sourceLabel],
       ]} />
       {w.error && w.status !== "VERIFIED" && <Banner role={w.status === "REVERT_FAILED" ? "veto" : "attention"} title="Détail">{w.error}</Banner>}
@@ -63,7 +63,7 @@ export function WitnessPanel({ propertyId, propertyName, witnesses, verified, bl
     <section className="stack" data-testid="witness-panel" aria-labelledby="witness-h">
       <h2 id="witness-h" style={{ fontSize: 17, margin: "8px 0 2px" }}>Écriture témoin</h2>
       <p className="section-note" style={{ margin: 0 }}>
-        La preuve, sans risque commercial, que NuitSignal peut écrire chez PriceLabs avant d'ouvrir l'écriture pour de vrai : un prix daté <strong>égal au prix déjà recommandé</strong> est posé sur une date lointaine et libre (J+80 à J+89), relu, puis retiré. Elle passe par les mêmes garde-fous et le même journal que les vraies écritures.
+        La preuve, sans risque commercial, que NuitSignal peut écrire chez PriceLabs avant d'ouvrir l'écriture pour de vrai : un prix daté <strong>égal au prix déjà envoyé à SuperHote</strong> (user_price) est posé sur une date lointaine et libre (J+45 à J+89), relu, puis retiré. Elle passe par les mêmes garde-fous et le même journal que les vraies écritures.
       </p>
       <p style={{ margin: 0 }} data-testid="witness-indicator">
         {verified?.verifiedAt
@@ -73,7 +73,7 @@ export function WitnessPanel({ propertyId, propertyName, witnesses, verified, bl
       <RightsNotice need="action.execute.api" />
       {block
         ? <Banner role="veto" title={gateOpen ? "Écriture témoin impossible" : "Écriture désactivée sur cet environnement"}><span id="witness-block" data-testid="witness-block">{block}</span></Banner>
-        : <Banner role="attention" title="Une vraie écriture, aussitôt retirée">Le prix daté posé est égal au prix recommandé : le prix publié ne change pas. Tant qu'il existe (quelques secondes), il fige la date choisie ; s'il ne pouvait pas être retiré, une alerte est levée.</Banner>}
+        : <Banner role="attention" title="Une vraie écriture, aussitôt retirée">Le prix daté posé est égal au prix envoyé à SuperHote pour la date : ce qui part vers SuperHote ne change pas. Tant qu'il existe (quelques secondes), il fige la date choisie ; s'il ne pouvait pas être retiré, une alerte est levée.</Banner>}
       <div className="row-wrap">
         {block || running
           ? <button type="button" className="btn btn-primary" disabled aria-describedby={block ? "witness-block" : undefined} data-testid="witness-open"><Icon name="shield" />{running ? "Écriture témoin en cours…" : "Lancer l'écriture témoin…"}</button>

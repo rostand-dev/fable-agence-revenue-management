@@ -31,7 +31,7 @@ export type RemoteState = {
   currency: string | null;
   limits: { minCents: number | null; baseCents: number | null; maxCents: number | null };
   prices: Record<string, number | null>;
-  /** Prix envoyé aux canaux (`user_price`) par date, null = inconnu : sert à vérifier qu'un prix daté égal au prix recommandé ne change rien au prix publié. */
+  /** Prix envoyé à SuperHote (`user_price`, dernier prix synchronisé) par date, null = inconnu (−1 ou absent) : c'est le prix que l'écriture témoin pose, pour que ce qui part vers SuperHote ne change pas. */
   sentPrices?: Record<string, number | null>;
   overrides: RemoteOverride[];
 };
