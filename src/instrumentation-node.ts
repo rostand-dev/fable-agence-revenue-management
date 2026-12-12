@@ -14,6 +14,7 @@ import { runOpsWatchTick } from "@/lib/observability/ops-watch";
 import { bootedAt } from "@/lib/observability/snapshot";
 import { OPS_WATCH_EVERY_MS } from "@/lib/observability/jobs";
 import { syncIntervalHours } from "@/lib/llm-registry/config";
+import { blockingProblems, startupProblems } from "@/lib/startup-checks";
 
 /** Erreur serveur rapportée par Next (onRequestError) : journal structuré avec l'identifiant de requête, et compte pour l'alerte de rafale de 5xx. */
 export function reportRequestError(err: unknown, request: { path: string; method: string; headers: Record<string, string | string[] | undefined> }, context: { routerKind: string; routePath: string; routeType: string }) {
@@ -37,6 +38,11 @@ export async function start() {
   // US-120 : tout console.* devient une ligne JSON (niveau, horodatage, message, requestId/job…), toujours masquée ; niveau réglé par LOG_LEVEL
   installStructuredConsole();
   log.info("démarrage du serveur", { node: process.version, commit: (process.env.APP_COMMIT || process.env.SOURCE_COMMIT || "").trim() || null, logLevel: process.env.LOG_LEVEL?.trim() || "info" });
+  // SEC-004 : configuration dangereuse en production. Une erreur bloquante arrête le démarrage (sauf STARTUP_CHECKS=warn) ; le reste est journalisé.
+  const problems = startupProblems();
+  for (const p of problems) (p.level === "error" ? log.error : log.warn)(`configuration : ${p.message}`);
+  const blocking = blockingProblems(problems);
+  if (blocking.length) throw new Error(`Démarrage refusé : ${blocking.map((p) => p.message).join(" ")} (STARTUP_CHECKS=warn lève ce blocage temporairement.)`);
   if (!process.env.DATABASE_URL) return;
   try { await ensureMigrated(); } catch (e) { console.error("[démarrage] migrations en échec", e); return; }
   try { await closeInterruptedRuns(bootedAt); } catch (e) { console.error("[démarrage] battements non nettoyés", e); }

@@ -15,7 +15,7 @@ vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error(
 
 import { completeMfaLogin, createSession, getPendingMfaUser, getUser } from "@/lib/auth";
 import { confirmMfaEnrollmentAction } from "@/app/actions/mfa";
-import { hashPassword } from "@/lib/auth";
+import { hashPassword, sessionDbId } from "@/lib/auth";
 import { secondFactorNeeded, confirmPasswordIfNeeded } from "@/lib/reauth";
 import { allowSecondFactorAttempt, checkSecondFactor, confirmEnrollment, confirmedFactor, disableMfa, hasMfa, pendingEnrollmentSecret, recoveryCodesLeft, regenerateRecoveryCodes, startEnrollment } from "./service";
 import { stepAt, totpAt } from "./totp";
@@ -165,9 +165,9 @@ describe("second facteur : TOTP, anti-rejeu, codes de secours", () => {
     const u = await account("offsess");
     await enable(u);
     await createSession(u.id, { passwordVerified: true, mfaPending: true });
-    const pending = jar.get("ns_session")!;
+    const pending = sessionDbId(jar.get("ns_session")!);
     await createSession(u.id, { passwordVerified: true });
-    const open = jar.get("ns_session")!;
+    const open = sessionDbId(jar.get("ns_session")!);
     await disableMfa(u);
     expect(await db.select().from(schema.sessions).where(eq(schema.sessions.id, pending))).toHaveLength(0);
     expect(await db.select().from(schema.sessions).where(eq(schema.sessions.id, open))).toHaveLength(1);
@@ -195,7 +195,7 @@ describe("machine d'état de la session", () => {
     const u = await account("attente");
     await enable(u);
     await createSession(u.id, { passwordVerified: true, mfaPending: true });
-    const sid = jar.get("ns_session")!;
+    const sid = sessionDbId(jar.get("ns_session")!);
     expect(await getUser()).toBeNull();
     expect(await getPendingMfaUser()).toMatchObject({ id: u.id, sessionId: sid });
     const [row] = await db.select().from(schema.sessions).where(eq(schema.sessions.id, sid));
@@ -214,7 +214,7 @@ describe("machine d'état de la session", () => {
     const u = await account("echue");
     await enable(u);
     await createSession(u.id, { passwordVerified: true, mfaPending: true });
-    const sid = jar.get("ns_session")!;
+    const sid = sessionDbId(jar.get("ns_session")!);
     await db.update(schema.sessions).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(schema.sessions.id, sid));
     expect(await getPendingMfaUser()).toBeNull();
     expect(await db.select().from(schema.sessions).where(eq(schema.sessions.id, sid))).toHaveLength(0);
@@ -223,7 +223,7 @@ describe("machine d'état de la session", () => {
     const u = await account("ouverture");
     await enable(u);
     await createSession(u.id, { passwordVerified: true, mfaPending: true });
-    const sid = jar.get("ns_session")!;
+    const sid = sessionDbId(jar.get("ns_session")!);
     expect(await completeMfaLogin(sid)).toBe(true);
     expect(await completeMfaLogin(sid)).toBe(false); // déjà ouverte : rien à refaire
     const cur = await getUser();
@@ -251,7 +251,7 @@ describe("machine d'état de la session", () => {
     const u = await account("frais");
     await enable(u);
     await createSession(u.id, { passwordVerified: true });
-    const sid = jar.get("ns_session")!;
+    const sid = sessionDbId(jar.get("ns_session")!);
     await db.update(schema.sessions).set({ mfaVerifiedAt: new Date() }).where(eq(schema.sessions.id, sid));
     expect(await secondFactorNeeded((await getUser())!)).toBe(false);
     expect(await confirmPasswordIfNeeded((await getUser())!, new FormData())).toBeNull();
@@ -269,5 +269,63 @@ describe("machine d'état de la session", () => {
     await db.delete(schema.users).where(eq(schema.users.id, u.id));
     expect(await db.select().from(schema.userMfaFactors).where(eq(schema.userMfaFactors.userId, u.id))).toHaveLength(0);
     expect(await db.select().from(schema.mfaRecoveryCodes).where(eq(schema.mfaRecoveryCodes.userId, u.id))).toHaveLength(0);
+  });
+});
+
+// Audit SEC-012 : la base ne contient que le hachage du jeton du cookie, et une session de plus de SESSION_ABSOLUTE_HOURS est supprimée même active.
+describe("sessions durcies", () => {
+  it("le jeton du cookie n'est jamais une ligne de la base (seul son SHA-256 l'est)", async () => {
+    const u = await account("hashsess");
+    await createSession(u.id, { passwordVerified: true });
+    const token = jar.get("ns_session")!;
+    expect(await db.select().from(schema.sessions).where(eq(schema.sessions.id, token))).toHaveLength(0);
+    expect(await db.select().from(schema.sessions).where(eq(schema.sessions.id, sessionDbId(token)))).toHaveLength(1);
+    expect((await getUser())?.id).toBe(u.id);
+  });
+  it("durée de vie absolue : une session active mais trop ancienne est supprimée", async () => {
+    const u = await account("abssess");
+    await createSession(u.id, { passwordVerified: true });
+    const id = sessionDbId(jar.get("ns_session")!);
+    await db.update(schema.sessions).set({ createdAt: new Date(Date.now() - 25 * 3_600_000) }).where(eq(schema.sessions.id, id));
+    expect(await getUser()).toBeNull();
+    expect(await db.select().from(schema.sessions).where(eq(schema.sessions.id, id))).toHaveLength(0);
+  });
+});
+
+// Audit SEC-005 : une session rétablie par « Rester connecté » (ni mot de passe, ni Google, ni second facteur) ne lance pas de geste à effet réel.
+describe("gestes à effet réel et session rétablie", () => {
+  const form = () => { const fd = new FormData(); fd.set("propertyId", "prop_inexistant"); fd.set("actionId", "act_inexistante"); fd.set("note", "x"); fd.set("version", "1"); return fd; };
+  it("session rétablie : activation, publication, restauration de stratégie, exécution et retour arrière sont refusés avec la consigne de se reconnecter", async () => {
+    const u = await account("restore");
+    await createSession(u.id, {}); // ni passwordVerified, ni mfaVerified : ce que fait la route de restauration
+    const { activatePropertyAction } = await import("@/app/actions/quality");
+    const { publishStrategyAction, rollbackStrategyAction } = await import("@/app/actions/strategy");
+    const { executeAction, rollbackAction } = await import("@/app/actions/decisions");
+    for (const action of [activatePropertyAction, publishStrategyAction, rollbackStrategyAction, executeAction, rollbackAction]) {
+      expect(((await action(null, form())) as { error?: string })?.error ?? "", action.name).toMatch(/nouvelle session.*Rester connecté/);
+    }
+  });
+  it("session ouverte par mot de passe : le garde laisse passer (l'erreur vient d'ailleurs : logement ou action introuvable)", async () => {
+    const u = await account("fresh");
+    await createSession(u.id, { passwordVerified: true });
+    const { activatePropertyAction } = await import("@/app/actions/quality");
+    expect(((await activatePropertyAction(null, form())) as { error?: string })?.error ?? "").not.toMatch(/nouvelle session/);
+  });
+});
+
+describe("cookie de session derrière HTTPS", () => {
+  it("préfixe __Host- et ouverture normale ; en HTTP, nom simple", async () => {
+    const avant = process.env.APP_URL;
+    try {
+      process.env.APP_URL = "https://nuitsignal.example";
+      const u = await account("hosthttps");
+      await createSession(u.id, { passwordVerified: true });
+      expect([...jar.keys()]).toEqual(["__Host-ns_session"]);
+      expect((await getUser())?.id).toBe(u.id);
+      process.env.APP_URL = "http://localhost:3000";
+      jar.clear();
+      await createSession(u.id, { passwordVerified: true });
+      expect([...jar.keys()]).toEqual(["ns_session"]);
+    } finally { if (avant === undefined) delete process.env.APP_URL; else process.env.APP_URL = avant; }
   });
 });

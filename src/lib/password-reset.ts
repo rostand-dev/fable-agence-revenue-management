@@ -1,4 +1,5 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
+import { hmacSecret } from "@/lib/secret";
 
 /** Durée de validité d'un lien (PASSWORD_RESET_MINUTES, 30 par défaut, entre 5 et 120). */
 export function resetMinutesFromEnv(raw: string | undefined = process.env.PASSWORD_RESET_MINUTES): number {
@@ -20,7 +21,7 @@ export const looksLikeToken = (t: string): boolean => /^[A-Za-z0-9_-]{43}$/.test
 
 /** Clé de limitation de débit : empreinte HMAC, jamais l'adresse e-mail ou l'IP en clair. */
 export function rateKey(kind: string, value: string): string {
-  return createHmac("sha256", process.env.APP_SECRET || "nuitsignal-dev").update(kind + "\0" + value.trim().toLowerCase()).digest("hex");
+  return createHmac("sha256", hmacSecret()).update(kind + "\0" + value.trim().toLowerCase()).digest("hex");
 }
 
 /** Lien de réinitialisation construit avec APP_URL, jamais avec l'en-tête Host (injection d'en-tête). */

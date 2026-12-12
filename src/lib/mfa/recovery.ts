@@ -3,6 +3,7 @@
  * Un code compte 10 caractères d'un alphabet de 32 signes sans ambiguïté (50 bits) : un SHA-256 salé par APP_SECRET suffit, la force brute reste hors de portée.
  */
 import { createHmac, randomInt } from "node:crypto";
+import { hmacSecret } from "@/lib/secret";
 
 export const RECOVERY_CODE_COUNT = 10;
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // sans I, O, 0, 1
@@ -22,5 +23,5 @@ export function normalizeRecoveryCode(raw: string): string | null {
   return new RegExp(`^[${ALPHABET}]{${LENGTH}}$`).test(c) ? c : null;
 }
 export function hashRecoveryCode(canonical: string, secret: string | undefined = process.env.APP_SECRET): string {
-  return createHmac("sha256", secret || "nuitsignal-dev").update("mfa-recovery\0" + canonical).digest("hex");
+  return createHmac("sha256", secret || hmacSecret()).update("mfa-recovery\0" + canonical).digest("hex");
 }
