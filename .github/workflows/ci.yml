@@ -329,7 +329,7 @@ jobs:
         run: |
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           npx playwright install-deps chromium
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: next-build
       - run: tar -xf next-build.tar && rm next-build.tar
@@ -372,7 +372,7 @@ jobs:
       - if: ${{ always() }}
         run: npm ci
       - if: ${{ always() }}
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: blob-report-*
           path: all-blob-reports
