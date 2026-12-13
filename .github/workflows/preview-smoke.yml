@@ -57,7 +57,7 @@ jobs:
             echo "run=true" >> "$GITHUB_OUTPUT"
             echo "PREVIEW_URL=${PREVIEW_URL_TEMPLATE//\{pr\}/$PR_NUMBER}" >> "$GITHUB_ENV"
           fi
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: steps.config.outputs.run == 'true'
         with:
           persist-credentials: false
