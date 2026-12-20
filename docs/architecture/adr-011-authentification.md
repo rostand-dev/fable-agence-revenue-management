@@ -1,6 +1,6 @@
 # ADR-011 : authentification, membres et double authentification (US-010)
 
-Statut : acceptée. Contexte : un espace, plusieurs comptes, un rôle chacun. Détail d'usage : README, sections « Connexion sécurisée » et « Membres de l'espace ».
+Statut : acceptée. Contexte : un espace, plusieurs comptes, un rôle chacun. Détail d'usage : [guide technique](../guide-technique.md), sections « Connexion sécurisée » et « Membres de l'espace ».
 
 ## Décisions
 

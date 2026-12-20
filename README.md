@@ -1,348 +1,298 @@
-# NuitSignal — agence de revenue management assistée par IA
+<div align="center">
 
-Application web responsive pour les propriétaires de locations de courte durée (Airbnb, Booking.com) qui veulent un revenue management d'agence sans la prestation. Une équipe de huit agents IA surveille chaque jour le calendrier, explique ce qui se passe et instruit les décisions ; **PriceLabs reste le moteur de prix, le propriétaire garde la validation**.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="public/brand/nuitsignal.svg">
+  <img src="docs/readme/nuitsignal-clair.svg" alt="NuitSignal" width="320">
+</picture>
 
-Construit à partir du *Blueprint produit et technique V1* et du Design System NuitSignal (`design-system/`).
+### Une agence de revenue management, sans la prestation.
 
-## Ce que fait cette version
+Huit agents IA surveillent en continu le calendrier de vos locations Airbnb et Booking.com,<br>
+expliquent ce qui se passe et instruisent chaque décision.<br>
+**PriceLabs reste votre moteur de prix. Vous gardez la validation.**
 
-- **Comptes multi-propriétaires** : inscription par e-mail, espace isolé par propriétaire.
-- **Revue de chaque logement à son rythme** (J+0 à J+90 ; lectures et revues plus ou moins fréquentes selon la dynamique du logement et de son marché) : signaux → diagnostic causal → options → simulation en revenu net → audit → file priorisée.
-- **Playbooks** : PB-01 rythme faible, PB-02 rythme en avance, PB-03 trou de calendrier, PB-04 canal en retrait, PB-05 cumul de remises, PB-06 passage sous le plancher (veto), PB-07 événement, PB-08 dates rouvertes par une annulation, PB-09 séjours longs en basse saison, PB-10 donnée périmée, PB-11 prix de base trop bas, PB-12 prix de base trop haut, PB-13 prix minimum PriceLabs sous le plancher (hors catalogue du blueprint, qui s'arrête à PB-12). Les hausses et baisses du prix de base sont sous verrou structurant, plafond de 7 jours et approbation du propriétaire avec commentaire.
-- **Dossier de décision** : preuves sourcées, arbre de diagnostic, hypothèses alternatives, options comparées (dont l'inaction), cascade du prix publié à la contribution, verdict d'audit règle par règle.
-- **Cycle d'action tracé** : approuver → exécuter → vérifier → mesurer, avec machine à états, retour arrière et journal d'audit en ajout seul.
-- **Équipe IA** : huit postes avec fiche de poste, workflows, activité et conversation.
-- **Création d'un logement (funnel guidé)** : six étapes plein écran, sans menu latéral (`/logements/nouveau` puis `/logements/<id>/creation`) — le logement, SuperHote, PriceLabs, règles de vente (séjour minimum, majorations par canal), coûts et seuils, vérification. Chaque passage d'étape enregistre la saisie et l'étape où reprendre ; « Enregistrer et quitter » est toujours disponible, et la liste des logements propose « Reprendre la création ». SuperHote et PriceLabs peuvent être reportés, mais l'observation ne se lance pas sans PriceLabs. Le parcours « Coûts et seuils » pas à pas avec la chargée d'onboarding (commissions relevées sur les réservations, taxe de séjour, ménage, coût d'une nuit, seuil de dérangement, charges fixes, objectif) → planchers par canal et par durée de séjour. Une réponse absente reste *inconnue* ; une estimation peut être marquée *provisoire* et les dossiers la signalent.
+[![CI](https://github.com/rostand-dev/fable-agence-revenue-management/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rostand-dev/fable-agence-revenue-management/actions/workflows/ci.yml)
+[![Licence Apache 2.0](https://img.shields.io/badge/licence-Apache%202.0-2563EB)](LICENSE)
+![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
+![Next.js 16](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white)
+![PostgreSQL 16](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
+![Blueprint V1](https://img.shields.io/badge/Blueprint%20V1-64%2F64%20US-7C3AED)
 
-### Limites connues, assumées
+[Site](https://nuitsignal.rosyops.io) · [Démo sans compte](https://demo.nuit-signal.rosyops.io/demo) · [Architecture interactive](https://rostand-dev.github.io/fable-agence-revenue-management/architecture/) · [Guide technique](docs/guide-technique.md)
 
-| Sujet | État |
-|---|---|
-| Données | Deux logements de **démonstration** (données synthétiques). Un logement réel lit **PriceLabs** dès que sa clé API est renseignée : grille J+0 à J+90, marché, réglages de prix et réservations relayées par le PMS. SuperHote se branche en lecture seule par jeton API (voir plus bas) ; les réservations et les prix restent lus via PriceLabs. |
-| Écriture PriceLabs | **Simulée** sur les logements de démonstration ; **lecture seule** sur les logements réels (procédure manuelle guidée pour appliquer une décision). |
-| Promotions et événements | Non fournis par PriceLabs : le registre des promotions reste manuel (voir `docs/epic-10-promotion-manager.md` : déclarer, modifier, vérifier, terminer ; cumul inconnu signalé), les événements ne sont pas détectés sur les logements réels. |
-| Promotions Airbnb / Booking.com | Procédure manuelle guidée avec preuve. Aucune automatisation de navigateur. |
-| Modèle de vente | Heuristique simple et affichée comme telle ; chaque montant est une simulation, pas une prévision. |
-| LLM | Facultatif. Le serveur ne détient aucune clé de modèle : chaque propriétaire saisit ses propres clés (Anthropic, OpenAI, Mistral, Agnes AI ; Paramètres › IA & modèles › Clés fournisseurs, chiffrées). Un routeur choisit, parmi ses fournisseurs, le modèle le moins cher qualifié pour chaque tâche (mode « Automatique » par défaut), ou le modèle choisi à la main par agent (IA & modèles › Agents ou fiche agent), qui prime toujours ; un plafond mensuel en euros est possible. Sans aucune clé, synthèses et réponses sont composées par règles (mode déterministe). Voir `docs/routeur-llm.md`. Les calculs et garde-fous n'utilisent jamais de LLM. |
+</div>
+
+<p align="center">
+  <img src="landing/assets/shots/desktop-dossier.webp" alt="Dossier de décision sur ordinateur : le prix vendu Booking.com passe sous le plancher, cycle en huit étapes, raisonnement et preuves" width="72%">
+  &nbsp;
+  <img src="landing/assets/shots/mobile-accueil.webp" alt="Tableau de bord sur téléphone : huit situations à arbitrer, dont une sous veto" width="22%">
+</p>
+
+---
+
+## Pourquoi NuitSignal
+
+Les outils de pricing fixent un prix. Une agence de revenue management se demande **pourquoi** un logement sous-performe, choisit le bon levier, protège la rentabilité et mesure le résultat. NuitSignal fait ce travail pour les propriétaires de locations de courte durée qui ne veulent pas payer une prestation externe, et montre toutes ses preuves.
+
+| | La question | Ce que fait NuitSignal |
+|:-:|---|---|
+| 01 | Que se passe-t-il ? | Compare le calendrier au marché sur cinq fenêtres, de J+0 à J+90, et en tire des signaux sourcés. |
+| 02 | Pourquoi ? | Pose un **diagnostic causal** avant toute action : prix, trou de calendrier, canal en retrait, annonce, événement. |
+| 03 | Quelle action vaut le plus ? | Compare prix, restriction, promotion **et l'inaction**, simulées en revenu net. |
+| 04 | Respecte-t-elle ma rentabilité ? | Fait auditer chaque option contre des planchers économiques par canal et par durée de séjour. |
+| 05 | A-t-elle vraiment payé ? | Mesure chaque action contre une référence figée avant l'effet, puis en rend compte. |
+
+> **La règle centrale.** Une occupation faible ne déclenche **jamais** une baisse de prix automatique. L'agence diagnostique d'abord, et rien n'est écrit chez PriceLabs sans l'accord du propriétaire.
 
 ## L'agence
 
-| Agent | Poste | Écriture |
-|---|---|---|
-| Lina | Directrice du revenue management | aucune |
-| Inès | Chargée d'onboarding et des données | aucune |
-| Noor | Analyste marché | aucune |
-| Elias | Stratège tarifaire | PriceLabs, sur approbation |
-| Hugo | Responsable distribution et promotions | manuelle guidée |
-| Maya | Responsable qualité d'annonce | aucune |
-| Victor | Auditeur des décisions (veto, indépendant) | aucune |
-| Théo | Chargé du reporting propriétaire | aucune |
+Chaque agent occupe un poste qu'on trouve dans une vraie agence de revenue management : une mission, des droits et des limites qu'il ne franchit jamais.
 
-Définitions complètes : `src/lib/agents/registry.ts` (postes, responsabilités, limites, workflows).
+<table>
+  <tr>
+    <td width="64"><img src="public/avatars/v2/direction.webp" width="56" alt="Avatar de Lina"></td>
+    <td><b>Lina</b> · Directrice du revenue management<br><sub>Pilote la revue, classe la file par valeur, urgence et risque, rédige les dossiers de décision.</sub></td>
+  </tr>
+  <tr>
+    <td width="64"><img src="public/avatars/v2/onboarding.webp" width="56" alt="Avatar d'Inès"></td>
+    <td><b>Inès</b> · Chargée d'onboarding et des données<br><sub>Construit le dossier du logement (coûts, commissions, objectifs) et contrôle chaque jour la fraîcheur des sources.</sub></td>
+  </tr>
+  <tr>
+    <td width="64"><img src="public/avatars/v2/marche.webp" width="56" alt="Avatar de Noor"></td>
+    <td><b>Noor</b> · Analyste marché<br><sub>Compare le calendrier au marché sur cinq fenêtres de J+0 à J+90 et qualifie chaque signal par sa source, sa fraîcheur et sa confiance.</sub></td>
+  </tr>
+  <tr>
+    <td width="64"><img src="public/avatars/v2/pricing.webp" width="56" alt="Avatar d'Elias"></td>
+    <td><b>Elias</b> · Stratège tarifaire<br><sub>Règle la stratégie PriceLabs (prix de base, bornes, séjours minimum), une hypothèse à la fois.</sub></td>
+  </tr>
+  <tr>
+    <td width="64"><img src="public/avatars/v2/distribution.webp" width="56" alt="Avatar de Hugo"></td>
+    <td><b>Hugo</b> · Responsable distribution et promotions<br><sub>Choisit le bon levier et tient le registre des promotions Airbnb et Booking.com, cumul des remises compris.</sub></td>
+  </tr>
+  <tr>
+    <td width="64"><img src="public/avatars/v2/annonce.webp" width="56" alt="Avatar de Maya"></td>
+    <td><b>Maya</b> · Responsable qualité d'annonce<br><sub>Audite photos, description, équipements et avis quand ni le prix ni les restrictions n'expliquent un creux.</sub></td>
+  </tr>
+  <tr>
+    <td width="64"><img src="public/avatars/v2/audit.webp" width="56" alt="Avatar de Victor"></td>
+    <td><b>Victor</b> · Auditeur des décisions<br><sub>Contrôle chaque option règle par règle, avec un <b>droit de veto</b> qui ne se contourne pas.</sub></td>
+  </tr>
+  <tr>
+    <td width="64"><img src="public/avatars/v2/reporting.webp" width="56" alt="Avatar de Théo"></td>
+    <td><b>Théo</b> · Chargé du reporting propriétaire<br><sub>Mesure ce que chaque action a vraiment produit et rend compte chaque mois en revenu net.</sub></td>
+  </tr>
+</table>
+
+Seul Elias peut faire écrire dans PriceLabs, et seulement sur approbation. Hugo passe par une procédure guidée, les autres agents ont un accès en lecture seule. Postes, responsabilités, limites et workflows : [`src/lib/agents/registry.ts`](src/lib/agents/registry.ts).
+
+## Comment ça marche
+
+Au rythme de chaque logement, de toutes les 6 heures à tous les 2 jours selon sa dynamique et celle de son marché, l'équipe déroule la même chaîne, dans un ordre fixe, sans boucle entre agents. Le propriétaire n'intervient qu'à la fin, sur les seules exceptions.
+
+```mermaid
+flowchart LR
+    A["Rapprocher<br/><sub>Inès</sub>"] --> B["Observer<br/><sub>Noor</sub>"]
+    B --> C["Diagnostiquer<br/><sub>Lina</sub>"]
+    C --> D["Proposer<br/><sub>Elias</sub>"]
+    D --> E["Choisir le levier<br/><sub>Hugo</sub>"]
+    E --> F{"Auditer<br/><sub>Victor</sub>"}
+    F -- veto --> X["Option écartée,<br/>règle citée"]
+    F -- approuvé --> G["Prioriser<br/><sub>Lina</sub>"]
+    G --> H(["Décider<br/><sub>Vous</sub>"])
+```
+
+Chaque action suit un cycle en huit étapes, contrôlé par une machine à états : aucune étape ne peut être sautée, le retour arrière est prévu et tout est consigné dans un journal d'audit en ajout seul.
+
+**Observer → Diagnostiquer → Proposer → Simuler → Valider → Exécuter → Vérifier → Mesurer**
+
+## Fonctionnalités
+
+<details open>
+<summary><b>Pilotage et décision</b></summary>
+
+- **Tableau de bord et file d'opportunités** classées par valeur, urgence et risque, avec les vetos mis en avant.
+- **13 playbooks métier** : rythme faible ou en avance, trou de calendrier, canal en retrait, cumul de remises, passage sous le plancher, événement, dates rouvertes par une annulation, séjours longs en basse saison, donnée périmée, prix de base trop bas ou trop haut, prix minimum PriceLabs sous le plancher.
+- **Dossier de décision** : preuves numérotées et sourcées, arbre de diagnostic, hypothèses alternatives, options comparées (dont l'inaction), cascade du prix publié à la contribution, verdict d'audit règle par règle.
+- **Arbitrage** : approuver, rejeter, différer ou retenir l'inaction. Les changements structurants (prix de base) exigent un commentaire et sont plafonnés.
+- **Alertes d'exécution** : écriture en échec ou non confirmée, retour arrière raté, écart constaté chez PriceLabs.
+</details>
+
+<details>
+<summary><b>Portefeuille et onboarding</b></summary>
+
+- **Multi-propriétaires** : un espace isolé par propriétaire, qui regroupe propriétaires, logements et annonces par canal.
+- **Création guidée d'un logement** en six étapes plein écran, reprise possible à tout moment : le logement, SuperHote, PriceLabs, règles de vente, coûts et seuils, vérification.
+- **Coûts et seuils** pas à pas avec Inès : commissions relevées sur les réservations, ménage, taxe de séjour, charges fixes, crédit ou loyer, objectif. Il en sort des **planchers par canal et par durée de séjour**. Une réponse absente reste *inconnue*, jamais zéro.
+- **Modèle économique versionné**, **Strategy Builder** (brouillon, comparaison, publication, retour arrière), **saisons** et **mapping des identifiants** PriceLabs, SuperHote, Airbnb et Booking.com confirmé par une personne.
+- **Observation puis activation** : un logement ne devient actif qu'après une période d'observation (14 jours par défaut), des planchers validés et une checklist de qualité sans point bloquant.
+</details>
+
+<details>
+<summary><b>Intégrations</b></summary>
+
+- **PriceLabs**, moteur de prix : grille J+0 à J+90, marché, réglages et réservations relayées. Écriture du prix minimum, du prix de base et des prix datés après approbation, avec relecture de confirmation, journal d'idempotence et reçu. Elle est **fermée par défaut** et simulée sur les logements de démonstration.
+- **SuperHote**, source de vérité des réservations et des montants facturés : jeton API en lecture seule, **webhooks signés** (HMAC, idempotents), rapprochement avec PriceLabs.
+- **Airbnb et Booking.com** : promotions par procédure guidée avec preuve, registre des promotions et règles de cumul. Aucun robot sur les extranets.
+- **Resend** pour les e-mails transactionnels, **Google** pour la connexion OpenID Connect.
+</details>
+
+<details>
+<summary><b>IA et modèles de langage</b></summary>
+
+- **Facultatif et avec vos clés** : Anthropic, OpenAI, Mistral, Agnes AI ou 1min.AI, chiffrées et jamais réaffichées. Le serveur ne détient aucune clé de modèle.
+- **Routeur « le moins cher adapté »** : pour chaque tâche, il choisit le modèle qualifié le moins coûteux parmi vos fournisseurs, sous un plafond mensuel en euros. Un choix manuel par agent prime toujours.
+- **Conversation avec chaque agent**, sur son périmètre de données, sans identité de voyageur.
+- **Sans aucune clé**, l'agence fonctionne en mode déterministe : synthèses et réponses sont composées par règles.
+- **L'IA ne calcule jamais vos montants** : calculs, planchers et garde-fous sont déterministes.
+</details>
+
+<details>
+<summary><b>Mesure et reporting</b></summary>
+
+- **Mesure d'impact** contre une référence figée avant l'action. Le résultat est positif, neutre, négatif ou non concluant : corrélation n'est pas causalité.
+- **Rapport mensuel certifié** : aucun chiffre hors des métriques certifiées, export CSV et PDF, historique.
+</details>
+
+<details>
+<summary><b>Sécurité et comptes</b></summary>
+
+- **Connexion** par e-mail et mot de passe (vérifié contre les fuites connues), **passkeys** (WebAuthn) ou **Google** (OIDC, code + PKCE), jamais de liaison automatique sur l'e-mail.
+- **Double authentification** par application (TOTP) ou passkey, avec codes de secours, et **obligatoire par rôle** si on le souhaite.
+- **Membres de l'espace** invités par e-mail, sept rôles, dernier propriétaire protégé, droits contrôlés côté serveur sur chaque écriture.
+- **Inscription neutre** qui ne révèle pas les adresses déjà inscrites, « Rester connecté » à jetons rotatifs, limitation de débit, en-têtes de sécurité.
+- **Isolation entre propriétaires** dans le code et, en option, par Row Level Security PostgreSQL. **Coupe-circuits** pour couper l'écriture, les lectures ou la revue automatique.
+</details>
+
+<details>
+<summary><b>Conformité et exploitation</b></summary>
+
+- **RGPD** : inventaire, registre des traitements, durées de conservation. L'identité des voyageurs est pseudonymisée 3 ans après le départ ; l'export des données et la suppression du compte sont en libre-service.
+- **Observabilité** : journaux JSON avec identifiant de requête et données personnelles masquées, page « Santé de la plateforme », alertes.
+- **Sauvegardes chiffrées** quotidiennes et restauration testée en CI (RPO 24 h, RTO 8 h), **runbooks d'incident** pour chaque situation.
+- **Application installable** (PWA) avec un **mode poche** sur téléphone : la décision d'abord, le raisonnement à la demande.
+- **Démo publique en lecture seule**, sans compte.
+</details>
+
+## Les garde-fous
+
+| Garde-fou | Principe |
+|---|---|
+| **Plancher économique protégé** | Calculé à partir des charges réelles, par canal et par durée de séjour. Aucune action en dessous. |
+| **Cumul des remises calculé** | Promotions, remise à la semaine, dernière minute et commission : le prix réellement vendu est simulé. Une règle de cumul inconnue n'est jamais devinée. |
+| **Une hypothèse à la fois** | Variation bornée, nombre de nuits plafonné, période d'observation et plan de retour arrière. |
+| **Veto indépendant** | L'auditeur ne dépend pas de la direction et son contrôle par règles n'utilise aucun modèle de langage. |
+| **Une donnée absente reste inconnue** | Jamais un zéro, jamais une valeur supposée. Les estimations provisoires sont signalées dans les dossiers. |
+
+## Aperçu
+
+Captures réelles de l'application, sur le jeu de démonstration.
+
+<table>
+  <tr>
+    <td width="50%"><img src="landing/assets/shots/desktop-opportunites.webp" alt="File des opportunités sur ordinateur"></td>
+    <td width="50%"><img src="landing/assets/shots/desktop-logement.webp" alt="Fiche d'un logement sur ordinateur"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>File des opportunités, classée par valeur, urgence et risque</sub></td>
+    <td align="center"><sub>Fiche d'un logement</sub></td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="landing/assets/shots/mobile-opportunites.webp" alt="Opportunités sur téléphone" width="30%">
+  &nbsp;
+  <img src="landing/assets/shots/mobile-dossier.webp" alt="Dossier de décision en mode poche sur téléphone" width="30%">
+  <br><sub>Sur téléphone, le mode poche montre la décision d'abord</sub>
+</p>
 
 ## Architecture
 
-Monolithe modulaire TypeScript : Next.js (App Router) + PostgreSQL + Drizzle ORM, un seul conteneur applicatif.
+Un **monolithe modulaire TypeScript** dans un seul conteneur applicatif, simple à exploiter par une seule personne sur un VPS : Next.js (App Router) et PostgreSQL, sans file de messages ni cache externe. La revue est planifiée dans le processus.
 
-Schéma d'architecture interactif (composants, couches internes, modules et flux, avec un zoom qui révèle le détail) : **[ouvrir le schéma](https://rostand-dev.github.io/fable-agence-revenue-management/architecture/)**, publié par GitHub Pages depuis le dossier `docs/` de `main`. Source : [`docs/architecture/index.html`](docs/architecture/index.html), page autonome sans dépendance ; à mettre à jour quand un composant, une couche ou un flux change, avec l'aperçu `docs/architecture/apercu.jpg`.
+Le **schéma interactif** détaille les composants, les couches internes et les flux, avec un zoom qui révèle le détail : **[ouvrir le schéma](https://rostand-dev.github.io/fable-agence-revenue-management/architecture/)**.
 
-[![Vue d'ensemble de l'architecture NuitSignal : 17 composants et leurs flux d'échange](docs/architecture/apercu.jpg)](https://rostand-dev.github.io/fable-agence-revenue-management/architecture/)
+[![Vue d'ensemble de l'architecture NuitSignal : composants et flux d'échange](docs/architecture/apercu.jpg)](https://rostand-dev.github.io/fable-agence-revenue-management/architecture/)
+
+| Couche | Technologies |
+|---|---|
+| Interface | Next.js 16 (App Router, actions serveur), React 19, Design System NuitSignal, PWA |
+| Domaine | TypeScript strict, Zod, moteur déterministe sans entrée-sortie |
+| Données | PostgreSQL 16, Drizzle ORM, 54 migrations SQL rejouables, Row Level Security optionnelle |
+| Sécurité | `openid-client`, `@simplewebauthn`, `jose`, AES-256-GCM pour les secrets au repos |
+| Qualité | Vitest, Playwright, GitHub Actions, Dependabot |
+| Déploiement | Docker Compose sur Coolify, previews par pull request |
 
 ```
-src/lib/engine/     moteur déterministe, sans E/S : économie, métriques, détection, audit, machine à états
-src/lib/agents/     registre des postes, passerelle LLM
-src/lib/services/   revue, rythme de suivi et planificateur, décisions, rédaction, conversation, démonstration
-src/db/             schéma et accès PostgreSQL ; migrations SQL dans drizzle/
-src/app/            écrans et actions serveur
+src/lib/engine/        moteur déterministe : économie, métriques, détection, audit, machine à états
+src/lib/agents/        registre des postes, périmètres de données, passerelle et routeur LLM
+src/lib/services/      revue, rythme et planificateur, décisions, exécution, mesure, rapports
+src/lib/integrations/  clients PriceLabs et SuperHote, traduction testée sur des réponses réelles
+src/db/                schéma et accès PostgreSQL (migrations dans drizzle/)
+src/app/               écrans, actions serveur et API REST
+landing/               site vitrine statique (nginx), déployé à part
 ```
 
-Écarts par rapport au blueprint, pour tenir dans un seul service simple à exploiter : pas de NestJS, Redis ni BullMQ (la revue est planifiée dans le processus, toutes les 15 minutes, une fois par jour et par propriétaire après 06:00 Europe/Paris) ; Drizzle à la place de Prisma ; authentification par e-mail et mot de passe, avec double authentification par application (TOTP) ou par passkey (WebAuthn), facultative ou **obligatoire par rôle** (`MFA_REQUIRED_ROLES`), voir « Double authentification » et « Passkeys », avec **Google comme seul fournisseur OpenID Connect** (code + PKCE, `openid-client`), jamais de liaison automatique sur l'e-mail, voir « Connexion avec Google », et des **membres d'espace invités par e-mail** (sept rôles, dernier propriétaire protégé), voir « Membres de l'espace » (US-010 terminée) ; isolation par propriétaire appliquée dans le code, sans Row Level Security.
+Décisions d'architecture : [ADR-011, authentification](docs/architecture/adr-011-authentification.md). Écarts assumés par rapport au blueprint : pas de NestJS, Redis ni BullMQ, et Drizzle à la place de Prisma, pour tenir dans un seul service.
 
-## Connexion PriceLabs
+## Qualité
 
-La clé API est rattachée à **un logement**, pas au compte : elle se saisit à la création du logement (étape 3 du parcours de création, confirmation de l'annonce comprise) ou dans sa fiche, onglet *PriceLabs*. Elle est vérifiée auprès de PriceLabs, chiffrée (AES-256-GCM, `APP_SECRET`) et n'est jamais réaffichée. Le rattachement à une annonce PriceLabs (identifiant + PMS) est toujours confirmé par le propriétaire, même s'il n'y en a qu'une, et une annonce ne peut alimenter qu'un seul de ses logements.
+Chaque pull request passe la CI avant d'être fusionnée dans `main` :
 
-Code : `src/lib/integrations/pricelabs.ts` (client), `pricelabs-map.ts` (traduction, testée sur des réponses de forme réelle), `src/lib/services/pricelabs-sync.ts` (lecture avant chaque revue).
+- **Typecheck et tests** : tests unitaires du moteur, cas dorés des agents, contrôle statique qu'aucun agent n'importe de module d'écriture.
+- **Tests base de données** sur un PostgreSQL 16 jetable, avec des tentatives d'accès croisés entre propriétaires et chaque migration rejouée deux fois (idempotence).
+- **Tests E2E Playwright** dans un vrai navigateur, sur bureau et sur mobile (390 et 360 px), en quatre morceaux parallèles : aucune page ne doit défiler horizontalement.
+- **Build** et audit des dépendances. La **sauvegarde et restauration** (chaîne complète) et le **site vitrine** sont rejoués dès que leurs fichiers changent, et à chaque push sur `main`.
+- **Test de fumée** sur la preview Coolify de chaque PR.
 
-## Mot de passe oublié
+<p>
+<img src="https://img.shields.io/badge/fichiers%20de%20tests-241-2563EB" alt="241 fichiers de tests unitaires et base de données">
+<img src="https://img.shields.io/badge/sc%C3%A9narios%20E2E-82-7C3AED" alt="82 fichiers de scénarios E2E">
+<img src="https://img.shields.io/badge/largeurs%20test%C3%A9es-bureau%20%C2%B7%20390%20%C2%B7%20360%20px-16A34A" alt="Largeurs testées : bureau, 390 et 360 px">
+</p>
 
-Parcours : « Mot de passe oublié ? » sur la connexion → `/mot-de-passe-oublie` → e-mail Resend → `/reinitialisation/<jeton>` → nouveau mot de passe → connexion.
+## Démarrage rapide
 
-**Configuration Resend** (resend.com)
-
-1. Ajoutez et vérifiez votre domaine dans *Domains* (enregistrements SPF, DKIM, et DMARC conseillé). Sans domaine vérifié, Resend n'envoie qu'à l'adresse de votre compte.
-2. Créez une clé API (*API Keys*, droit « Sending access »), puis renseignez dans Coolify (*Environment Variables*) `RESEND_API_KEY` et `EMAIL_FROM` (ex. `NuitSignal <no-reply@votre-domaine.fr>`), et redéployez.
-3. **Désactivez le suivi des clics** (*Click tracking*) du domaine : il réécrit les liens et ferait transiter le lien de réinitialisation par un tiers.
-
-**Sécurité**
-
-- Jeton de 32 octets aléatoires ; seul son hash SHA-256 est enregistré. Valable 30 min (`PASSWORD_RESET_MINUTES`), usage unique, un seul lien actif par utilisateur, consommé de façon atomique.
-- Réponse, message et temps de réponse identiques que le compte existe ou non. Lien construit avec `APP_URL`, jamais avec l'en-tête `Host`.
-- Limitation de débit en base : 3 demandes/heure/e-mail, 10/heure/IP, 10 essais de réinitialisation/heure/IP (clés enregistrées sous forme d'empreinte).
-- Pages sans cache ni `Referer` (`Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `noindex`). Le jeton n'est jamais journalisé en production.
-- Nouveau mot de passe : 10 à 128 caractères, différent de l'ancien et de l'e-mail, refusé s'il figure dans les fuites connues (Have I Been Pwned, par k-anonymité ; sans blocage si le service est indisponible).
-- Après changement : toutes les sessions sont fermées et un e-mail de confirmation est envoyé.
-- E-mails : `src/lib/email/` (client Resend, gabarits HTML + texte, conçus mobile d'abord aux couleurs du design system).
-
-## Rester connecté
-
-Case décochée par défaut sur la page de connexion. Sans elle, la session se ferme à la fermeture du navigateur et après `SESSION_IDLE_MINUTES` d'inactivité.
-
-- **Cochée** : un second cookie (`ns_remember`, httpOnly, sameSite lax) recrée la session sans mot de passe pendant `REMEMBER_ME_DAYS` jours. Le jeton est stocké haché (SHA-256), change à chaque utilisation, et un jeton déjà utilisé qui revient (copie) révoque toute la famille de jetons.
-- **Mot de passe redemandé** pour enregistrer, remplacer ou retirer une clé API (PriceLabs, SuperHote, Anthropic) quand la session vient d'un jeton ; une session ouverte par mot de passe ne le redemande pas.
-- **Révocation** : « Se déconnecter » oublie l'appareil ; Paramètres › Compte & sécurité › Sécurité > « Se déconnecter partout » oublie tous les appareils ; la réinitialisation du mot de passe aussi. Une expiration par inactivité garde l'appareil reconnu.
-- Code : `src/lib/remember.ts` (jetons), `src/lib/remember-policy.ts` (règles pures), `src/app/api/session/restore/route.ts`, `src/lib/reauth.ts`.
-
-## Double authentification (MFA, US-010)
-
-Facultative, par application d'authentification (TOTP, RFC 6238 : SHA-1, 6 chiffres, pas de 30 s, ±1 pas toléré) ; aucun SMS, aucun numéro de téléphone. Activation dans Paramètres › Compte & sécurité › Sécurité.
-
-- **Activer** : QR code (SVG généré par le serveur, bibliothèque `qrcode`) et clé en clair pour la saisie manuelle ; la MFA n'est active qu'après saisie d'un premier code correct. Dix **codes de secours** sont alors affichés **une seule fois** (copie, téléchargement) ; ils sont enregistrés hachés (HMAC-SHA-256 salé par `APP_SECRET`) et ne servent qu'une fois. Le secret TOTP est chiffré au repos (`src/lib/secret.ts`, AES-256-GCM).
-- **Connexion en deux temps** : mot de passe correct, puis `/connexion/verification` (code à 6 chiffres, `autocomplete="one-time-code"`, ou code de secours). Entre les deux, la session est « en attente » (`sessions.mfa_pending`) : `getUser()` renvoie `null`, rien n'est accessible, et elle expire 10 minutes après le mot de passe sans se prolonger. Essais limités (20/heure par compte, 100/heure par IP) ; un code TOTP déjà accepté, ou plus ancien, est refusé (anti-rejeu, mise à jour atomique de `last_used_step`).
-- **Rester connecté** : le jeton n'est posé qu'après le second facteur. Un appareil reconnu rouvre sa session sans second facteur pendant `REMEMBER_ME_DAYS` jours ; en revanche les actions sensibles (clés API, export et suppression du compte) redemandent le code quand la session ne l'a pas vérifié dans les 10 dernières minutes (`sessions.mfa_verified_at`). Désactiver la MFA et régénérer les codes exigent toujours le mot de passe **et** un code.
-- **Alertes** : e-mail à l'activation et à la désactivation ; événements d'audit `mfa.enabled`, `mfa.disabled`, `mfa.recovery_used`, `mfa.recovery_regenerated`.
-- **Obligatoire par rôle** (`MFA_REQUIRED_ROLES`, voir « Membres de l'espace ») : un membre dont le rôle est concerné et qui n'a aucun second facteur est renvoyé, après sa connexion, sur `/securite-obligatoire` (« Activez la double authentification pour continuer ») et ne peut rien faire d'autre qu'activer une application d'authentification ou une passkey, ou se déconnecter.
-- **Compte de démonstration** et démo publique : jamais de MFA (et exemptés de l'obligation).
-- **Perte du téléphone et des codes** : un e-mail ne suffit jamais à retirer la MFA (la réinitialisation du mot de passe laisse la MFA en place) ; la réinitialisation est une opération manuelle de l'exploitant (suppression des lignes de l'utilisateur dans `user_mfa_factors` et `mfa_recovery_codes`).
-- Variable `MFA_ISSUER_NAME` : nom affiché dans l'application d'authentification (défaut « NuitSignal », jamais vide).
-- Code : `src/lib/mfa/` (`totp.ts`, `recovery.ts`, `policy.ts`, `service.ts`, `qr.ts`), `src/app/actions/mfa.ts`, `src/lib/reauth.ts`.
-
-## Passkeys (WebAuthn, US-010)
-
-Une passkey (empreinte, visage ou code de l'appareil, ou clé de sécurité) se gère dans Paramètres › Compte & sécurité › Sécurité › Passkeys : ajouter, renommer, retirer. Bibliothèques `@simplewebauthn/server` et `@simplewebauthn/browser`.
-
-- **Second facteur** : une passkey compte comme second facteur. À la connexion par mot de passe, `/connexion/verification` propose « Utiliser ma passkey » à côté du code (et du code de secours). Ajouter une première passkey à un compte sans second facteur remet **dix codes de secours** (affichés une fois) et révoque les appareils « Rester connecté » mémorisés avant.
-- **Connexion sans mot de passe** : bouton « Se connecter avec une passkey » sur `/connexion` (justificatif découvrable : aucune adresse n'est saisie, donc aucune fuite d'existence de compte). `userVerification: required` : présence **et** identité vérifiées par l'appareil, donc pas de second facteur à donner ; la session reçoit `mfa_verified_at`. La suppression de compte en délai de grâce est traitée comme à la connexion par mot de passe.
-- **Ajout** : mot de passe exigé à chaque fois, puis le second facteur si la session ne l'a pas vérifié depuis 10 minutes. **Retrait** : mot de passe puis second facteur (code, code de secours ou passkey) à chaque fois ; refusé si la passkey est le dernier moyen de connexion d'un compte sans mot de passe. Au retrait de la dernière passkey d'un compte sans application d'authentification, les codes de secours sont supprimés.
-- **Actions sensibles** (clés API, export, suppression du compte, désactivation de la MFA) : une passkey vérifiée dans la session (« Vérifier avec ma passkey ») remplace le code. Pour les actions exigées « à chaque fois », la preuve (`sessions.passkey_verified_at`) vaut deux minutes et un seul usage.
-- **Sécurité** : défis (`webauthn_challenges`) à usage unique, 5 minutes, liés au compte ou à la session ; origine et RP ID contrôlés par la bibliothèque ; compteur de signature refusé s'il ne progresse pas, puis enregistré par mise à jour conditionnelle (anti-rejeu) ; limitation de débit par IP (défis 120/h, connexions 60/h) et, pour le second facteur, par compte (même compteur que le code). Un seul message d'échec (justificatif inconnu, faux ou rejoué).
-- **Alertes** : e-mail à l'ajout et au retrait ; événements d'audit `passkey.added`, `passkey.removed`, `passkey.login` (la connexion par mot de passe + passkey s'écrit `account.login`, méthode `passkey`).
-- **Compte de démonstration** et démo publique : jamais de passkey.
-- **Variables** (jamais vides : absentes ou vides, le défaut s'applique) : `WEBAUTHN_RP_ID` (domaine de la partie de confiance ; défaut : l'hôte d'`APP_URL` ; **en production `nuitsignal.rosyops.io`**, qui couvre `connect.` et `staging.` ; ne plus le changer ensuite), `WEBAUTHN_ORIGINS` (origines autorisées, séparées par des virgules ; défaut : l'origine d'`APP_URL`), `WEBAUTHN_RP_NAME` (défaut « NuitSignal »). Quand l'adresse courante n'est pas dans `WEBAUTHN_ORIGINS` ou ne dépend pas du RP ID (previews `nuit-signal.rosyops.io`), les passkeys sont désactivées : boutons masqués, message explicatif dans Sécurité ; le TOTP reste disponible. Une adresse IP n'est pas un RP ID valide : en local, utilisez `localhost`.
-- Code : `src/lib/webauthn/` (`config.ts` règles pures, `service.ts` base et vérifications), `src/app/actions/passkeys.ts`, `src/components/PasskeyUi.tsx` et `PasskeyPanel.tsx`, `src/lib/email/templates/passkey-changed.ts`. Migration `0051_passkeys` : `webauthn_credentials`, `webauthn_challenges`, `sessions.passkey_verified_at`.
-
-## Connexion avec Google (OpenID Connect, US-010)
-
-Google est le **seul** fournisseur (ni Microsoft ni Apple). Bibliothèque `openid-client` v6, flux « code + PKCE (S256) ». Le bouton « Continuer avec Google » est sur `/connexion` et `/inscription` ; la liaison se gère dans Paramètres › Compte & sécurité › Sécurité › Connexion avec Google. Tout se teste contre un faux fournisseur local (`scripts/fake-oidc-server.ts`, `npm run fake:oidc`) : aucun identifiant Google réel n'est nécessaire en développement ni en CI.
-
-- **Routes** : `GET /api/auth/google/start` (départ ; limitation de débit par IP) et `GET /api/auth/google/callback` (retour). `state`, `nonce` et `code_verifier` sont tirés au hasard et rangés dans **un cookie chiffré** (AES-256-GCM, `lib/secret.ts`, `APP_SECRET`), `httpOnly`, 10 minutes, limité au chemin `/api/auth/google`, **à usage unique** (supprimé à la lecture ET consommé côté serveur). Au retour : `state`, émetteur (`iss`), audience (`aud`), `nonce` et expiration (`exp`) sont contrôlés par la bibliothèque, la signature RS256 avec les clés publiques du fournisseur (`jose`) ; **`email_verified` est exigé**. Un échec renvoie `/connexion?google=<code>` avec un message court, jamais le détail du fournisseur. La destination (`next`) est un chemin interne uniquement (`safeNext`).
-- **Règles de liaison (jamais de liaison automatique sur l'e-mail)** : (a) l'identité (`user_identities`, fournisseur + `sub`) est déjà liée : connexion ; (b) sinon, **si un compte existe avec cette adresse : refus** (« Connectez-vous d'abord avec votre mot de passe, puis liez Google dans Paramètres › Compte & sécurité › Sécurité »), rien n'est lié ni modifié ; (c) sinon, **inscription** : espace et compte créés comme à l'inscription classique, **sans mot de passe**, événement d'audit `account.created` (confirmation `google`). Un compte Google ne se lie qu'à un compte déjà connecté : mot de passe (ou second facteur / confirmation Google pour un compte sans mot de passe) puis second facteur si la session ne l'a pas vérifié depuis 10 minutes, puis aller-retour chez Google. E-mail d'alerte à la liaison et à la déliaison ; événements `identity.linked`, `identity.unlinked`. Un seul compte Google par compte NuitSignal, une identité Google ne sert qu'à un seul compte.
-- **Dernier moyen de connexion** : délier Google est **refusé** si c'est le seul moyen (ni mot de passe, ni passkey) ; retirer la dernière passkey l'est aussi sans mot de passe ni Google lié (règle `canRemovePasskey`/`canUnlinkIdentity`, contrôlée en transaction avec verrou sur l'utilisateur). Pour définir un mot de passe sur un compte Google : « Mot de passe oublié » (le lien reçu par e-mail le crée ; toutes les sessions sont alors fermées).
-- **Double authentification** : après Google, si la MFA (application ou passkey) est active, la session est « en attente » comme pour le mot de passe (`/connexion/verification`). La case « Rester connecté » est transmise au clic mais **honorée seulement après le second facteur**.
-- **Sessions Google et actions sensibles** : une session ouverte par Google a `password_verified_at` vide. Compte **avec** mot de passe : les actions sensibles (clés API, export, suppression, liaison…) redemandent le mot de passe comme pour une session rétablie. Compte **sans** mot de passe (« reauth sans mot de passe », `lib/reauth.ts`) : (1) s'il a un second facteur (application ou passkey), c'est lui qui confirme (code, code de secours ou passkey), sans champ mot de passe ; (2) sinon, une **confirmation Google récente** (moins de 5 minutes dans cette session : connexion Google ou bouton « Confirmer avec Google », qui renvoie chez Google avec `prompt=select_account&max_age=0` puis vérifie que c'est bien le compte Google lié, `sessions.idp_verified_at`). Sans Google disponible ni second facteur, la personne définit d'abord un mot de passe. **Second facteur à chaque fois** : pour un compte sans mot de passe qui a un second facteur, l'export, la suppression, la liaison/déliaison Google et l'ajout/retrait de passkey exigent le code (ou la passkey) à chaque action, quelle que soit la fraîcheur de la session, comme un compte avec mot de passe redonne son mot de passe. **Limite assumée de la confirmation Google** : Google ne documente pas `prompt=login`, on utilise donc le sélecteur de compte (`prompt=select_account`) avec `max_age=0`. Si l'`id_token` porte `auth_time`, il doit dater de moins de 5 minutes ; Google ne l'envoie pas toujours, et s'il est absent la confirmation est acceptée (la personne vient de passer par le sélecteur de compte) à condition que le `sub` soit celui du compte lié. Le faux fournisseur de test refuse `prompt=login`. Pour un compte sans mot de passe ni second facteur, cette fenêtre « Google de moins de 5 minutes » reste donc la seule garde des actions sensibles : c'est assumé. La signature de l'`id_token` est toujours vérifiée : un fournisseur sans `jwks_uri` est refusé. `OIDC_GOOGLE_ORIGIN` n'est prise en compte que si son hôte est local (`localhost`, `127.0.0.1`, `::1`) ; l'audit de liaison/déliaison n'écrit jamais l'adresse Google (le fournisseur seulement).
-- **Suppression de compte en délai de grâce** : mêmes règles qu'au mot de passe (échéance passée : refus ; délai de grâce : la personne confirme que se connecter annule la suppression, bouton « Continuer avec Google et annuler la suppression »). **Compte de démonstration** et démo publique : jamais de Google.
-- **Variables** (Coolify refuse les valeurs vides : défauts non vides) : `OIDC_GOOGLE_ENABLED` (`false` par défaut ; `true` affiche les boutons), `OIDC_GOOGLE_CLIENT_ID` et `OIDC_GOOGLE_CLIENT_SECRET` (valeur par défaut `non-configure`, traitée comme absente ; sans les deux, Google reste masqué), `OIDC_GOOGLE_ISSUER` (défaut `https://accounts.google.com` ; ne se change qu'en test, `http` n'est accepté que vers la machine locale). `OIDC_GOOGLE_ORIGIN` (tests seulement) remplace l'adresse d'`APP_URL` pour l'URI de redirection. **URI de redirection autorisée à déclarer chez Google** (console Google Cloud › API et services › Identifiants › client OAuth « Application Web ») : `<APP_URL>/api/auth/google/callback`, pour la **production** et le **staging** seulement. Les previews n'ont pas d'adresse déclarée : Google y est indisponible (boutons masqués ; Google n'est proposé que depuis l'adresse d'`APP_URL`).
-- **Identifiants à créer** par l'exploitant avant la validation réelle (écran de consentement : étendues `openid`, `email`, `profile`) ; tant qu'ils n'existent pas, rien n'apparaît.
-- **Données** : `user_identities` (fournisseur, `sub`, e-mail du fournisseur, dates) ; `users.password_hash` est facultatif ; `sessions.idp_verified_at`. Voir l'inventaire RGPD.
-- Code : `src/lib/oidc/` (`config.ts` règles pures, `flow.ts` flux `openid-client` et cookie chiffré, `service.ts` base, `fake-oidc-server.ts` faux fournisseur), `src/app/api/auth/google/{start,callback}/route.ts`, `src/app/actions/identities.ts`, `src/components/GoogleBits.tsx` et `GoogleUi.tsx`, `src/lib/email/templates/identity-changed.ts`.
-
-## Membres de l'espace (US-010)
-
-Un espace compte un ou plusieurs membres, chacun avec **un** rôle parmi les sept (`OWNER`, `TENANT_ADMIN`, `REVENUE_MANAGER`, `ANALYST`, `OTA_OPERATOR`, `OWNER_VIEWER`, `AUDITOR`). L'adresse e-mail est unique sur toute la plateforme : une personne n'appartient qu'à un espace. Page **Paramètres › Équipe & accès** (`/parametres/equipe`, à ne pas confondre avec `/equipe`, l'équipe d'agents IA) : membres (nom, e-mail, rôle, MFA activée oui/non), invitation (e-mail + rôle), invitations en attente (renvoyer, révoquer), changement de rôle, retrait. **Attention, `OWNER_VIEWER` n'est pas rattaché à un propriétaire ni à un logement** : il lit tous les logements, dossiers et rapports de l'espace (en lecture seule). Ne l'invitez pas si l'espace gère les biens de propriétaires concurrents ; le cloisonnement par propriétaire n'est pas encore fait. Dans le chat des agents, il ne reçoit ni les écarts de contribution simulés ni l'avis de l'auditeur. Limites codées en dur : 300 livraisons de webhook SuperHote par minute et par adresse IP.
-
-- **Droit `members.manage`** : `OWNER` et `TENANT_ADMIN`. Seul un `OWNER` invite, promeut, modifie, révoque ou retire un rôle de direction (`OWNER`, `TENANT_ADMIN`) ; un administrateur ne touche ni à un propriétaire ni à un autre administrateur (`canGrantRole`, `canManageMember` dans `lib/rbac.ts`, appliqués par `lib/members/service.ts`). Inviter, changer un rôle et retirer redemandent le mot de passe (et le second facteur) sur une session rétablie par « Rester connecté ».
-- **Dernier propriétaire** : ni retiré ni rétrogradé. Le contrôle est côté serveur, dans la transaction, après un verrou (`for update`) sur les propriétaires de l'espace : deux opérations simultanées ne peuvent pas le contourner. Nul ne peut se retirer soi-même (un propriétaire qui veut partir en nomme un autre, qui le retire).
-- **Invitation** : e-mail Resend responsive, lien `/invitation/<jeton>` valable `INVITATION_VALID_DAYS` jours (7 par défaut, de 1 à 30), personnel et **à usage unique**. Le jeton (32 octets) n'est jamais conservé : seul son hash SHA-256 (`tenant_invitations.token_hash`). L'acceptation consomme la ligne par une mise à jour conditionnelle dans la même transaction que la création du compte (deux requêtes simultanées : une seule réussit). « Renvoyer » remplace le jeton (l'ancien lien meurt). Une seule invitation en attente par espace et adresse (index unique partiel). Une invitation ne vaut plus si son auteur a quitté l'espace ou n'a plus le droit d'accorder ce rôle. Limitation de débit : envois par espace et par adresse, essais d'acceptation par IP. La page du lien ne crée rien (aperçus d'e-mail) ; le compte naît au clic.
-- **Acceptation** : la personne crée son compte (nom + mot de passe : `passwordProblem`, `isPwned`) **ou** continue avec Google si l'adresse Google **vérifiée** est exactement celle de l'invitation (mode `invitation` du flux OIDC ; le jeton voyage dans le cookie chiffré, jamais dans l'URL de retour). L'adresse et le rôle sont fixés par l'invitation, jamais lus du formulaire. Aucune liaison automatique ailleurs.
-- **Adresse déjà inscrite** (dans n'importe quel espace) : l'invitation ne peut pas être acceptée. L'**invitant ne le sait pas** : l'invitation est créée et envoyée dans tous les cas, avec la même réponse. Seule la personne invitée, en ouvrant son lien, lit « Connectez-vous avec votre compte existant ». Rien ne révèle donc l'existence d'un compte à un tiers.
-- **Retrait d'un membre** : son compte est **supprimé** (utilisateur, sessions, jetons « Rester connecté », second facteur, passkeys, identité Google : cascade ; ses invitations en attente sont révoquées), sans délai de grâce, et il en est averti par e-mail. Ce n'est pas la suppression de l'espace (RGPD, réservée à l'`OWNER`, `account.data`). **Ses actions passées restent au journal d'audit** (ajout seul) : l'identifiant `user:<id>` ne renvoie plus à aucun compte ; les libellés d'événements conservent son nom (voir `docs/rgpd/inventaire-donnees.md`). Il peut être réinvité plus tard : nouveau compte.
-- **Pages compte d'un membre** (rôle autre que `OWNER`) : l'export et la suppression du compte d'espace sont absents (« Réservé au propriétaire du compte », `account.data`, aussi refusé côté serveur) ; la personne garde ses réglages de sécurité (MFA, passkeys, Google, « Se déconnecter partout »).
-- **Double authentification obligatoire** : variable `MFA_REQUIRED_ROLES` (rôles séparés par des virgules, ex. `OWNER,TENANT_ADMIN,REVENUE_MANAGER` ; `all` = tous ; défaut `none`, jamais vide ; nom inconnu ignoré). Garde dans `lib/auth.ts` : `getUser()` ne voit pas un utilisateur concerné sans second facteur, `requireUser()` le renvoie vers `/securite-obligatoire` (pages, actions et API : 401), seuls les écrans et actions de sécurité (`requireUser({ security: true })`) et la déconnexion restent ouverts. Le compte de démonstration est exempté. L'e-mail d'invitation et la page d'invitation l'indiquent pour ces rôles. Un rôle modifié vers un rôle concerné applique l'obligation tout de suite.
-- **Audit** : `member.invited` (renvoi compris), `member.invitation_revoked`, `member.joined`, `member.role_changed`, `member.removed`. **Aucune adresse d'invité** dans le journal tant que l'invitation n'est pas acceptée : seul l'identifiant de l'invitation. E-mail d'alerte au membre dont le rôle change ou qui est retiré.
-- **Variables** (jamais vides) : `MFA_REQUIRED_ROLES` (`none`), `INVITATION_VALID_DAYS` (`7`).
-- Code : `src/lib/members/` (`policy.ts` règles pures, `service.ts` base), `src/app/actions/{members,invitation}.ts`, `src/app/(app)/parametres/equipe/`, `src/app/(auth)/invitation/[jeton]/`, `src/app/(securite)/securite-obligatoire/`, `src/components/TeamPanel.tsx`, `src/lib/email/templates/{member-invitation,member-changed}.ts`. Migration `0053_membres_invitations` (`tenant_invitations`, RLS comme les autres tables de l'espace). Décisions : `docs/architecture/adr-011-authentification.md`.
-
-## Inscription neutre (confirmation par e-mail)
-
-Pour ne pas révéler quelles adresses ont déjà un compte, l'inscription ne crée rien tout de suite : la réponse est la même pour toute adresse (« Un e-mail vient d'être envoyé… », durée de réponse égalisée).
-
-- **Adresse nouvelle** : e-mail avec un lien (1 h, usage unique, hash seul stocké). Le compte est créé au clic sur le bouton « Activer mon espace » de la page `/confirmation/<jeton>` (la simple ouverture du lien ne crée rien, pour résister aux aperçus et antivirus d'e-mail).
-- **Adresse déjà inscrite** : e-mail « Vous avez déjà un espace » avec liens de connexion et de réinitialisation. Aucun doublon créé.
-- Limitation : 3 inscriptions/heure/e-mail, 10/heure/IP.
-- **Preview** : `SIGNUP_EMAIL_CONFIRMATION=false` rétablit la création immédiate du compte, sans e-mail (ce mode révèle les adresses déjà inscrites : à réserver aux environnements de test). En production avec la confirmation activée, Resend doit être configuré, sinon l'inscription affiche « momentanément indisponible ».
-
-## Compte de démo (test/preview)
-
-Pour ne plus recréer un compte à chaque déploiement de preview, l'application peut créer un compte propriétaire prêt à l'emploi (avec les deux logements de démonstration) au démarrage, juste après les migrations. Réservé aux environnements de test : **ne rien définir en production**.
-
-Variables à poser sur le preview Coolify :
-
-- `DEMO_ACCOUNT_ENABLED=true`
-- `DEMO_ACCOUNT_ALLOWED_HOST=*.nuit-signal.rosyops.io` : le domaine de `APP_URL` doit correspondre. Le joker de tête exige un sous-domaine, donc il ne couvre pas la production `nuit-signal.rosyops.io`. Un motif exact (`preview.exemple.fr`) est aussi accepté.
-- `DEMO_ACCOUNT_EMAIL` et `DEMO_ACCOUNT_PASSWORD` (10 caractères au moins)
-- facultatif : `DEMO_ACCOUNT_NAME` (« Compte démo » par défaut)
-
-Garde-fous : sans le drapeau, rien ne se passe et rien n'est consigné. Avec le drapeau mais un domaine non autorisé, un mot de passe trop court ou un e-mail invalide, le compte n'est pas créé et la raison est écrite dans les journaux, sans empêcher le démarrage. Si l'adresse existe déjà, rien n'est modifié : changer le mot de passe dans les variables n'écrase pas celui du compte existant (utiliser « Mot de passe oublié » ou supprimer le compte). Coolify refusant les valeurs vides, on peut simplement ne pas créer ces variables en production, ou mettre `DEMO_ACCOUNT_ENABLED=false` et `DEMO_ACCOUNT_ALLOWED_HOST=disabled`.
-
-## Démo publique (lecture seule)
-
-Pour laisser un visiteur essayer le produit sans compte, on déploie une **seconde application Coolify** depuis ce même dépôt (branche `main`, déploiement automatique, sa propre base, domaine fixe, « Preview Deployments » désactivés). Elle affiche les logements de démonstration en lecture seule.
-
-**Application de la démo** (par exemple `demo.nuit-signal.rosyops.io`) :
-
-- `DEMO_READONLY=true`
-- `DEMO_ACCOUNT_ENABLED=true`, `DEMO_ACCOUNT_ALLOWED_HOST=demo.nuit-signal.rosyops.io`, `DEMO_ACCOUNT_EMAIL` et `DEMO_ACCOUNT_PASSWORD` (long et aléatoire : personne ne le saisit, `/demo` ouvre la session)
-- `DEMO_SIGNUP_URL=https://nuit-signal.rosyops.io/inscription`
-- ne définir ni clé Anthropic, ni Resend, ni PriceLabs, ni SuperHote : les agents restent en mode déterministe et aucun e-mail ne part.
-
-**Production** : `DEMO_URL=https://demo.nuit-signal.rosyops.io` affiche « Voir la démo, sans compte » sur les pages de connexion. Sans cette variable, le bouton n'existe pas. Ne jamais définir `DEMO_READONLY` en production.
-
-Comment ça marche :
-
-- Un verrou central (`src/proxy.ts`) refuse tout ce qui n'est pas une lecture (les actions serveur sont des POST), sauf le suivi d'activité de session. Une action ajoutée plus tard est donc verrouillée d'office.
-- `/demo` ouvre la session du compte de démo. Elle n'existe que si `DEMO_READONLY=true` **et** que le compte de démo est autorisé sur ce domaine ; ailleurs elle répond « introuvable ». Limitée à 60 ouvertures par heure et par adresse IP.
-- Sur la démo, connexion, inscription et mot de passe oublié redirigent vers `/demo` (ou vers `DEMO_SIGNUP_URL`). Après 15 minutes d'inactivité, la session expire et `/demo` en rouvre une.
-- Un bandeau « Démo en lecture seule » propose « Créer mon compte » ; un clic sur un formulaire affiche un message plutôt qu'une erreur.
-- Les données persistent entre les redéploiements (le seed ne recrée rien s'il existe). Pour repartir de données neuves, supprimer le volume de la base dans Coolify.
-
-## Prix publié estimé (majorations par canal)
-
-Le prix qui fait foi auprès des voyageurs est celui de SuperHote, après une majoration en pourcentage propre à chaque canal. SuperHote ne l'expose pas : le propriétaire la saisit dans le dossier du logement (« Majorations par canal »), à la création ou ensuite. Une majoration vide est **inconnue**, jamais 0 %.
-
-- `price` (recommandé par PriceLabs) et `user_price` (envoyé à SuperHote) sont conservés séparément ; le moteur de prix n'y touche pas.
-- Prix publié estimé = `price × (1 + majoration / 100)` (prix recommandé par PriceLabs), arrondi à l’euro à l’affichage, valeur exacte conservée ; `user_price` n’entre pas dans le calcul, il est affiché et conservé pour la comparaison avec SuperHote (`src/lib/pricing/published.ts`).
-- **Commissions et montants** : SuperHote fait foi pour les réservations. `superhote-map.ts` lit `total_price`, `host_payout`, `price_details` (ménage, taxe de séjour) et `host_fees`. Le taux de commission suggéré dans « Coûts et seuils » = frais hôte ÷ montant payé hors taxe de séjour, avec la période des séjours ; une réservation au taux invraisemblable (> 40 %) est écartée et comptée ; le versement n'est pas un contrôle (sur Booking il retire d'autres frais). Les **frais de paiement Booking.com** sont déduits de l'écart de versement (total − taxe de séjour − commission − versement), en médiane des taux par réservation : 1,4 % sur l'API réelle (16/11/2026). PriceLabs ne sert plus que de repli (sa commission Airbnb est souvent à 0) et de contrôle croisé : les écarts de réservations sont signalés dans l'onglet SuperHote, jamais corrigés. Validé sur l'API réelle (16/11/2026) : `host_fees` en montants positifs, TVA hôte en ligne séparée (`value_added_tax_host`), taxe de séjour de type `guest_exclusive_tax_remitted_by_airbnb`. Une **réduction payée par Airbnb** (constatée à l'écran SuperHote le 01/12/2026, forme dans l'API à confirmer) est retirée de `total_price` mais pas du versement : quand versement + frais hôte + taxe de séjour dépassent le total du montant d'une ligne négative de `price_details` (ou de la somme de plusieurs, à 2 centimes près), elle est réintégrée à l'hébergement et à la base du taux de commission ; une remise accordée par l'hôte reste déduite, et rien n'est ajouté si un montant manque ou si la taxe de séjour n'est pas notée reversée par Airbnb. Après la mise à jour, une relecture SuperHote corrige les réservations qu'elle renvoie (sauf lecture plus ancienne que l'état connu). Un remboursement confirmé avant la correction sur une telle réservation garde son montant : s'il avait été réduit d'autant, l'écart réapparaît ; le retirer puis le confirmer à nouveau.
-- **Dictionnaire des montants** : `src/lib/money/dictionary.ts` décrit chaque montant (source, taxes, frais, devise, signe, statut) ; `docs/dictionnaire-montants.md` en est généré par `npm run docs:money`. Tout nouvel identifiant `xxxCents`, colonne `xxx_cents` ou constante `XXX_CENTS` doit y être ajouté, sinon le test `src/lib/money/dictionary.test.ts` échoue ; un montant nommé autrement (euros, `cents` seul) n'est pas détecté et doit y être ajouté à la main. Ce qui n'est pas établi y est marqué « inconnu », jamais supposé.
-- **Capacités des intégrations** : `src/lib/integrations/capabilities.ts` décrit ce que le code sait réellement faire pour chaque fournisseur (lecture, écriture, état affiché) ; `docs/capacites-integrations.md` en est généré par `npm run docs:capabilities`. Toute écriture passe par `checkWrite` / `executionBlock` : une écriture non développée est refusée côté serveur, rejetée par l'auditeur et grisée dans la fiche du dossier. Ajouter une capacité, c'est l'ajouter au catalogue, sinon le test de synchronisation échoue.
-- `src/lib/integrations/superhote-check.ts` prépare la comparaison avec le prix réel SuperHote (tolérance 1 €). Non branchée : le format de l'API SuperHote reste à valider sur un cas réel.
-
-## Connexion SuperHote (lecture seule)
-
-Le jeton API se saisit par logement, à la création du logement (étape 2 du parcours, avant PriceLabs ; facultatif, « Je le ferai plus tard ») ou plus tard dans l'onglet *SuperHote*, avec les seuls droits `rentals.read`, `calendar.read` et `reservations.read`. Il est vérifié, chiffré comme la clé PriceLabs, et le rattachement au logement SuperHote est toujours confirmé par le propriétaire (un logement SuperHote ne peut alimenter qu'un seul logement NuitSignal).
-
-- **Canal des réservations** : celles que PriceLabs transmet sans canal reçoivent celui de SuperHote (rapprochement par identifiant, sinon par dates exactes d'arrivée et de départ si une seule réservation correspond). Une ambiguïté n'est jamais tranchée ; un choix manuel du propriétaire prime.
-- **Comparaison des prix** : le prix de calendrier SuperHote est comparé au `user_price` PriceLabs sur les nuits libres (tolérance 1 €). Identiques : le prix du calendrier SuperHote est avant majoration par canal. La documentation SuperHote ne le précise pas, d'où cette vérification sur données réelles.
-- SuperHote est relu avec PriceLabs avant chaque revue ; un échec SuperHote n'interrompt jamais la lecture PriceLabs.
-- Code : `src/lib/integrations/superhote.ts` (client), `superhote-map.ts` (traduction, testée), `src/lib/services/superhote-read.ts` et `superhote-sync.ts`. Variable facultative `SUPERHOTE_API_BASE`.
-- Point à valider sur un compte réel : la documentation ne précise pas la clé du tableau dans `result`, ni de filtre par logement sur `/reservations` ; le client est tolérant sur la forme et filtre côté serveur.
-
-## Isolation entre propriétaires, journal d'audit et fonctions activées
-
-- **Application** : chaque requête filtre par propriétaire (`tenant_id`), et des tests tentent explicitement des accès croisés (`npm run test:db`).
-- **Base (RLS)** : la migration `0011` crée le rôle `nuitsignal_app` (sans connexion) et une politique `tenant_isolation` sur toutes les tables portant `tenant_id`. Avec `TENANT_RLS=on`, `withTenant()` (`src/db/tenant.ts`) endosse ce rôle le temps d'une transaction : la base ne montre ni n'accepte que les lignes du propriétaire, même si une requête oublie son filtre (elle ne protège pas d'une injection SQL arbitraire) ; ce rôle ne peut que lire et ajouter au journal d'audit. Aujourd'hui l'API et la page du journal d'audit passent par ce chemin ; les autres lectures s'y raccordent au fil des évolutions. `/api/health` affiche `tenantIsolation` : `unavailable` (rôle ou politiques absents), `available` (en place, non exigée), `enforced` (exigée) ; avec `TENANT_RLS=on` sans isolation, il répond 503. Le statut vient d'une sonde réelle (le rôle est endossé). Une base sans droit `CREATEROLE`, ou dont le propriétaire ne peut pas endosser le rôle, reste en `unavailable`. `TENANT_RLS=on` ne protège aujourd'hui que le chemin du journal d'audit : ce n'est pas encore une isolation globale.
-- **Droits d'écriture** (`src/lib/rbac.ts`) : chaque écriture (écran et API) est contrôlée côté serveur. Logements (dossier, annonces, connexions, coûts, stratégie, validations, coupe-circuits) : propriétaire du compte, administrateur, revenue manager (`property.manage`). Réglages de l'espace (nom, clés et modèles d'IA, plafond, priorisation, démonstration) : propriétaire du compte et administrateur (`workspace.manage`). Le circuit de décision, les promotions, les rapports et la suppression d'un logement ont leurs droits propres. Les autres rôles lisent (formulaires verrouillés, écrans de saisie réservés) ; poser une question aux agents reste ouvert à tous. Le marqueur « logement pilote » (page Validations, `properties.reconciliation_required`) est un réglage de l'exploitant de la plateforme (`LLM_ADMIN_EMAILS`), quel que soit le rôle, et seulement pour les logements de son propre espace (autre espace : « Logement introuvable ») : les autres comptes le lisent, leur tentative est refusée et consignée. Un refus répond 403 par l'API et s'inscrit au journal (`access.denied`). Chaque action et route qui écrit est déclarée dans `src/lib/rights-catalog.ts` (les tests échouent sinon).
-- **Journal d'audit (US-012)** : ajout seul, garanti par des déclencheurs PostgreSQL ; chaque action serveur est déclarée dans `src/lib/audit/coverage.ts` (un test échoue sinon).
-- **Fonctions activées (US-013)** : Paramètres › Compte & sécurité → « Fonctions activées ». Un drapeau ne peut que couper (écriture automatique par API, lectures planifiées, revue automatique), pour tout l'espace, un logement ou une intégration ; chaque changement est journalisé.
-
-## Portefeuille : propriétaires, logements, annonces (US-020)
-
-- **Entités** : un espace (`tenants`) regroupe des **propriétaires** (`owners`, dont un « par défaut », créé automatiquement et jamais supprimable), des **logements** (`properties`, rattachés à un propriétaire) et des **annonces** (`listings`, une par canal Airbnb, Booking.com ou direct). La migration `0014` reprend les espaces existants : propriétaire par défaut créé, logements rattachés.
-- **Écrans** : Paramètres › Propriétaires ; fiche d'un logement → onglet Annonces ; fiche → « Supprimer » (le nom du logement est ressaisi) ; Paramètres › Compte & sécurité → nom de l'espace ; étape « Le logement » du parcours (le choix du propriétaire n'apparaît que s'il y en a plusieurs).
-- **Règles** : un identifiant d'annonce ne désigne qu'un seul logement de l'espace ; au plus une annonce *active* par canal Airbnb ou Booking ; l'identifiant Airbnb se déduit de l'adresse ; un logement de démonstration ne se modifie ni ne se supprime ; la suppression d'un logement est réservée au propriétaire du compte et à l'administrateur (droit `property.delete`, refus journalisé) et refusée tant qu'une action de revenu est en cours. Tout est journalisé. La suppression d'un espace entier relève de l'US-123 (RGPD).
-- **API REST** (session du cockpit, jamais de clé ni de réglage interne dans les réponses ; erreurs `{ error: { code, message } }`) : `GET|POST /api/v1/owners`, `PATCH|DELETE /api/v1/owners/{id}`, `GET|POST /api/v1/properties`, `GET|PATCH|DELETE /api/v1/properties/{id}` (DELETE : `{ "confirmName": "<nom exact>" }`, 403 si le rôle ne le permet pas), `GET|POST /api/v1/properties/{id}/listings`, `PATCH|DELETE /api/v1/properties/{id}/listings/{listingId}` (PATCH : `externalId`, `url`, `title`, `status` ACTIVE|ARCHIVED). Une requête qui modifie depuis une autre origine est refusée.
-- Code : règles pures `src/lib/portfolio.ts`, services `src/lib/services/portfolio.ts` (utilisés par les écrans et l'API), actions `src/app/actions/portfolio.ts`, routes `src/app/api/v1/`.
-
-## Mapping des identifiants externes (US-021)
-
-Page `/logements/{id}/mapping` : pour chaque logement, ce que désignent PriceLabs, SuperHote, Airbnb et Booking.com, les écarts détectés (ville, chambres, capacité, incohérence entre outils) et une **confirmation par une personne**, tracée (`mapping.confirmed`). L'annonce PriceLabs est obligatoire pour confirmer ; les autres sont facultatives et restent vides tant qu'elles sont inconnues. La confirmation est **périmée** dès qu'un identifiant change (empreinte des identifiants). Un écart détecté n'interdit pas la confirmation mais exige que la personne déclare l'avoir vérifié ; les écarts sont gardés dans le journal.
-
-API : `GET` et `POST /api/v1/properties/{id}/mapping` (session). Migration `0015_property_mapping` : une colonne `properties.mapping`, idempotente. Aucune nouvelle variable d'environnement.
-
-## Modèle économique versionné (US-022)
-
-Chaque changement de commission, de frais de paiement, de coût, de seuil ou de taxe de séjour crée une **version** (`economic_model_versions`) : numéro, date, auteur, et la liste de ce qui a changé (avant → après, « inconnue » quand la valeur n'est pas renseignée). Écran `/logements/{id}/versions-economie`, API `GET /api/v1/properties/{id}/economics/versions`. Une version n'est jamais modifiée ni supprimée : le rôle applicatif de la base n'a que `SELECT` et `INSERT` sur la table (isolation par tenant également). Pendant la création d'un logement, les sauvegardes d'étape ne sont pas versionnées : la version 1 naît à la validation des coûts. Le numéro de version de la **stratégie** ne bouge plus quand le modèle économique change. Migration `0016_economic_versions` idempotente : elle reprend chaque logement réel déjà renseigné en version 1 (auteur « système »). Aucune nouvelle variable d'environnement.
-
-## Strategy Builder (US-023)
-
-Page `/logements/{id}/strategie` : un **brouillon** (objectif, positionnement, séjour minimum, cumul de remises maximal 0–50 %, variation de prix sans validation renforcée 1–30 %) sans aucun effet, la **comparaison** avec la stratégie en vigueur, la **publication** (nouvelle version, note facultative) et l'**historique** de toutes les versions avec leur origine (Strategy Builder, dossier, relecture PriceLabs, action approuvée ou annulée, restauration). La **restauration** d'une version recrée ses réglages comme nouvelle version ; l'historique n'est jamais réécrit et les prix de base, minimum et maximum (pilotés par PriceLabs et les actions) ne sont pas restaurés. Un brouillon dont la stratégie a changé entre-temps est « périmé » : il ne se publie pas avant d'être enregistré de nouveau. Le Builder est indisponible pour un logement de démonstration ou en création.
-
-Toute écriture de la stratégie passe par un point unique (`commitStrategy`) : verrou du logement, numéro de version incrémenté atomiquement, version enregistrée avec la modification. API : `GET`, `PUT` (brouillon), `DELETE` (abandon) sur `/api/v1/properties/{id}/strategy`, `POST` sur `.../strategy/publish` et `.../strategy/rollback`. Table `strategy_versions` en ajout seul pour le rôle applicatif (SELECT et INSERT), isolée par tenant. Migration `0017_strategy_versions` idempotente : version de départ pour les logements déjà lancés. Aucune nouvelle variable d'environnement.
-
-## Ingestion SuperHote par webhooks (épic 3)
-
-Plan, ordre des US et référence fonctionnelle : [`docs/epic-3-ingestion-superhote.md`](docs/epic-3-ingestion-superhote.md). Pas de Make : NuitSignal s'abonne lui-même aux webhooks sortants de l'API SuperHote.
-
-### Webhooks SuperHote (US-030)
-
-- **Activation** : fiche du logement → onglet SuperHote → « Activer les webhooks ». NuitSignal crée chez SuperHote (`POST /webhooks`) un abonnement aux événements `reservation.created`, `reservation.updated` et `reservation.canceled`. Le jeton doit porter le scope `public-api:webhooks.manage`. Un seul webhook est créé par compte SuperHote (limite de 10 par compte) ; le logement est retrouvé par le `rental_id` de la réservation.
-- **Adresse** : `APP_URL` (ou `SUPERHOTE_WEBHOOK_BASE_URL`) + `/api/webhooks/superhote/<identifiant opaque>`. Elle doit être en https et publique : sur un poste local ou une Preview protégée, l'activation est refusée avec un message clair.
-- **Sécurité** : signature `X-Superhote-Signature` (HMAC-SHA256 du corps brut, secret `whsec_…` chiffré en base, comparaison à temps constant) vérifiée avant tout traitement ; corps lu en flux et limité à 256 Ko (413 au-delà, même sans `Content-Length`) ; le corps signé fait foi (un en-tête qui le contredit est refusé) ; instance protégée par mot de passe (Preview) : activation refusée ; aucune donnée du voyageur conservée.
-- **Idempotence** : chaque livraison est inscrite dans `webhook_deliveries` sous `X-Superhote-Delivery` avant d'être traitée ; une nouvelle tentative de SuperHote ne produit aucun second effet. Une livraison n'est traitée que par celui qui la « réclame » (aucun double traitement). Une panne transitoire est renvoyée à SuperHote (500) : il réessaie à 1 puis 5 minutes et la même livraison est reprise (3 tentatives au plus) ; ensuite elle reste `FAILED`, visible, et la réconciliation (US-032) et le rejeu (US-033) rattrapent l'écart. Supprimer le webhook conserve l'historique des livraisons.
-- **Annulations** : une annulation faite par l'API arrive en `reservation.updated` avec `status_label` = `CANCELED` ; elle est traitée comme une annulation.
-
-### Données personnelles (US-034)
-
-Aucune identité de voyageur n'est conservée : l'ingestion ne garde que les champs d'une liste blanche. Les envois aux modèles de langage, les journaux du serveur et le journal d'audit masquent en plus e-mails, téléphones, IBAN, cartes et secrets (`src/lib/privacy/pii.ts`). `LOG_PII_MASKING=off` désactive le seul masquage des journaux, pour le débogage local.
-
-## Observabilité (US-120)
-
-Tout reste sur le VPS, sans service tiers. Journaux **JSON sur la sortie standard** (`level`, `time`, `msg`, `requestId`, `job`/`jobId`, `tenantId`, `durationMs`), données personnelles masquées, lisibles dans Coolify (onglet *Logs*) ; identifiant de requête `x-request-id` toujours généré par le serveur et renvoyé dans chaque réponse (celui envoyé par le client est gardé à part, `clientRequestId`) ; battement de cœur de chaque tâche planifiée ; `/api/health` (public et minimal : champs historiques, `database` et `summary.level` ; le détail est dans l'écran exploitant) et `/api/health/live` ; alertes d'exploitation par e-mail (Resend) aux adresses de `LLM_ADMIN_EMAILS` ; écran **Paramètres › Santé de la plateforme** réservé à l'exploitant. Variable : `LOG_LEVEL` (`debug`, `info`, `warn` ou `error`, `info` par défaut ; les 2xx des routes très interrogées comme `/api/jobs` ne sont écrits qu'en `debug` ; les tests tournent en `error`). Détail, champs, seuils, SLO et lecture des journaux dans Coolify : [docs/observabilite.md](docs/observabilite.md).
-
-### Conservation, export et suppression (US-123)
-
-Documentation : `docs/rgpd/` (inventaire, registre des traitements, sous-traitants et régions, durées de conservation, droits, incident ; les points à confirmer et à valider juridiquement sont listés dans `points-a-valider.md`). La page publique `/confidentialite` est générée depuis `docs/rgpd/politique-de-confidentialite.md` : après une modification, lancer `npm run docs:privacy` (un test vérifie que le fichier généré est à jour).
-
-- **Voyageurs** : l'identité (nom, e-mail, téléphone) est pseudonymisée 3 ans après la date de départ du séjour ; montants, dates, nuits et canal sont conservés. La tâche planifiée `retention` (battement de cœur `retention` dans « Santé de la plateforme » et `retention_runs`), séparée du planificateur des lectures et des revues, contrôle toutes les heures et ne passe qu'une fois par 24 h ; lectures par pages, filtre en SQL, une transaction par lot, contrôles d'ajout seul par tranches et une fois par semaine. Les tables en ajout seul (journal d'audit, instantanés, historique des réservations) ne sont jamais modifiées par la tâche : elle les contrôle et le rapport l'indique ; les nouvelles écritures sont pseudonymisées à la source.
-- **Comptes** : depuis Paramètres > Compte > Données personnelles, l'utilisateur exporte ses données (archive ZIP : JSON + CSV) et demande la suppression de son compte (mot de passe, puis saisie de `SUPPRIMER`). Délai de grâce de 30 jours, annulable en se reconnectant ou par le lien reçu par e-mail ; se reconnecter demande de confirmer que cela annule la suppression ; après l'échéance, la connexion est refusée (« Compte en cours de suppression définitive ») jusqu'à la purge. L'espace est ensuite purgé et le journal d'audit pseudonymisé par une fonction SQL dédiée (`ns_rgpd_pseudonymize_audit`, migration 0048, refusée sans demande échue, remplacement constant, `EXECUTE` retiré à `PUBLIC`) : le déclencheur d'ajout seul reste actif et refuse tout autre UPDATE, DELETE ou TRUNCATE. **Défense en profondeur, pas une garantie absolue** : le propriétaire de la base peut toujours désactiver un déclencheur. Export et suppression sont réservés au propriétaire du compte (permission `account.data`). Le compte de démonstration est refusé.
-- **`RETENTION_MODE`** (`report` par défaut ; `active` pour agir ; absent, vide ou invalide : `report`, Coolify refusant les valeurs vides). Elle ne règle que la **pseudonymisation des voyageurs** : en `report`, aucune donnée de voyageur n'est modifiée. La **purge d'un compte** demandée par la personne n'en dépend pas : elle a lieu à l'échéance dans les deux modes. Le rapport est visible de l'exploitant (`LLM_ADMIN_EMAILS`) dans Paramètres > Compte.
-
-## Exploitation : runbooks d'incident (US-122)
-
-`docs/runbooks/` contient la marche à suivre pour chaque situation d'incident, écrite pour une exploitante seule sur Coolify et le VPS : application indisponible, base de données indisponible ou disque plein, restauration, SuperHote dégradé, PriceLabs dégradé en lecture ou en écriture (verrou `PRICELABS_WRITE_ENABLED`, retour arrière), tâche planifiée en retard, fuite de secret (rotation), violation de données personnelles, Resend en panne, fournisseur de modèle de langage en panne. Point d'entrée : [`docs/runbooks/README.md`](docs/runbooks/README.md) (niveaux de gravité, qui fait quoi, premiers gestes, alerte → runbook). Chaque alerte d'exploitation (écran Santé, e-mail) et chaque alerte d'exécution (écran Alertes, e-mail) renvoie à sa procédure. Chaque runbook a une section « Manques constatés » qui liste ce que l'application ne sait pas faire (par exemple pas de coupe-circuit automatique), plutôt que de le supposer.
-
-## Développement
+Prérequis : Node.js 22 ou plus récent et PostgreSQL 16.
 
 ```bash
-cp .env.example .env        # renseigner DATABASE_URL
+git clone https://github.com/rostand-dev/fable-agence-revenue-management.git
+cd fable-agence-revenue-management
+cp .env.example .env        # renseigner DATABASE_URL et APP_SECRET ; en local, SIGNUP_EMAIL_CONFIRMATION="false"
 npm install
 npm run dev                 # les migrations s'appliquent au démarrage
-npm test                    # tests du moteur (planchers, cumul, cas dorés, machine à états)
-npm run db:generate         # après une modification de src/db/schema.ts
-npm run db:idempotent       # obligatoire juste après db:generate : rend la migration rejouable sans erreur (un test échoue sinon)
 ```
 
-### Test de charge (US-124)
+Ouvrez `http://localhost:3000` et créez un compte, puis installez les deux logements de démonstration dans **Paramètres › Démonstration** : la première revue s'exécute sur ce jeu de données. Aucune clé PriceLabs, SuperHote ou IA n'est nécessaire pour essayer. Avec la confirmation par e-mail activée et sans Resend, le lien de confirmation s'affiche dans le terminal.
 
-Banc de charge local (100 logements, parcours authentifiés, revue planifiée, quota PriceLabs) : `npm run charge:fumee` (≈ 35 s, profil pilote), `npm run charge:seed`, `npm run charge:run`. Méthode, seuils, résultats et dette : [docs/test-de-charge.md](docs/test-de-charge.md). Hors CI (trop long). `PRICELABS_MAX_CALLS_PER_MINUTE` (défaut 50) plafonne les appels PriceLabs par minute, par clé et par processus.
+| Commande | Rôle |
+|---|---|
+| `npm test` | Tests unitaires (moteur, planchers, cumul, cas dorés, machine à états) |
+| `npm run test:db` | Tests sur PostgreSQL (isolation, migrations, services) |
+| `npm run e2e` | Parcours de bout en bout dans Chrome, bureau et mobile |
+| `npm run typecheck` | Vérification des types |
+| `npm run fake:pricelabs` · `npm run fake:oidc` | Faux PriceLabs et faux fournisseur Google pour développer sans compte réel |
 
-### Intégration continue (GitHub Actions)
+Le déploiement sur Coolify (Docker Compose), la démo publique, les sauvegardes et chaque variable d'environnement sont décrits dans le **[guide technique](docs/guide-technique.md)**.
 
-Le workflow `.github/workflows/ci.yml` s'exécute sur chaque pull request et chaque push sur `main`, avec trois contrôles indépendants : **Typecheck et tests** (`npm run typecheck` et `npm test`), **Tests base de données** (`npm run test:db` sur un PostgreSQL 16 jetable, qui rejoue aussi chaque migration deux fois) et **Build** (`npm run build`). Le workflow n'utilise aucun secret et ne déploie rien : le déploiement reste assuré par Coolify. Pour lancer les mêmes tests en local, créez une base dont le nom contient « test » et exportez `TEST_DATABASE_URL` avant `npm run test:db`.
+## Documentation
 
-Un quatrième contrôle, **Tests E2E (Playwright)**, ouvre l'application dans un vrai navigateur, sur écran de bureau et sur mobile (390 px et 360 px), avec le compte de démo. Il vérifie que les pages principales s'ouvrent sans défiler horizontalement et que la frise du cycle reste lisible (`e2e/`, assistants de mesure dans `e2e/helpers/layout.ts`). La suite est coupée en 4 morceaux lancés en parallèle (jobs « E2E (morceau n/4) », chacun avec sa base jetable), qui réutilisent la compilation du job Build ; le contrôle « Tests E2E (Playwright) » réunit leurs résultats en un seul rapport HTML (captures et traces comprises), joint à l'exécution GitHub. Le job « Sauvegarde et restauration » (US-121) ne tourne sur une PR que si `scripts/backup/`, `drizzle/`, `drizzle.config.ts`, `src/` ou `docker-compose.yml` (ou la CI) changent. Le job « Landing » ne tourne sur une PR que si `landing/` (ou la CI) change. En local : construire l'application (`npm run build`), démarrer avec le compte de démo configuré (voir « Compte de démo »), puis `E2E_EMAIL=… E2E_PASSWORD=… npm run e2e` (variables décrites dans `.env.example`). Verrou d'écriture PriceLabs en E2E : la CI ne pose pas `PRICELABS_WRITE_ENABLED` (l'application principale reste fermée, `e2e/pricelabs-fake.spec.ts` et `e2e/temoin-ecriture.spec.ts` vérifient « Désactivée sur cet environnement »). `playwright.config.ts` lance en plus une seconde instance de l'application (port `E2E_WRITE_OPEN_PORT`, 3001 par défaut, même base, avec son propre faux serveur PriceLabs sur `E2E_WRITE_OPEN_FAKE_PORT`, 4012 par défaut, pour ne pas fausser les contrôles « aucune écriture » des autres tests) avec `PRICELABS_WRITE_ENABLED=true` et `NS_BACKGROUND_DISABLED=1` (variable qui coupe le travail de fond de l'instance : planificateur, surveillance d'exécution et de dérive, conservation des données, registre LLM, surveillance d'exploitation, tâches lancées depuis l'écran ; migrations conservées ; absente ou autre valeur = tout tourne ; elle évite que deux instances sur la même base fassent le travail deux fois), utilisée seulement par `e2e/temoin-ecriture-ouvert.spec.ts` (adresses transmises par `E2E_WRITE_OPEN_URL` et `E2E_WRITE_OPEN_FAKE_URL`, posées par la configuration ; fichier ignoré sans cette instance). Tout nouvel écran ou toute modification d'interface doit s'accompagner d'un test dans `e2e/`.
+| Sujet | Document |
+|---|---|
+| Fonctionnement détaillé, sécurité, variables, déploiement | [Guide technique et d'exploitation](docs/guide-technique.md) |
+| Moteur, métriques et économie | [Épic 5](docs/epic-5-metrics-economics.md) · [Épic 6](docs/epic-6-decision-engine.md) · [Dictionnaire des montants](docs/dictionnaire-montants.md) |
+| Agents et routeur LLM | [Épic 7](docs/epic-7-agents-ia.md) · [Routeur LLM](docs/routeur-llm.md) |
+| Interface de décision | [Épic 8](docs/epic-8-interface-decision.md) |
+| Intégrations | [Ingestion SuperHote](docs/epic-3-ingestion-superhote.md) · [Instantanés PriceLabs](docs/epic-4-pricelabs-snapshots.md) · [Exécution PriceLabs](docs/epic-9-execution-pricelabs.md) · [Capacités réelles](docs/capacites-integrations.md) |
+| Promotions | [Promotion Manager](docs/epic-10-promotion-manager.md) · [Règles de cumul](docs/regles-de-cumul.md) |
+| Mesure et reporting | [Épic 11](docs/epic-11-experiments-reporting.md) |
+| Exploitation | [Runbooks d'incident](docs/runbooks/README.md) · [Sauvegardes](docs/sauvegardes.md) · [Observabilité](docs/observabilite.md) · [Test de charge](docs/test-de-charge.md) |
+| RGPD | [Dossier RGPD](docs/rgpd/) |
+| Design | [Design System NuitSignal](design-system/DESIGN.md) |
 
-Le workflow `.github/workflows/preview-smoke.yml` rejoue, sur la Preview Coolify de chaque PR, les seuls tests étiquetés `@smoke` (connexion, pages principales, mode poche, dossier, application installable), sur bureau et mobile 390 px : la suite complète tourne déjà dans la CI. Pour ajouter un parcours essentiel à ce test de fumée : `test("…", { tag: "@smoke" }, async (…) => …)`. En local : `npx playwright test --grep @smoke`.
+## Statut
 
-Largeurs ciblées (`e2e/couverture.ts`) : tous les fichiers de tests tournent sur bureau et en 390 px ; la largeur 360 px (petit téléphone) est réservée aux fichiers de mise en page. Ceux qui n'en vérifient rien sont listés dans `SANS_360`. Un nouveau fichier tourne par défaut aux trois largeurs.
+Les **64 user stories du Blueprint produit et technique V1** sont implémentées. L'application est éprouvée en conditions réelles sur des logements pilotes branchés sur PriceLabs et SuperHote, avant une ouverture plus large.
 
-## Landing (site vitrine)
+## Licence
 
-Le site vitrine `nuitsignal.rosyops.io` vit dans `landing/` : site statique avec sa propre image nginx, déployé comme une application Coolify distincte (*Base Directory* `/landing`, *Watch Paths* `landing/**`). Voir `landing/README.md`. Tests : `npm run e2e:landing` (job CI « Landing » : image Docker construite puis testée dans Chrome).
-
-## Déploiement sur Coolify
-
-1. **Projet → New Resource → Public/Private Repository**, choisir ce dépôt, branche `main`.
-2. **Build Pack : Docker Compose**, fichier `docker-compose.yml` à la racine.
-3. Coolify génère le mot de passe PostgreSQL (`SERVICE_PASSWORD_POSTGRES`) et l'URL du service `app`. Dans **Domains** du service `app`, saisir votre domaine (par exemple `https://rm.rosyops.io`) — le port interne est 3000.
-4. `APP_SECRET` est générée par Coolify (`SERVICE_PASSWORD_64_APPSECRET`) : ne la modifiez pas ensuite, elle chiffre les clés API enregistrées (PriceLabs, SuperHote et les clés de modèles des propriétaires). **Supprimez `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` et `OPENAI_MODEL` s'ils existent** : le serveur n'utilise plus aucune clé de modèle, chaque propriétaire saisit les siennes dans Intégrations (sans clé Anthropic, ses agents passent en mode déterministe). Facultatif, dans **Environment Variables** : `ANTHROPIC_MODEL` (modèle Anthropic de démarrage, utilisé avec la clé du propriétaire tant qu'aucun modèle n'est qualifié) ; `SESSION_IDLE_MINUTES` (minutes d'inactivité avant déconnexion automatique, 15 par défaut, minimum 2 ; redéployer après modification) et `REMEMBER_ME_DAYS` (jours pendant lesquels un appareil « Rester connecté » reste reconnu, 30 par défaut, de 1 à 90 ; 0 désactive la fonction ; voir « Rester connecté »). `MFA_ISSUER_NAME` (nom affiché dans l'application d'authentification, « NuitSignal » par défaut, jamais vide ; voir « Double authentification »). `MFA_REQUIRED_ROLES` (rôles dont la double authentification est obligatoire, `none` par défaut, jamais vide) et `INVITATION_VALID_DAYS` (validité d'une invitation de membre, 7 jours par défaut, de 1 à 30) : voir « Membres de l'espace ». `WEBAUTHN_RP_ID` (domaine des passkeys, `nuitsignal.rosyops.io` en production), `WEBAUTHN_ORIGINS` (origines autorisées, défaut : l'adresse publique) et `WEBAUTHN_RP_NAME` (« NuitSignal » par défaut) : jamais vides, voir « Passkeys ». `OIDC_GOOGLE_ENABLED` (`false` par défaut), `OIDC_GOOGLE_CLIENT_ID`, `OIDC_GOOGLE_CLIENT_SECRET` (`non-configure` par défaut = absent) et `OIDC_GOOGLE_ISSUER` (Google par défaut) : voir « Connexion avec Google » ; à déclarer chez Google, pour la production et le staging seulement, l'URI de redirection `<APP_URL>/api/auth/google/callback`. Pour le **mot de passe oublié** : `RESEND_API_KEY`, `EMAIL_FROM` (domaine vérifié dans Resend) et, facultatifs, `EMAIL_REPLY_TO` et `PASSWORD_RESET_MINUTES` (30 par défaut). `SIGNUP_EMAIL_CONFIRMATION` (`true` par défaut ; `false` en preview pour s'inscrire sans e-mail de confirmation). `ACTIVATION_SHADOW_MIN_DAYS` (durée minimale d'observation avant activation d'un logement, 14 par défaut, de 0 à 90 ; une valeur invalide revient à 14 ; 0 supprime le délai, voir « Checklist de qualité et activation » ; redéployer après modification). `TENANT_RLS` (`off` par défaut ; `on` pour exiger l'isolation par la base, voir « Isolation entre propriétaires »). `LOG_PII_MASKING` (`on` par défaut ; masque les données personnelles dans les journaux du serveur, voir « Données personnelles »). `RETENTION_MODE` (`report` par défaut ; `active` pseudonymise les voyageurs 3 ans après le départ ; la purge des comptes dont la suppression est échue ne dépend pas de cette variable, voir « Conservation, export et suppression »). `LOG_LEVEL` (`info` par défaut ; `debug`, `info`, `warn` ou `error` ; journaux JSON, voir « Observabilité »). `CHAT_MAX_PER_USER_HOUR` (questions au chat des agents par heure et par personne, 60 par défaut, de 1 à 10000 ; l'espace entier est limité à 5 fois cette valeur). `SESSION_ABSOLUTE_HOURS` (durée de vie maximale d'une session, 24 par défaut, de 1 à 720 ; un appareil « Rester connecté » rouvre ensuite une session neuve sans mot de passe, mais celle-ci ne peut ni exécuter ni annuler une action, publier une stratégie, activer un logement ni lancer l'écriture témoin). `STARTUP_CHECKS` (`enforce` par défaut : en production, refus de démarrer avec un `APP_SECRET` absent, de moins de 16 caractères ou égal à la valeur publique du dépôt ; `warn` avertit seulement. **Avant de déployer ce contrôle**, vérifiez dans Coolify que `SERVICE_PASSWORD_64_APPSECRET` est bien généré : remplacer un `APP_SECRET` existant rend illisibles les clés API enregistrées et invalide les codes de secours de double authentification). `TRUSTED_PROXY_HOPS` (nombre de proxys de confiance devant l'application, 1 par défaut = Traefik seul, 2 avec un CDN devant ; de 1 à 5 ; sert à lire l'adresse IP du visiteur pour limiter les tentatives de connexion). `LLM_ADMIN_EMAILS` désigne aussi l'exploitant qui voit « Santé de la plateforme » et reçoit les alertes d'exploitation par Resend. `EXECUTION_WATCH_MINUTES` (cadence de la surveillance des alertes d'exécution, 5 par défaut, de 1 à 7 ; une valeur invalide revient à 5 ; redéployer après modification, voir « Alertes d'exécution (US-094) »). `PRICELABS_WRITE_ENABLED` (`false` par défaut ; `true` autorise l'écriture des prix chez PriceLabs sur les logements réels, voir « Exécution PriceLabs »). Pour le compte de démo du preview : voir « Compte de démo (test/preview) ». Voir les sections « Mot de passe oublié » et « Inscription neutre ».
-5. **Deploy**. Contrôle : `https://<domaine>/api/health` répond `{"status":"ok",…}` (avec `summary.level` ; le détail est dans Paramètres › Santé de la plateforme, voir « Observabilité »). Le HEALTHCHECK Docker et la CI Preview s'appuient sur cette route ; `/api/health/live` (`{"status":"alive"}`) sert à une sonde extérieure.
-6. Ouvrir le domaine, créer votre compte : les deux logements de démonstration s'installent et la première revue s'exécute.
-
-Les données vivent dans le volume `nuitsignal-db`. **Sauvegardes chiffrées et restauration testée (US-121)** : voir la section ci-dessous et `docs/sauvegardes.md` (planification, copie hors du VPS, procédure de restauration chronométrable).
-
-## Sauvegardes et restauration (US-121)
-
-Objectifs du Blueprint §16.5 : **RPO 24 h** (une sauvegarde chiffrée par jour), **RTO 8 h** (restauration documentée pas à pas et testée). Scripts dans `scripts/backup/` (shell POSIX) : `backup.sh` (pg_dump compressé, chiffré par gpg (AES-256, intégrité authentifiée ; gpg est installé à la volée par apk dans l'image alpine, ou via une image dérivée), somme SHA-256, manifeste, rotation), `restore.sh` (déchiffre, vérifie, restaure dans une base cible, puis contrôle migrations, comptages, déclencheurs d'ajout seul du journal d'audit, politiques RLS et requêtes métier), `verify-latest.sh` (test mensuel).
-
-- Variables (décrites dans `docker-compose.yml` et `.env.example`) : `BACKUP_ENCRYPTION_KEY` (**obligatoire**, générée par Coolify ; sans elle la sauvegarde est refusée, jamais de copie en clair ; à copier hors du VPS, la perdre rend les sauvegardes illisibles), `BACKUP_DIR` (`/backups`), `BACKUP_KEEP_DAILY` (7), `BACKUP_KEEP_MONTHLY` (12), `BACKUP_MAX_AGE_HOURS` (26). Conserver aussi `APP_SECRET` hors du VPS : il chiffre les clés API enregistrées.
-- Coolify : onglet **Scheduled Tasks** du service, conteneur `db`, commande `sh /backup/backup.sh` à `0 3 * * *`, et `sh /backup/verify-latest.sh` le 1er de chaque mois (`0 5 1 * *`). Copie hors du VPS (par exemple rclone vers un stockage S3) : voir `docs/sauvegardes.md`.
-- Restaurer : `sh /backup/restore.sh --target-db <base neuve> /backups/nuitsignal-AAAAMMJJTHHMMSSZ.dump.enc` ; refuse d'écraser une base non vide sans `--force`, et la base en service même avec `--force` (sauf `--i-know-this-is-production`). Régler le délai (Timeout) de la tâche planifiée Coolify bien au-delà de la durée d'une sauvegarde (voir `docs/sauvegardes.md`).
-- CI : le job « Sauvegarde et restauration » rejoue toute la chaîne sur PostgreSQL 16 (sauvegarde, base vierge, restauration, comptages et empreintes identiques, déclencheurs et RLS présents, cas d'échec). Il n'est pas dans les checks requis de `main` : à ajouter dans la protection de branche si souhaité. En local : `BACKUP_TEST_SOURCE_DB=<base migrée et alimentée par scripts/backup/seed-test-data.ts> sh scripts/backup/test-chaine.sh`.
-
-## Exécution PriceLabs (épic 9)
-
-Une action approuvée sur un logement réel peut modifier PriceLabs (prix minimum, prix de base, prix datés à prix fixe), avec relecture de confirmation, journal d'idempotence (`external_writes`) et reçu ; le détail, les limites et la procédure de première écriture sont dans `docs/epic-9-execution-pricelabs.md`. **Fermée par défaut** : la variable `PRICELABS_WRITE_ENABLED` (`true` pour ouvrir, tout autre état = fermée) est la seule porte d'entrée ; ne la créez pas, ou mettez `false`, tant que la procédure n'est pas validée sur le staging. La démonstration reste simulée. Migration `0025_us_090_external_writes` idempotente. **Écriture témoin** : avant d'ouvrir le verrou pour de vrai, la fiche du logement (onglet « PriceLabs ») propose une écriture témoin, sans effet commercial (un prix daté égal au prix envoyé à SuperHote (`user_price`) sur une date libre de J+45 à J+89, relu puis retiré), avec fenêtre de confirmation, mêmes garde-fous que les vraies écritures, preuve étape par étape (horodatage, reçu, empreintes) conservée et tracée à l'audit ; la page Intégrations affiche « Écriture vérifiée sur ce compte le … ». Procédure pas à pas pour la propriétaire (poser `PRICELABS_WRITE_ENABLED=true` sur le staging, lancer le témoin sur Châtillon, lire la preuve, laisser ouvert ou refermer) : `docs/epic-9-execution-pricelabs.md`, section « Écriture témoin et validation sur un vrai compte ». Migration `0049_ecriture_temoin` idempotente (table `write_witnesses`, `external_writes.witness_id`).
-
-**Alertes d'exécution (US-094)** : l'écran `/alertes` (pastille dans le menu) liste les échecs d'écriture, écritures non confirmées, retours arrière en échec, préconditions refusées, écarts chez PriceLabs (relecture des écritures déjà faites toutes les 6 h au plus) et actions bloquées en exécution (plus de 8 min). Une alerte naît au moment de l'échec ; elle se résout d'elle-même quand la situation redevient conforme. Si `RESEND_API_KEY` et `EMAIL_FROM` sont renseignées, un e-mail part au propriétaire, à l'administrateur et au revenue manager ; sinon l'alerte reste visible dans l'application (écran `/alertes` et pastille), sans aucune tentative d'envoi. Un envoi refusé par Resend est relancé à chaque passage de la surveillance, 5 envois au plus par alerte et seulement pour les alertes créées ou tentées depuis moins d'une heure (pas de salve d'anciennes alertes au déploiement ou à la configuration de Resend). La surveillance a sa propre tâche (détection rapide, séparée de la dérive et des relances d'e-mail, qui ont leurs verrous et un budget de 90 s), toutes les `EXECUTION_WATCH_MINUTES` minutes (facultative, 5 par défaut, de 1 à 7 ; redéployer après modification) : au pire 13 minutes entre une action bloquée et son e-mail avec la valeur par défaut, 15 au maximum (tableau dans `docs/epic-9-execution-pricelabs.md`). Les migrations `0027` et `0044` sont idempotentes et s'appliquent au démarrage.
-
-
-## Checklist de qualité et activation (US-024)
-
-Un logement passe d'**Observation** à **Actif** seulement si la checklist de qualité (`/logements/[id]/qualite`, `GET /api/v1/properties/{id}/quality`) n'a plus aucun point bloquant. Le lancement en Observation (parcours de création) est inchangé.
-
-- **Bloquants** : identité du logement, annonce PriceLabs rattachée, grille de prix lue, modèle économique complet, mapping des identifiants confirmé (US-021), prix de base/minimum/maximum cohérents (une valeur inconnue ne valide jamais le point).
-- **Conditions du blueprint (§6.1)** : observation d'**au moins 14 jours** (réglable, voir ci-dessous) depuis le lancement ; **planchers validés** par une personne (grille canal × séjours de 2, 7 et 28 nuits, page `/logements/[id]/validations`, `GET/POST /api/v1/properties/{id}/validations…`), la validation devient « périmée » si les coûts changent (empreinte de la grille)  ; sur un logement déjà actif, les planchers périmés se revalident depuis la même page (`POST …/validations/floors` accepté en observation et en activité, refusé en démonstration et en création), et l'événement d'audit `property.floors_validated` porte `propertyStatus` ; **échantillon de réservations rapproché, exigé des seuls logements pilotes** (marqueur `properties.reconciliation_required`, posé par l'exploitant de la plateforme ; pour un logement pilote le point est bloquant, pour les autres c'est un simple conseil « Non vérifié sur relevés : contrôles automatiques de cohérence uniquement », avec la liste des alertes de cohérence actives et le lien « Vérifier sur mes relevés » vers l'import, inchangé ; un logement déjà actif ne change pas d'état) (calculé à partir des relevés Airbnb / Booking.com importés sur la page Validations : au moins 10 réservations comparées, toutes à ±1 %, aucune ligne non comparable, et chaque plateforme Airbnb ou Booking.com ayant des séjours terminés comparée ; détail dans `docs/epic-5-metrics-economics.md`, US-054). Les validations sont en ajout seul (table `activation_validations`, migration `0018`, idempotente, RLS) et tracées (`property.floors_validated`, `property.statement_imported`, `property.statement_removed`, `property.guest_refund_confirmed`, `property.guest_refund_removed`, `property.booking_tax_confirmed`, `property.statement_amounts_confirmed`, `property.statement_confirmation_removed`).
-- **Montants que SuperHote ne transmet pas** : sur un relevé Booking.com, une taxe de séjour absente (retirée du relevé pour la comparaison seulement), une réservation reçue à 0 € (montants repris du relevé) ou un séjour qu'il ne transmet pas du tout (ajouté d'après le relevé, puis effacé dès que SuperHote le transmet) se confirment sur la page Validations, après vérification. Quand l'ajout est impossible, la ligne nomme la réservation en cause ; si c'est une seule fiche « Direct » aux dates exactes que la personne déclare être le même séjour, il se fait à sa place et la fiche sort des calculs (réversible). Les montants repris ou ajoutés comptent dans le revenu mais restent hors échantillon. Les confirmations résistent aux relectures, cèdent à la source dès qu'elle transmet ses montants et tombent avec leur relevé ou quand leur ligne change. Détail : [docs/epic-5-metrics-economics.md](docs/epic-5-metrics-economics.md).
-- **À surveiller** (n'empêchent pas) : SuperHote rattaché, valeurs économiques provisoires.
-- **Activation** : `POST /api/v1/properties/{id}/activate` ou bouton de la page. Le contrôle est refait dans la transaction, sur la ligne verrouillée ; refus (400) avec la liste des points à corriger ; événement d'audit `property.activated` avec le détail de la checklist. Un logement de démonstration ou en création ne s'active pas.
-- Une variable d'environnement facultative : la durée minimale d'observation se règle avec `ACTIVATION_SHADOW_MIN_DAYS` (14 par défaut, de 0 à 90, valeur invalide = 14 ; **0 supprime le délai** : un logement peut alors être activé dès son lancement, floors validés et rapprochement restant exigés ; à réserver aux tests/préproduction). La valeur appliquée est inscrite dans le journal à l'activation.
+Distribué sous licence [Apache 2.0](LICENSE).
