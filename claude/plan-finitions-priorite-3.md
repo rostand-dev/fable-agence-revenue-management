@@ -24,3 +24,7 @@ Plan avant code, migrations idempotentes (aucune ici), variable d'environnement 
 ## Lot 2 : épinglage (fait)
 - Actions : `actions/<nom>@<SHA du commit> # <étiquette>` (SHA lus par `git ls-remote` sur les étiquettes v6, v7, v8). Images : `image:tag@sha256:<digest de l'index multi-architecture>`, lus au registre.
 - Dependabot : ajout de `docker-compose` et du dossier `/landing`. Limite connue : les images déclarées dans les workflows (`postgres` des jobs CI) ne sont pas suivies par Dependabot ; elles restent à relever à la main avec celles du compose.
+
+## Lot 3 : TypeScript 7 (fait)
+- `typescript` passe en 7.x (compilateur natif) : `tsc --noEmit` et `next build` passent sans autre changement.
+- TypeScript 7 n'expose plus l'API JavaScript du compilateur (`createSourceFile`...). Un seul test la lit (`no-external-write.test.ts`, analyse des imports) : il utilise désormais `ts-compiler-api`, alias npm de `typescript@5`, réservé à ce test. À retirer le jour où l'API JS de TypeScript 7 sera disponible.
