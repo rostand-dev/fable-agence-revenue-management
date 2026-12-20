@@ -4,6 +4,8 @@ services:
   app:
     build: .
     restart: unless-stopped
+    # Plafond de mémoire du conteneur de l'application (2g par défaut ; ex. 1536m, 4g). Sans plafond, une fuite mémoire épuise le VPS et emporte aussi la base ; avec, seul ce conteneur redémarre. Facultatif.
+    mem_limit: ${APP_MEMORY_LIMIT:-2g}
     environment:
       # Coolify génère le domaine public de l'application et le transmet ici (port 3000).
       - SERVICE_URL_APP_3000

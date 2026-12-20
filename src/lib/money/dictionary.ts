@@ -7,7 +7,7 @@
  *
  * Règles d'écriture :
  * - on ne suppose rien : ce qui n'est établi ni par le code, ni par la documentation des API, ni par une lecture des données réelles
- *   est marqué `UNKNOWN` et accompagné de `toVerify` (comment le lever). Une inconnue critique devra produire `NEEDS_HUMAN` (US-003, pas encore implémenté : l'auditeur ne consulte pas ce dictionnaire) ;
+ *   est marqué `UNKNOWN` et accompagné de `toVerify` (comment le lever). Une inconnue critique devra produire `NEEDS_HUMAN` (pas encore fait : l'auditeur ne consulte pas ce dictionnaire ; les règles de cumul inconnues, elles, produisent déjà `NEEDS_HUMAN`, US-003) ;
  * - SuperHote fait foi pour les réservations et leurs montants ; PriceLabs pour les prix, le marché et les réglages.
  *
  * Lecture des colonnes d'inclusion (`taxes`, `fees`) : `INCLUDED` = le poste est DANS le montant ; `EXCLUDED` = il n'y est PAS
