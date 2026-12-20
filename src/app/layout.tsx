@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { headers } from "next/headers";
 import { ServiceWorkerRegister } from "@/components/ServiceWorkerRegister";
 import { SplashScreen } from "@/components/SplashScreen";
 import { Toaster } from "@/components/Toaster";
@@ -22,14 +23,16 @@ export const metadata: Metadata = {
 // viewportFit « cover » : sans lui, iOS annonce des zones de sécurité nulles (voir la fin de app.css)
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: APP_COLOR, viewportFit: "cover" };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  // nonce de la requête (posé par src/proxy.ts) : sans lui, la CSP refuse le script de l'écran de démarrage
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
     // suppressHydrationWarning : SPLASH_BOOT_SCRIPT pose un attribut et une variable CSS sur <html> avant l'hydratation
     <html lang="fr" suppressHydrationWarning>
       {/* « use-credentials » : le navigateur envoie le mot de passe d'une Preview protégée en demandant le manifeste */}
       <head>
         <link rel="manifest" href={MANIFEST_PATH} crossOrigin="use-credentials" />
-        <script dangerouslySetInnerHTML={{ __html: SPLASH_BOOT_SCRIPT }} />
+        <script nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: SPLASH_BOOT_SCRIPT }} />
       </head>
       {/* les notifications sont ici : elles survivent au passage d'un groupe d'écrans à l'autre */}
       <body><SplashScreen />{children}<Toaster /><ServiceWorkerRegister /></body>

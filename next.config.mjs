@@ -17,8 +17,7 @@ const nextConfig = {
       { key: "X-Frame-Options", value: "DENY" },
       { key: "X-Content-Type-Options", value: "nosniff" },
     ];
-    // en-têtes de toutes les pages et routes (audit SEC-002). La CSP appliquée ici ne porte que sur le cadrage, la base et les objets : les scripts en ligne de Next
-    // (hydratation, amorçage de l'écran d'accueil) demanderaient un nonce par requête avant de pouvoir restreindre script-src sans tout casser.
+    // en-têtes de toutes les pages et routes (audit SEC-002). La CSP appliquée ici (cadrage, base, objets) est le socle ; la CSP à nonce, qui restreint aussi script-src, est posée par src/proxy.ts (src/lib/csp.ts, variable CSP_MODE).
     // HSTS sans includeSubDomains : le domaine de l'application partage son parent avec d'autres sites ; un navigateur ignore HSTS reçu en HTTP (développement).
     const globalHeaders = [
       { key: "X-Frame-Options", value: "DENY" },
