@@ -25,6 +25,8 @@ services:
       - CHAT_MAX_PER_USER_HOUR=${CHAT_MAX_PER_USER_HOUR:-60}
       # Facultatif : nombre de proxys de confiance devant l'application (1 = Traefik seul ; 2 = CDN puis Traefik ; de 1 à 5, sinon 1) : sert à lire l'adresse IP du visiteur dans X-Forwarded-For. Voir .env.example.
       - TRUSTED_PROXY_HOPS=${TRUSTED_PROXY_HOPS:-1}
+      # Facultatif : politique de sécurité du contenu (CSP) à nonce, posée par le proxy de l'application (SEC-002). enforce (défaut) : appliquée, un script injecté dans une page est refusé ; report-only : le navigateur signale les violations dans sa console sans rien bloquer (diagnostic) ; off : coupée. Vide ou inconnue : enforce. Voir .env.example.
+      - CSP_MODE=${CSP_MODE:-enforce}
       # Facultatif : niveau minimal des journaux JSON du serveur (US-120) : debug, info, warn ou error (défaut info ; valeur vide ou inconnue = info). Voir docs/observabilite.md.
       - LOG_LEVEL=${LOG_LEVEL:-info}
       # Adresse publique des webhooks SuperHote (https) ; vide = APP_URL. Voir .env.example.

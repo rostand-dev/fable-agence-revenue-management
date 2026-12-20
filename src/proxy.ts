@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { previewAuthDecision } from "@/lib/preview-auth";
 import { blockedInReadonly, DEMO_READONLY_MESSAGE, demoReadonly } from "@/lib/demo-mode";
 import { PATH_HEADER } from "@/lib/nav";
+import { buildCsp, cspHeaderName, cspMode, newNonce } from "@/lib/csp";
 import { CLIENT_REQUEST_ID_HEADER, clientRequestIdOf, newRequestId, REQUEST_ID_HEADER } from "@/lib/observability/request-id";
 
 /** Proxy Next.js 16 (ancien middleware, exécuté par Node.js). Preview : mot de passe exigé si configuré. Instance de démo : refuse toute requête qui modifie (actions serveur, API). Sans DEMO_READONLY, rien n'est refusé.
@@ -35,7 +36,19 @@ function decide(req: NextRequest, requestId: string, clientId: string | undefine
   headers.set(REQUEST_ID_HEADER, requestId);
   // jamais la valeur brute du navigateur : seulement celle validée ci-dessus (ou rien)
   if (clientId) headers.set(CLIENT_REQUEST_ID_HEADER, clientId); else headers.delete(CLIENT_REQUEST_ID_HEADER);
+  // CSP à nonce (SEC-002, src/lib/csp.ts) : le nonce passe aux pages par la requête (Next.js le lit dans l'en-tête CSP pour marquer ses scripts ; le layout lit « x-nonce »)
+  // et la politique est renvoyée au navigateur. Toujours réécrits ici : une valeur envoyée par le navigateur est ignorée.
+  headers.delete("x-nonce");
+  headers.delete("content-security-policy");
+  headers.delete("content-security-policy-report-only");
+  const cspName = cspHeaderName(cspMode());
+  const csp = cspName ? buildCsp(newNonce()) : null;
+  if (cspName && csp) {
+    headers.set(cspName, csp);
+    headers.set("x-nonce", /'nonce-([^']+)'/.exec(csp)![1]);
+  }
   const res = NextResponse.next({ request: { headers } });
+  if (cspName && csp) res.headers.set(cspName, csp);
   res.headers.set("Accept-CH", "Sec-CH-UA-Mobile");
   return res;
 }

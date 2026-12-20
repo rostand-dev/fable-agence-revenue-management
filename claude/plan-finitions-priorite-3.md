@@ -28,3 +28,9 @@ Plan avant code, migrations idempotentes (aucune ici), variable d'environnement 
 ## Lot 3 : TypeScript 7 (fait)
 - `typescript` passe en 7.x (compilateur natif) : `tsc --noEmit` et `next build` passent sans autre changement.
 - TypeScript 7 n'expose plus l'API JavaScript du compilateur (`createSourceFile`...). Un seul test la lit (`no-external-write.test.ts`, analyse des imports) : il utilise désormais `ts-compiler-api`, alias npm de `typescript@5`, réservé à ce test. À retirer le jour où l'API JS de TypeScript 7 sera disponible.
+
+## Lot 4 : CSP à nonce (fait)
+- `src/lib/csp.ts` : politique (`script-src 'self' 'nonce-…' 'strict-dynamic'`, `connect-src 'self'`, cadrage, base et objets fermés) ; `style-src` garde `unsafe-inline` (attributs `style` partout dans l'interface). Pas de `form-action` : la redirection vers Google part d'un lien, mais restreindre les formulaires risquerait de bloquer des redirections sans gain réel.
+- `src/proxy.ts` : nonce par requête, posé dans l'en-tête de la requête (Next.js y lit le nonce de ses scripts) et dans la réponse ; `layout.tsx` le lit (`x-nonce`) pour le script de démarrage.
+- `CSP_MODE` : `enforce` (défaut), `report-only`, `off`, comme interrupteur d'urgence en exploitation.
+- Tests : `src/lib/csp.test.ts` (unitaire), `e2e/csp.spec.ts` (aucune violation sur 6 pages connectées et 3 publiques, nonce renouvelé, faux nonce du navigateur ignoré, code injecté refusé ; bureau, 390 et 360 px).
