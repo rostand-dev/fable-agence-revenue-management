@@ -174,8 +174,8 @@ describe("variables de sauvegarde documentées", () => {
   const vars = ["BACKUP_ENCRYPTION_KEY", "BACKUP_DIR", "BACKUP_KEEP_DAILY", "BACKUP_KEEP_MONTHLY", "BACKUP_MAX_AGE_HOURS"];
   const read = (f: string) => fs.readFileSync(path.join(root, f), "utf8");
   for (const v of vars) {
-    it(`${v} est décrite dans .env.example, docker-compose.yml, README.md et docs/sauvegardes.md`, () => {
-      for (const f of [".env.example", "docker-compose.yml", "README.md", "docs/sauvegardes.md"]) expect(read(f), f).toContain(v);
+    it(`${v} est décrite dans .env.example, docker-compose.yml, docs/guide-technique.md et docs/sauvegardes.md`, () => {
+      for (const f of [".env.example", "docker-compose.yml", "docs/guide-technique.md", "docs/sauvegardes.md"]) expect(read(f), f).toContain(v);
     });
   }
   it("docker-compose.yml ne fixe aucune clé en clair et laisse un défaut pour chaque variable", () => {
