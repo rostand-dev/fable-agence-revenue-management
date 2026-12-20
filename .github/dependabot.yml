@@ -1,4 +1,4 @@
-# Mises à jour automatiques proposées en PR (audit sécurité SEC-014) : les actions GitHub, les paquets npm et les images Docker (étiquettes mobiles aujourd'hui).
+# Mises à jour automatiques proposées en PR (audit sécurité SEC-014) : les actions GitHub, les paquets npm et les images Docker. Actions et images sont épinglées par SHA ou digest (étiquette gardée en commentaire ou devant le digest) : Dependabot propose le nouveau SHA ou digest.
 # Chaque PR passe la CI complète avant d'être fusionnée par une personne.
 version: 2
 updates:
@@ -11,4 +11,11 @@ updates:
     open-pull-requests-limit: 5
   - package-ecosystem: docker
     directory: "/"
+    schedule: { interval: weekly }
+  # images de docker-compose.yml (base PostgreSQL) et de la landing, épinglées par digest
+  - package-ecosystem: docker-compose
+    directory: "/"
+    schedule: { interval: weekly }
+  - package-ecosystem: docker
+    directory: "/landing"
     schedule: { interval: weekly }

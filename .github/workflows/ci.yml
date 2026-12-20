@@ -62,11 +62,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           # Le jeton Git n'a pas besoin de rester dans .git/config : aucun job ne pousse quoi que ce soit.
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: npm
@@ -87,7 +87,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -104,11 +104,11 @@ jobs:
       # Base jetable du service ci-dessus, vidée puis migrée à chaque lancement des tests.
       TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/nuitsignal_test
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           # Le jeton Git n'a pas besoin de rester dans .git/config : aucun job ne pousse quoi que ce soit.
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: npm
@@ -130,7 +130,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -154,10 +154,10 @@ jobs:
       # Clé de chiffrement des clés API : valeur factice, propre à la CI (aucune donnée réelle n'est stockée).
       APP_SECRET: ci-sauvegarde-secret-0123456789abcdef
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: npm
@@ -188,17 +188,17 @@ jobs:
     runs-on: ubuntu-24.04 # Même système que les morceaux E2E, qui réutilisent cette compilation.
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           # Le jeton Git n'a pas besoin de rester dans .git/config : aucun job ne pousse quoi que ce soit.
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: npm
       - run: npm ci
       # Cache de compilation de Next.js : une compilation ne refait que ce qui a changé depuis la précédente.
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: .next/cache
           key: nextjs-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('src/**', 'public/**', 'next.config.mjs', 'tsconfig.json') }}
@@ -206,7 +206,7 @@ jobs:
       - run: npm run build
       # Compilation transmise aux tests de bout en bout, qui ne recompilent plus (archive : garde les fichiers cachés et les liens).
       - run: tar -cf next-build.tar --exclude=.next/cache .next
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: next-build
           path: next-build.tar
@@ -228,7 +228,7 @@ jobs:
         morceau: [1, 2, 3, 4]
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -303,10 +303,10 @@ jobs:
       # Navigateurs lancés en parallèle dans chaque morceau (runner GitHub : 4 cœurs, partagés avec l'application et PostgreSQL).
       PLAYWRIGHT_WORKERS: "3"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: npm
@@ -315,7 +315,7 @@ jobs:
       - id: pw
         run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
       - id: navigateurs
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
@@ -329,13 +329,13 @@ jobs:
         run: |
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           npx playwright install-deps chromium
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: next-build
       - run: tar -xf next-build.tar && rm next-build.tar
       - run: npx playwright test --shard=${{ matrix.morceau }}/4 --reporter=list,blob
       # Rapport « blob » (captures et traces comprises), fusionné par le job suivant.
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: ${{ !cancelled() }}
         with:
           name: blob-report-${{ matrix.morceau }}
@@ -361,18 +361,18 @@ jobs:
           [ "$RESULTAT" = "success" ] || { echo "::error title=Tests E2E::Au moins un morceau a échoué, a été annulé ou n'a pas tourné ($RESULTAT)."; exit 1; }
       # Le rapport est fusionné même en cas d'échec, pour diagnostiquer.
       - if: ${{ always() }}
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - if: ${{ always() }}
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: npm
       - if: ${{ always() }}
         run: npm ci
       - if: ${{ always() }}
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: blob-report-*
           path: all-blob-reports
@@ -388,7 +388,7 @@ jobs:
         continue-on-error: true
         run: npx tsx scripts/ci-resume-e2e.ts playwright-report.json
       - if: ${{ always() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: playwright-report
           path: playwright-report/
@@ -405,10 +405,10 @@ jobs:
     runs-on: ubuntu-24.04 # Playwright : ubuntu-latest (26.04) n'a plus certaines polices requises par --with-deps ; à réexaminer avant la fin du support de 24.04.
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: npm
@@ -417,7 +417,7 @@ jobs:
       - id: pw
         run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
       - id: navigateurs
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
@@ -442,7 +442,7 @@ jobs:
           LANDING_EXPECTED_APP_URL: https://connect.nuitsignal.rosyops.io
       - if: ${{ failure() }}
         run: docker logs landing
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: ${{ !cancelled() }}
         with:
           name: playwright-report-landing

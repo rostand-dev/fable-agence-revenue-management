@@ -20,3 +20,7 @@ Demande de Rosy : traiter les finitions listées au bilan du 20/12, hors vérifi
 
 ## Règles du projet appliquées
 Plan avant code, migrations idempotentes (aucune ici), variable d'environnement décrite, relecture par un agent avant push, tests en navigateur bureau et mobile pour tout rendu, CI verte avant merge.
+
+## Lot 2 : épinglage (fait)
+- Actions : `actions/<nom>@<SHA du commit> # <étiquette>` (SHA lus par `git ls-remote` sur les étiquettes v6, v7, v8). Images : `image:tag@sha256:<digest de l'index multi-architecture>`, lus au registre.
+- Dependabot : ajout de `docker-compose` et du dossier `/landing`. Limite connue : les images déclarées dans les workflows (`postgres` des jobs CI) ne sont pas suivies par Dependabot ; elles restent à relever à la main avec celles du compose.
