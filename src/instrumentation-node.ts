@@ -51,19 +51,27 @@ export async function start() {
     scheduleMigrationRetry(1);
     return;
   }
-  await startBackground();
+  await startBackgroundOnce();
 }
 
-/** Délai avant la nouvelle tentative de migration : 5 s, 10 s, 20 s… plafonné à 5 min. */
-export const migrationRetryDelayMs = (attempt: number): number => Math.min(5_000 * 2 ** Math.max(0, attempt - 1), 300_000);
+/** Délai avant la nouvelle tentative de migration : 5 s, 10 s, 20 s… plafonné à 1 min (la reprise des tâches ne doit pas attendre longtemps une fois la base revenue). */
+export const migrationRetryDelayMs = (attempt: number): number => Math.min(5_000 * 2 ** Math.max(0, attempt - 1), 60_000);
 
 function scheduleMigrationRetry(attempt: number) {
   const t = setTimeout(async () => {
     try { await ensureMigrated(); } catch (e) { console.error(`[démarrage] migrations toujours en échec (tentative ${attempt})`, e); scheduleMigrationRetry(attempt + 1); return; }
     log.info("migrations appliquées après nouvelle tentative", { attempt });
-    await startBackground();
+    await startBackgroundOnce();
   }, migrationRetryDelayMs(attempt));
   t.unref?.();
+}
+
+let backgroundStarted = false;
+/** Une seule fois par processus, et jamais une erreur de démarrage non rattrapée. */
+async function startBackgroundOnce() {
+  if (backgroundStarted) return;
+  backgroundStarted = true;
+  try { await startBackground(); } catch (e) { console.error("[démarrage] planification interne en échec", e); }
 }
 
 /** Tout ce qui suit des migrations réussies : nettoyage des battements, compte de démo, puis planification interne. */
