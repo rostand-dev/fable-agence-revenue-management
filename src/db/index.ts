@@ -23,10 +23,12 @@ export const db: Db = new Proxy({} as Db, {
   },
 });
 
-/** Applique les migrations SQL versionnées (idempotent). Appelé au démarrage. */
+/** Applique les migrations SQL versionnées (idempotent). Appelé au démarrage. Un échec n'est pas gardé en mémoire : l'appel suivant retente (base revenue après un démarrage trop tôt). */
 export function ensureMigrated(): Promise<void> {
   if (!g.__nsMigrated) {
-    g.__nsMigrated = migrate(drizzle(pool()), { migrationsFolder: path.join(process.cwd(), "drizzle") });
+    const run = migrate(drizzle(pool()), { migrationsFolder: path.join(process.cwd(), "drizzle") });
+    g.__nsMigrated = run;
+    run.catch(() => { if (g.__nsMigrated === run) g.__nsMigrated = undefined; });
   }
   return g.__nsMigrated;
 }

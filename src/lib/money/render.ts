@@ -36,7 +36,7 @@ export function renderDictionaryMarkdown(fields: MoneyField[] = MONEY_DICTIONARY
   }
   const open = fields.filter(isToConfirm);
   out.push("## À confirmer", "");
-  out.push(`${open.length} montant${open.length > 1 ? "s" : ""} sur ${fields.length} ont au moins une inclusion non établie. Aucune valeur n'est supposée : tant qu'ils restent inconnus, toute décision qui en dépend devra demander une validation humaine (US-003, pas encore implémenté).`, "");
+  out.push(`${open.length} montant${open.length > 1 ? "s" : ""} sur ${fields.length} ont au moins une inclusion non établie. Aucune valeur n'est supposée : tant qu'ils restent inconnus, toute décision qui en dépend devra demander une validation humaine (pas encore fait : l'auditeur ne consulte pas encore ce dictionnaire ; les règles de cumul inconnues, US-003, produisent déjà cette validation).`, "");
   const byHow = new Map<string, MoneyField[]>();
   for (const m of open) byHow.set(m.toVerify ?? "", [...(byHow.get(m.toVerify ?? "") ?? []), m]);
   for (const [how, list] of byHow) out.push(`- ${how} — ${list.map((m) => "`" + m.id + "`").join(", ")}`);

@@ -201,7 +201,7 @@ const NODES=[
   sum:"Chaque PR passe la CI GitHub (typecheck, tests). Coolify construit l'image Docker et déploie une Preview protégée, testée par Playwright avant le merge.",
   layers:[{t:"CI GitHub",d:"Typecheck, tests unitaires et base",c:["ci.yml"]},{t:"Coolify et Traefik",d:"Image Docker, Preview par PR",c:["docker-compose"]},{t:"Test de fumée",d:"Playwright sur la Preview protégée",c:["preview-smoke.yml"]}],
   intra:[{a:0,b:1,l:"CI verte"},{a:1,b:2,l:"Preview à jour"}]},
- {id:"ui",icon:"screen",name:"Interface web",short:["Interface web"],k0:"Next.js 15 · React 19",kicker:"Next.js 15 · App Router · React 19",
+ {id:"ui",icon:"screen",name:"Interface web",short:["Interface web"],k0:"Next.js 16 · React 19",kicker:"Next.js 16 · App Router · React 19",
   sum:"Le cockpit : pages rendues côté serveur, composants React et actions serveur qui appellent directement les services métier, sans passer par l'API REST.",
   layers:[{t:"Garde-fous de session",d:"Inactivité, démo en lecture seule, accès à la Preview",c:["IdleGuard","DemoGuard","preview-auth"]},
    {t:"Pages",d:"Authentification, funnel de création d'un logement, cockpit",c:["(auth)","(funnel)","(app)","demo"]},
@@ -268,8 +268,8 @@ const NODES=[
    {t:"Drapeaux",d:"Coupe-circuit par propriétaire, logement, intégration",c:["flags/catalog"]},
    {t:"Secrets et vie privée",d:"Clés API chiffrées, données personnelles masquées",c:["secret.ts","pii.ts"]},
    {t:"Accès aux données",d:"Drizzle ORM, isolation par propriétaire (RLS)",c:["db/tenant.ts","drizzle"]}]},
- {id:"db",wide:1,icon:"db",name:"Données PostgreSQL",short:["Données PostgreSQL"],k0:"42 tables · 36 migrations",kicker:"42 tables · 36 migrations idempotentes",
-  sum:"Une base PostgreSQL unique, isolée par propriétaire. Les 36 migrations Drizzle sont rejouables sans erreur et s'appliquent au démarrage.",
+ {id:"db",wide:1,icon:"db",name:"Données PostgreSQL",short:["Données PostgreSQL"],k0:"58 tables · 54 migrations",kicker:"58 tables · 54 migrations idempotentes",
+  sum:"Une base PostgreSQL unique, isolée par propriétaire. Les 54 migrations Drizzle sont rejouables sans erreur et s'appliquent au démarrage.",
   layers:[{t:"Comptes",d:"Locataires, utilisateurs, sessions, propriétaires",c:["tenants","users","sessions","owners"]},
    {t:"Logements et sources",d:"Réservations, calendrier, marché, instantanés",c:["properties","reservations","calendar_days","market_days","source_snapshots"]},
    {t:"Décisions",d:"Opportunités, actions, transitions, revues",c:["opportunities","revenue_actions","action_transitions","review_runs"]},
@@ -640,7 +640,7 @@ function renderPanel(){
     <h3>Couches internes (${n.layers.length})</h3><ol class="layers">${lay}</ol>
     <h3>Échanges avec les autres composants</h3><ul class="xf">${out.map(f=>li(f,f.to,"vers")).join("")}${inn.map(f=>li(f,f.from,"depuis")).join("")}</ul>`;
   }
-  h+=`<p class="src">Source : dépôt fable-agence-revenue-management, état au 25 novembre 2026 (42 tables, 36 migrations, 13 playbooks, 8 agents).</p>`;
+  h+=`<p class="src">Source : dépôt fable-agence-revenue-management, état au 20 décembre 2026 (58 tables, 54 migrations, 13 playbooks, 8 agents).</p>`;
   pb.innerHTML=h;
   document.getElementById("grabT").textContent=sel?byId[sel].name:"Vue d'ensemble";
   document.getElementById("grabS").textContent=sel?`${byId[sel].layers.length} couches`:"Légende";

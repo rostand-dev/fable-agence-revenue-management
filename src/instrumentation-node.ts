@@ -45,7 +45,37 @@ export async function start() {
   const blocking = blockingProblems(problems);
   if (blocking.length) throw new Error(`Démarrage refusé : ${blocking.map((p) => p.message).join(" ")} (STARTUP_CHECKS=warn lève ce blocage temporairement.)`);
   if (!process.env.DATABASE_URL) return;
-  try { await ensureMigrated(); } catch (e) { console.error("[démarrage] migrations en échec", e); return; }
+  try { await ensureMigrated(); } catch (e) {
+    // base absente au démarrage : on retente (attente croissante, plafonnée) au lieu de laisser les tâches planifiées à l'arrêt jusqu'au prochain redémarrage
+    console.error("[démarrage] migrations en échec", e);
+    scheduleMigrationRetry(1);
+    return;
+  }
+  await startBackgroundOnce();
+}
+
+/** Délai avant la nouvelle tentative de migration : 5 s, 10 s, 20 s… plafonné à 1 min (la reprise des tâches ne doit pas attendre longtemps une fois la base revenue). */
+export const migrationRetryDelayMs = (attempt: number): number => Math.min(5_000 * 2 ** Math.max(0, attempt - 1), 60_000);
+
+function scheduleMigrationRetry(attempt: number) {
+  const t = setTimeout(async () => {
+    try { await ensureMigrated(); } catch (e) { console.error(`[démarrage] migrations toujours en échec (tentative ${attempt})`, e); scheduleMigrationRetry(attempt + 1); return; }
+    log.info("migrations appliquées après nouvelle tentative", { attempt });
+    await startBackgroundOnce();
+  }, migrationRetryDelayMs(attempt));
+  t.unref?.();
+}
+
+let backgroundStarted = false;
+/** Une seule fois par processus, et jamais une erreur de démarrage non rattrapée. */
+async function startBackgroundOnce() {
+  if (backgroundStarted) return;
+  backgroundStarted = true;
+  try { await startBackground(); } catch (e) { console.error("[démarrage] planification interne en échec", e); }
+}
+
+/** Tout ce qui suit des migrations réussies : nettoyage des battements, compte de démo, puis planification interne. */
+async function startBackground() {
   try { await closeInterruptedRuns(bootedAt); } catch (e) { console.error("[démarrage] battements non nettoyés", e); }
   // Preview uniquement (DEMO_ACCOUNT_ENABLED + domaine autorisé) ; un échec ne doit jamais empêcher le démarrage.
   try { await ensureDemoAccount(); } catch (e) { console.error("[compte démo] échec", e); }
