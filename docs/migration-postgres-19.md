@@ -2,7 +2,7 @@
 
 > **Gravité : G2 prévue, à planifier** (indisponibilité de l'application pendant la bascule : compter 20 à 30 minutes ; la répétition en CI sur un jeu de données réaliste prend quelques secondes, la durée réelle est à noter au staging). Rien ne presse : la 16 reste maintenue plusieurs années. À faire un moment calme, **staging d'abord**.
 > **Ne pas fusionner la PR de migration avant le jour J, ni avant les étapes 1 à 3** : le même `docker-compose.yml` sert au staging et à la production, et Coolify déploierait la 19 sur un volume vide dès la fusion. Pendant l'opération, désactiver le déploiement automatique de la production (ou ne déployer que la branche de la PR, à la main, sur la ressource visée).
-> Les scripts, leurs options et les contrôles de la restauration sont dans [`docs/sauvegardes.md`](../sauvegardes.md) : ce runbook ne les recopie pas.
+> Les scripts, leurs options et les contrôles de la restauration sont dans [`docs/sauvegardes.md`](sauvegardes.md) : ce runbook ne les recopie pas.
 
 ## Pourquoi ce n'est pas un simple changement d'image
 

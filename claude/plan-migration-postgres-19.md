@@ -12,7 +12,7 @@ Demande de Rosy (21/12) : préparer la migration vers PostgreSQL 19 (PR Dependab
 2. Volume `nuitsignal-backups` inchangé : les sauvegardes faites en 16 restent lisibles en 19.
 3. Image `postgres:19-alpine@sha256:…` (digest épinglé) dans le compose et dans les 4 jobs de la CI.
 4. **CI** : clients `pg_dump`, `pg_restore`, `psql` 19 (dépôt PGDG) pour le job de sauvegarde ; un **nouveau job « Migration PostgreSQL 16 → 19 »** rejoue exactement la procédure de production : seed sur un serveur 16, sauvegarde avec les clients 16, restauration avec les clients 19 dans un serveur 19, `--strict-counts`, comparaison table par table entre les deux serveurs, puis migrations de l'application rejouées sur la base 19.
-5. **Procédure** : `docs/runbooks/migration-postgres-19.md` (pas à pas pour Coolify, staging d'abord, contrôles, retour arrière) ; liens depuis `docs/sauvegardes.md`, le guide technique et le README (version).
+5. **Procédure** : `docs/migration-postgres-19.md` (pas à pas pour Coolify, staging d'abord, contrôles, retour arrière) ; liens depuis `docs/sauvegardes.md`, le guide technique et le README (version).
 
 ## Fichiers
 - `docker-compose.yml` (image, volume, commentaires), `.github/workflows/ci.yml`.

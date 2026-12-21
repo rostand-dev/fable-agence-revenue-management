@@ -41,7 +41,7 @@ NuitSignal est exploité par **une seule personne : la propriétaire de la plate
 | Le site ne répond pas, erreur 502/503, conteneur qui redémarre sans cesse, rafale d'erreurs 5xx | [application-indisponible.md](application-indisponible.md) | G1 |
 | `/api/health` répond 503, « base de données injoignable », disque plein | [base-de-donnees-indisponible.md](base-de-donnees-indisponible.md) | G1 |
 | Base perdue, corrompue ou à remettre à un état antérieur | [restauration-sauvegarde.md](restauration-sauvegarde.md) (renvoie à `docs/sauvegardes.md`) | G1 |
-| Changer la version majeure de PostgreSQL (16 vers 19), opération planifiée | [migration-postgres-19.md](migration-postgres-19.md) | G2 prévue |
+| Changer la version majeure de PostgreSQL (16 vers 19), opération planifiée | [migration-postgres-19.md](../migration-postgres-19.md) | G2 prévue |
 | SuperHote en panne, webhooks muets, réservations incohérentes, file d'ingestion qui grossit | [superhote-degrade.md](superhote-degrade.md) | G2 / G3 |
 | PriceLabs : lectures en échec, quota (429), clé révoquée, PriceLabs impossible à relire | [pricelabs-lecture-degradee.md](pricelabs-lecture-degradee.md) | G2 |
 | Écriture PriceLabs refusée, non confirmée, en dérive, retour arrière en échec, action bloquée | [pricelabs-ecriture-en-echec.md](pricelabs-ecriture-en-echec.md) | G1 / G2 |

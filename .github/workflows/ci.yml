@@ -185,7 +185,7 @@ jobs:
       - name: Sauvegarde, restauration, contrôles et cas d'échec
         run: sh scripts/backup/test-chaine.sh
 
-  # Répétition de la migration de PostgreSQL 16 vers 19 (docs/runbooks/migration-postgres-19.md) : deux serveurs jetables, une base alimentée sur le 16,
+  # Répétition de la migration de PostgreSQL 16 vers 19 (docs/migration-postgres-19.md) : deux serveurs jetables, une base alimentée sur le 16,
   # sauvegarde chiffrée avec les clients 16, restauration avec les clients 19 dans le serveur 19, comparaison table par table entre les deux serveurs,
   # première sauvegarde faite par le 19 (elle aussi restaurée). Le niveau de migrations de l'application est contrôlé par la restauration (--migrations-dir) ; leur idempotence est testée par « Tests base de données », désormais sur le 19. Aucun secret.
   # Image 16 volontairement figée (elle représente la base d'avant la migration, pas la base de production) : Dependabot ne la suit pas. À supprimer avec ce job

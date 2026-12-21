@@ -1,5 +1,5 @@
 #!/bin/sh
-# NuitSignal : répétition de la migration PostgreSQL 16 -> 19 par sauvegarde puis restauration (docs/runbooks/migration-postgres-19.md).
+# NuitSignal : répétition de la migration PostgreSQL 16 -> 19 par sauvegarde puis restauration (docs/migration-postgres-19.md).
 # Utilisé par la CI (job « Migration PostgreSQL 16 vers 19 ») et lançable en local. Rien n'est écrit sur la base source ; les bases cibles (_pg19 et _pg19_2) sont créées puis supprimées (BACKUP_TEST_KEEP=1 les conserve).
 # Prérequis : un serveur 16 et un serveur 19 qui tournent, la base source déjà migrée et alimentée (seed-test-data.ts), gpg.
 # Variables : MIGRATION_SOURCE_DB (base source), MIGRATION_SOURCE_PORT et MIGRATION_TARGET_PORT (ports des deux serveurs), MIGRATION_SOURCE_BIN et
