@@ -1,5 +1,5 @@
 # NuitSignal : fonctions communes aux scripts de sauvegarde et de restauration (US-121).
-# Fichier à « sourcer » (. lib.sh), jamais exécuté seul. POSIX sh : tourne tel quel dans postgres:16-alpine (busybox ash) comme sur un poste.
+# Fichier à « sourcer » (. lib.sh), jamais exécuté seul. POSIX sh : tourne tel quel dans postgres:19-alpine (busybox ash) comme sur un poste.
 #
 # Chiffrement : GnuPG en mode symétrique (gpg --symmetric), AES-256, clé dérivée par S2K itérée salée (SHA-512, 65 011 712 itérations),
 # paquet « intégrité protégée » (MDC, SHA-1 sur tout le flux chiffré). Pourquoi gpg plutôt qu'openssl enc :
@@ -38,7 +38,7 @@ require_key() {
   export BACKUP_ENCRYPTION_KEY
 }
 
-# gpg est présent sur un poste ou un VPS ; l'image postgres:16-alpine ne l'embarque pas : installation à la volée (apk add gnupg, en root, réseau
+# gpg est présent sur un poste ou un VPS ; l'image postgres:19-alpine ne l'embarque pas : installation à la volée (apk add gnupg, en root, réseau
 # nécessaire, une fois par conteneur). Les erreurs d'apk restent visibles. Pour ne pas dépendre du réseau ni réinstaller à chaque recréation du
 # conteneur, préférer une image dérivée (voir docs/sauvegardes.md, « Installer gpg »).
 ensure_gpg() {
@@ -68,7 +68,7 @@ gpg_cleanup() {
 }
 
 require_tools() { # outil...
-  for t in "$@"; do command -v "$t" >/dev/null 2>&1 || die "Outil introuvable : $t (client PostgreSQL 16 attendu)."; done
+  for t in "$@"; do command -v "$t" >/dev/null 2>&1 || die "Outil introuvable : $t (client PostgreSQL attendu)."; done
 }
 
 # Dans le conteneur postgres, les variables POSTGRES_* servent de repli aux variables libpq (PGUSER, PGPASSWORD, PGDATABASE).
@@ -175,7 +175,9 @@ structure_query() { # genre
     triggers) echo "select c.relname||'.'||t.tgname from pg_trigger t join pg_class c on c.oid=t.tgrelid join pg_namespace n on n.oid=c.relnamespace where not t.tgisinternal and n.nspname='public' order by 1";;
     policies) echo "select tablename||'.'||policyname||'.'||coalesce(array_to_string(roles,','),'')||'.'||cmd from pg_policies where schemaname='public' order by 1";;
     rls) echo "select c.relname||':'||c.relrowsecurity||':'||c.relforcerowsecurity from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relkind in ('r','p') order by 1";;
-    constraints) echo "select c.relname||'.'||co.conname||':'||co.contype::text from pg_constraint co join pg_class c on c.oid=co.conrelid join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' order by 1";;
+    # Sans les contraintes NOT NULL (contype 'n') : PostgreSQL 18 et suivants les enregistrent dans pg_constraint, pas la 16. Les compter rendrait une sauvegarde
+    # faite en 16 incomparable à sa restauration en 19 ; la colonne reste NOT NULL (le dump la porte), seule sa ligne de catalogue diffère.
+    constraints) echo "select c.relname||'.'||co.conname||':'||co.contype::text from pg_constraint co join pg_class c on c.oid=co.conrelid join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and co.contype <> 'n' order by 1";;
     indexes) echo "select tablename||'.'||indexname from pg_indexes where schemaname='public' order by 1";;
     functions) echo "select p.proname||'('||pg_get_function_identity_arguments(p.oid)||')' from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' order by 1";;
   esac

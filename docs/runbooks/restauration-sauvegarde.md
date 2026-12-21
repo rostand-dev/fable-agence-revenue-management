@@ -9,7 +9,7 @@ On restaure quand **les données sont perdues ou ne sont plus dignes de confianc
 
 | Situation | Restaurer ? |
 |---|---|
-| Base qui ne démarre plus (`invalid page header`, `could not open file`), volume `nuitsignal-db` perdu ou corrompu, VPS perdu | **Oui** (après avoir tenté le démarrage et copié le volume : [base-de-donnees-indisponible.md](base-de-donnees-indisponible.md)) |
+| Base qui ne démarre plus (`invalid page header`, `could not open file`), volume `nuitsignal-db-19` perdu ou corrompu, VPS perdu | **Oui** (après avoir tenté le démarrage et copié le volume : [base-de-donnees-indisponible.md](base-de-donnees-indisponible.md)) |
 | Suppression ou modification de données par erreur ou par un tiers (compromission) | **Oui**, vers une base neuve, pour comparer ou récupérer les lignes concernées ; remplacer la base en service seulement si le dégât est général |
 | Base arrêtée ou disque plein, sans corruption | Non : redémarrer, libérer de la place |
 | Application en erreur, base saine | Non : [application-indisponible.md](application-indisponible.md) |

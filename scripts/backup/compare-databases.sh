@@ -1,6 +1,7 @@
 #!/bin/sh
 # NuitSignal : compare deux bases table par table (nombre de lignes et empreinte md5 du contenu) : preuve qu'une restauration est fidèle.
 # Usage : compare-databases.sh BASE_SOURCE BASE_RESTAUREE   (connexion par PGHOST, PGPORT, PGUSER, PGPASSWORD)
+# COMPARE_SECOND_PGPORT (facultatif) : port du serveur de la seconde base, quand les deux bases sont sur deux serveurs (migration de version, test-migration-pg19.sh) ; absent = même serveur.
 # À utiliser sur une base qui n'est plus modifiée (copie ou test mensuel) : une base en service change entre les deux lectures.
 # Code de sortie non nul si une table diffère ou manque. Coûteux sur une grosse base (lit chaque table en entier).
 set -eu
@@ -17,7 +18,11 @@ fingerprints() { # base : « schéma.table|nombre|md5 » par table
 a=$(mktemp); b=$(mktemp)
 trap 'rm -f "$a" "$b"' EXIT
 fingerprints "$1" > "$a" || die "Lecture de $1 impossible."
-fingerprints "$2" > "$b" || die "Lecture de $2 impossible."
+if [ -n "${COMPARE_SECOND_PGPORT:-}" ]; then
+  ( PGPORT=$COMPARE_SECOND_PGPORT; export PGPORT; fingerprints "$2" ) > "$b" || die "Lecture de $2 impossible."
+else
+  fingerprints "$2" > "$b" || die "Lecture de $2 impossible."
+fi
 [ -s "$a" ] || die "Aucune table dans $1."
 n=$(wc -l < "$a" | tr -d ' ')
 if cmp -s "$a" "$b"; then

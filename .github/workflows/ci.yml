@@ -79,7 +79,7 @@ jobs:
       # Déjà inclus dans « npm test » ; l'étape dédiée rend l'échec lisible dans la CI.
       - run: npm run test:golden
 
-  # Tests d'intégration sur une vraie base PostgreSQL 16 jetable, y compris le rejeu double des migrations
+  # Tests d'intégration sur une vraie base PostgreSQL 19 jetable, y compris le rejeu double des migrations
   # (src/lib/migrations.db.test.ts) : une migration non rejouable fait échouer la CI.
   tests-base-de-donnees:
     name: Tests base de données
@@ -87,7 +87,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+        image: postgres:19-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -123,14 +123,13 @@ jobs:
     needs: changements
     # En cas de doute (job « Changements » en échec), le test tourne. Non exigé par la protection de main : à ajouter par la propriétaire.
     if: ${{ !cancelled() && needs.changements.outputs.sauvegardes != 'false' }}
-    # Épinglé sur Ubuntu 24.04 (et non ubuntu-latest) : ce système fournit postgresql-client-16 (pg_dump, pg_restore, psql en version 16, celle du serveur
-    # postgres:16-alpine ci-dessous, comme en production). Ubuntu 26.04 (ubuntu-latest) ne le propose plus, et un client plus récent émettrait des
-    # réglages (SET transaction_timeout…) inconnus de PostgreSQL 16. À réexaminer avant la fin du support d'Ubuntu 24.04 (avril 2029).
+    # Épinglé sur Ubuntu 24.04 (et non ubuntu-latest) : image de runner stable, comme les morceaux E2E ; support d'Ubuntu 24.04 jusqu'en avril 2029 (à réexaminer avant).
+    # Les clients PostgreSQL 19 viennent du dépôt officiel PGDG (voir l'étape d'installation) et doivent avoir la version majeure du serveur : pg_dump refuse un serveur plus récent que lui.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+        image: postgres:19-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -162,15 +161,19 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      # Clients pg_dump, pg_restore et psql en version 16 exactement (celle du serveur) : un client plus ancien refuserait de lire une base 16,
-      # un client plus récent écrirait des réglages inconnus de PostgreSQL 16. Aucune sortie masquée : une erreur d'installation doit apparaître dans le journal.
+      # Clients pg_dump, pg_restore et psql en version 19 exactement (celle du serveur) : un client plus ancien refuserait de lire une base 19.
+      # Ils viennent du dépôt officiel PGDG (script de postgresql-common). Aucune sortie masquée : une erreur d'installation doit apparaître dans le journal.
       # gnupg (chiffrement des sauvegardes) et shellcheck : installés explicitement pour rendre la dépendance visible.
-      - run: sudo apt-get update && sudo apt-get install -y postgresql-client-16 gnupg shellcheck
-      - name: Versions des clients PostgreSQL (16 exigée)
+      - run: |
+          sudo apt-get update && sudo apt-get install -y postgresql-common gnupg shellcheck
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          # Trois essais : le dépôt PGDG est externe à Ubuntu, une coupure brève ne doit pas faire échouer la CI.
+          for i in 1 2 3; do sudo apt-get update && sudo apt-get install -y postgresql-client-19 && break; [ "$i" = 3 ] && exit 1; sleep 10; done
+      - name: Versions des clients PostgreSQL (19 exigée)
         run: |
           for outil in pg_dump pg_restore psql; do
             "$outil" --version
-            "$outil" --version | grep -Eq ' 16\.[0-9]+' || { echo "::error::$outil n'est pas en version majeure 16"; exit 1; }
+            "$outil" --version | grep -Eq ' 19\.[0-9]+' || { echo "::error::$outil n'est pas en version majeure 19"; exit 1; }
           done
       - name: Syntaxe des scripts (sh)
         run: for f in scripts/backup/*.sh; do sh -n "$f"; done
@@ -181,6 +184,78 @@ jobs:
         run: npx tsx scripts/backup/seed-test-data.ts
       - name: Sauvegarde, restauration, contrôles et cas d'échec
         run: sh scripts/backup/test-chaine.sh
+
+  # Répétition de la migration de PostgreSQL 16 vers 19 (docs/runbooks/migration-postgres-19.md) : deux serveurs jetables, une base alimentée sur le 16,
+  # sauvegarde chiffrée avec les clients 16, restauration avec les clients 19 dans le serveur 19, comparaison table par table entre les deux serveurs,
+  # première sauvegarde faite par le 19 (elle aussi restaurée). Le niveau de migrations de l'application est contrôlé par la restauration (--migrations-dir) ; leur idempotence est testée par « Tests base de données », désormais sur le 19. Aucun secret.
+  # Image 16 volontairement figée (elle représente la base d'avant la migration, pas la base de production) : Dependabot ne la suit pas. À supprimer avec ce job
+  # une fois la migration faite en production et la période d'observation du runbook passée.
+  migration-postgres-19:
+    name: Migration PostgreSQL 16 vers 19
+    needs: changements
+    if: ${{ !cancelled() && needs.changements.outputs.sauvegardes != 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres16:
+        image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: nuitsignal_migration
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d nuitsignal_migration"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      postgres19:
+        image: postgres:19-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      # Connexion libpq (valeurs propres à la CI, identiques sur les deux serveurs) ; le port est choisi par le script selon le serveur visé.
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      # Clé de chiffrement des clés API : valeur factice, propre à la CI.
+      APP_SECRET: ci-migration-secret-0123456789abcdef
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Clients 16 et 19, installés côte à côte (/usr/lib/postgresql/16/bin et /19/bin) : le script choisit les bons selon le serveur, (en production, la sauvegarde se fait dans le conteneur de chaque version).
+      - run: |
+          sudo apt-get update && sudo apt-get install -y postgresql-common gnupg
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          for i in 1 2 3; do sudo apt-get update && sudo apt-get install -y postgresql-client-16 postgresql-client-19 && break; [ "$i" = 3 ] && exit 1; sleep 10; done
+      - name: Versions des clients PostgreSQL (16 et 19 exigées)
+        run: |
+          /usr/lib/postgresql/16/bin/pg_dump --version | grep -Eq ' 16\.[0-9]+' || { echo "::error::pg_dump 16 absent"; exit 1; }
+          /usr/lib/postgresql/19/bin/pg_restore --version | grep -Eq ' 19\.[0-9]+' || { echo "::error::pg_restore 19 absent"; exit 1; }
+      - name: Base source sur le serveur 16, migrations et jeu de données
+        run: DATABASE_URL=postgresql://postgres:postgres@localhost:5432/nuitsignal_migration npx tsx scripts/backup/seed-test-data.ts
+      - name: Sauvegarde sur le 16, restauration sur le 19, comparaison
+        run: |
+          BACKUP_TEST_KEEP=1 \
+          MIGRATION_SOURCE_DB=nuitsignal_migration MIGRATION_SOURCE_PORT=5432 MIGRATION_TARGET_PORT=5433 \
+          MIGRATION_SOURCE_BIN=/usr/lib/postgresql/16/bin MIGRATION_TARGET_BIN=/usr/lib/postgresql/19/bin \
+          sh scripts/backup/test-migration-pg19.sh
 
   # Compilation de production de Next.js : détecte les erreurs que le typecheck seul ne voit pas.
   build:
@@ -228,7 +303,7 @@ jobs:
         morceau: [1, 2, 3, 4]
     services:
       postgres:
-        image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+        image: postgres:19-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres

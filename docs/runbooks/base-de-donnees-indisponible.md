@@ -29,9 +29,9 @@ Rien n'avertit de la saturation du disque avant qu'elle ne survienne : un coup d
 2. **Disque** :
    ```sh
    df -h / /var/lib/docker
-   docker exec "$DB" df -h /var/lib/postgresql/data /backups
+   docker exec "$DB" df -h /var/lib/postgresql /backups
    docker system df                                                  # images, conteneurs, volumes, cache de build
-   docker volume ls | grep nuitsignal                                # nuitsignal-db et nuitsignal-backups (préfixés par l'identifiant du service)
+   docker volume ls | grep nuitsignal                                # nuitsignal-db-19 et nuitsignal-backups (préfixés par l'identifiant du service)
    ```
    Les sauvegardes sont sur un volume **séparé** de la base (`nuitsignal-backups`) mais sur **le même disque** du VPS : un disque plein les touche aussi. Rotation : 7 quotidiennes + 12 mensuelles.
 3. **Qui occupe la place ?** (si la base répond) :
@@ -54,11 +54,11 @@ Rien n'avertit de la saturation du disque avant qu'elle ne survienne : un coup d
 
 1. **Base arrêtée sans corruption** (arrêt, redémarrage du VPS, reprise automatique) : `docker start "$DB"` ou Coolify → **Start** sur `db`. PostgreSQL rejoue son journal (WAL) au démarrage ; attendre `pg_isready`. Ensuite, **redémarrer `app`** (Coolify → Restart sur `app`) : si la base manquait au démarrage de `app`, le résultat des migrations est mémorisé et les tâches planifiées ne sont pas lancées tant que le processus n'est pas relancé.
 2. **Disque plein**, du moins risqué au plus risqué :
-   1. Libérer **hors de la base**, sans toucher aux volumes : `docker image prune -f`, `docker builder prune -f` (anciennes images et cache de build laissés par les déploiements), journaux système (`journalctl --vacuum-size=200M`), journaux de conteneurs trop gros (les copier si besoin avant). **Ne jamais** utiliser `docker system prune --volumes` ni `docker volume prune` : ils suppriment tout volume qu'aucun conteneur ne référence plus (service supprimé ou recréé, par exemple) : `nuitsignal-db` et `nuitsignal-backups` en font partie dans ce cas.
+   1. Libérer **hors de la base**, sans toucher aux volumes : `docker image prune -f`, `docker builder prune -f` (anciennes images et cache de build laissés par les déploiements), journaux système (`journalctl --vacuum-size=200M`), journaux de conteneurs trop gros (les copier si besoin avant). **Ne jamais** utiliser `docker system prune --volumes` ni `docker volume prune` : ils suppriment tout volume qu'aucun conteneur ne référence plus (service supprimé ou recréé, par exemple) : `nuitsignal-db-19` et `nuitsignal-backups` en font partie dans ce cas.
    2. Si la place manque encore : **agrandir le disque** chez l'hébergeur (le plus sûr), puis redémarrer `db`.
    3. En dernier recours seulement, après avoir fait une sauvegarde fraîche (`docker exec "$DB" sh /backup/backup.sh`) et copié le fichier hors du VPS : alléger les tables qui n'ont pas de purge (`webhook_deliveries` : livraisons `PROCESSED` ou `IGNORED` anciennes ; `agent_runs`). Ce nettoyage n'est **pas automatique** ni fourni par l'application, et ne doit jamais toucher `audit_events` (journal en ajout seul, déclencheurs qui refusent `UPDATE` et `DELETE`) ni `external_writes` (preuve des écritures PriceLabs). `VACUUM FULL` exige de la place libre : à éviter disque plein.
-   4. Ne jamais supprimer à la main des fichiers dans `pg_wal` ou dans le volume `nuitsignal-db` : corruption.
-3. **Base qui ne démarre plus** (corruption, `invalid page header`, volume perdu) : ne pas improviser, passer à [restauration-sauvegarde.md](restauration-sauvegarde.md). Avant tout, copier le volume tel quel si l'espace le permet (`docker run --rm -v <volume-nuitsignal-db>:/v -v /tmp:/out alpine tar czf /out/db-avant-restauration.tgz -C /v .`) : elle servira à l'analyse et à récupérer ce qui est postérieur à la dernière sauvegarde.
+   4. Ne jamais supprimer à la main des fichiers dans `pg_wal` ou dans le volume `nuitsignal-db-19` : corruption.
+3. **Base qui ne démarre plus** (corruption, `invalid page header`, volume perdu) : ne pas improviser, passer à [restauration-sauvegarde.md](restauration-sauvegarde.md). Avant tout, copier le volume tel quel si l'espace le permet (`docker run --rm -v <volume-nuitsignal-db-19>:/v -v /tmp:/out alpine tar czf /out/db-avant-restauration.tgz -C /v .`) : elle servira à l'analyse et à récupérer ce qui est postérieur à la dernière sauvegarde.
 4. **Saturation de connexions** : redémarrer `app` libère ses 10 connexions ; chercher la requête longue (§ 5) avant de la laisser recommencer. `select pg_terminate_backend(<pid>)` arrête une session précise.
 5. **Mot de passe désaligné** : réaligner **dans la base** plutôt que dans l'application (l'inverse change `DATABASE_URL` de `app`) : `docker exec -i "$DB" psql -U nuitsignal -d nuitsignal -c "alter user nuitsignal password '<valeur de SERVICE_PASSWORD_POSTGRES>'"` (taper la valeur dans la session `psql` interactive plutôt que dans la ligne de commande, qui reste dans l'historique du shell et dans `ps`).
 6. En attendant : aucune action externe n'est tentée sans pouvoir lire l'état courant (`docs/epic-9-execution-pricelabs.md`, principe 5) ; une base absente rend toute écriture PriceLabs impossible (le journal d'idempotence `external_writes` est écrit avant l'envoi). Rien à couper.
