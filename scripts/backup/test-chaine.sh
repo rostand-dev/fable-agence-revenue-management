@@ -2,7 +2,7 @@
 # NuitSignal : test de bout en bout de la chaîne sauvegarde -> restauration -> contrôles, avec cas d'échec (US-121).
 # Utilisé par la CI (job « Sauvegarde et restauration ») et lançable en local.
 # Prérequis : BACKUP_TEST_SOURCE_DB = base déjà migrée et alimentée (scripts/backup/seed-test-data.ts) ; connexion libpq par PGHOST, PGUSER, PGPASSWORD.
-# Outils : gpg (GnuPG 2.1+), pg_dump/pg_restore/psql 16, mkfifo. Crée puis supprime les bases BACKUP_TEST_SOURCE_DB_r1 et _r2 (BACKUP_TEST_KEEP=1 les conserve). Clé de chiffrement générée pour l'occasion.
+# Outils : gpg (GnuPG 2.1+), pg_dump/pg_restore/psql (version majeure du serveur), mkfifo. Crée puis supprime les bases BACKUP_TEST_SOURCE_DB_r1 et _r2 (BACKUP_TEST_KEEP=1 les conserve). Clé de chiffrement générée pour l'occasion.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=lib.sh source-path=SCRIPTDIR

@@ -141,7 +141,8 @@ services:
       db:
         condition: service_healthy
   db:
-    image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+    # PostgreSQL 19 (migré depuis la 16 par sauvegarde puis restauration : docs/migration-postgres-19.md). Image épinglée par digest.
+    image: postgres:19-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
     restart: unless-stopped
     environment:
       # Utilisateur PostgreSQL créé au premier démarrage du service.
@@ -162,7 +163,9 @@ services:
       # Test de restauration mensuel (verify-latest.sh) : âge maximal de la dernière sauvegarde, en heures (défaut 26 = RPO de 24 h + marge).
       - BACKUP_MAX_AGE_HOURS=${BACKUP_MAX_AGE_HOURS:-26}
     volumes:
-      - nuitsignal-db:/var/lib/postgresql/data
+      # Depuis PostgreSQL 18, l'image range les données dans un sous-dossier propre à la version (/var/lib/postgresql/19/docker) : le volume se monte sur /var/lib/postgresql, plus sur /data.
+      # Volume neuf (nuitsignal-db-19) : l'ancien volume nuitsignal-db (PostgreSQL 16) n'est plus monté mais reste sur le serveur, c'est le retour arrière. Ne le supprimer qu'après la période d'observation du runbook.
+      - nuitsignal-db-19:/var/lib/postgresql
       # Sauvegardes chiffrées (hors du volume de la base : une base corrompue n'emporte pas ses sauvegardes). À recopier hors du VPS, voir docs/sauvegardes.md.
       - nuitsignal-backups:/backups
       # Scripts de sauvegarde et de restauration du dépôt, en lecture seule ; lancés par la tâche planifiée Coolify (sh /backup/backup.sh).
@@ -173,5 +176,5 @@ services:
       timeout: 5s
       retries: 20
 volumes:
-  nuitsignal-db:
+  nuitsignal-db-19:
   nuitsignal-backups:

@@ -15,7 +15,7 @@ expliquent ce qui se passe et instruisent chaque décision.<br>
 [![Licence Apache 2.0](https://img.shields.io/badge/licence-Apache%202.0-2563EB)](LICENSE)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
 ![Next.js 16](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white)
-![PostgreSQL 16](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
+![PostgreSQL 19](https://img.shields.io/badge/PostgreSQL-19-4169E1?logo=postgresql&logoColor=white)
 ![Blueprint V1](https://img.shields.io/badge/Blueprint%20V1-64%2F64%20US-7C3AED)
 
 [Site](https://nuitsignal.rosyops.io) · [Démo sans compte](https://demo.nuit-signal.rosyops.io/demo) · [Architecture interactive](https://rostand-dev.github.io/fable-agence-revenue-management/architecture/) · [Guide technique](docs/guide-technique.md)
@@ -217,7 +217,7 @@ Le **schéma interactif** détaille les composants, les couches internes et les 
 |---|---|
 | Interface | Next.js 16 (App Router, actions serveur), React 19, Design System NuitSignal, PWA |
 | Domaine | TypeScript strict, Zod, moteur déterministe sans entrée-sortie |
-| Données | PostgreSQL 16, Drizzle ORM, 54 migrations SQL rejouables, Row Level Security optionnelle |
+| Données | PostgreSQL 19, Drizzle ORM, 54 migrations SQL rejouables, Row Level Security optionnelle |
 | Sécurité | `openid-client`, `@simplewebauthn`, `jose`, AES-256-GCM pour les secrets au repos |
 | Qualité | Vitest, Playwright, GitHub Actions, Dependabot |
 | Déploiement | Docker Compose sur Coolify, previews par pull request |
@@ -239,7 +239,7 @@ Décisions d'architecture : [ADR-011, authentification](docs/architecture/adr-01
 Chaque pull request passe la CI avant d'être fusionnée dans `main` :
 
 - **Typecheck et tests** : tests unitaires du moteur, cas dorés des agents, contrôle statique qu'aucun agent n'importe de module d'écriture.
-- **Tests base de données** sur un PostgreSQL 16 jetable, avec des tentatives d'accès croisés entre propriétaires et chaque migration rejouée deux fois (idempotence).
+- **Tests base de données** sur un PostgreSQL 19 jetable, avec des tentatives d'accès croisés entre propriétaires et chaque migration rejouée deux fois (idempotence).
 - **Tests E2E Playwright** dans un vrai navigateur, sur bureau et sur mobile (390 et 360 px), en quatre morceaux parallèles : aucune page ne doit défiler horizontalement.
 - **Build** et audit des dépendances. La **sauvegarde et restauration** (chaîne complète) et le **site vitrine** sont rejoués dès que leurs fichiers changent, et à chaque push sur `main`.
 - **Test de fumée** sur la preview Coolify de chaque PR.
@@ -252,7 +252,7 @@ Chaque pull request passe la CI avant d'être fusionnée dans `main` :
 
 ## Démarrage rapide
 
-Prérequis : Node.js 22 ou plus récent et PostgreSQL 16.
+Prérequis : Node.js 22 ou plus récent et PostgreSQL 19 (en local, un ancien volume Docker `nuitsignal-db` en 16 n'est plus utilisé : le compose crée `nuitsignal-db-19`, base vide).
 
 ```bash
 git clone https://github.com/rostand-dev/fable-agence-revenue-management.git
